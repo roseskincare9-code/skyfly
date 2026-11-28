@@ -14,6 +14,13 @@ on:
         description: Skyfly address
         required: true
         default: https://getskyfly.com
+  # Also run as the last stage of "Configure Skyfly" (same checks, same secrets).
+  workflow_call:
+    inputs:
+      url:
+        type: string
+        required: false
+        default: https://getskyfly.com
 permissions:
   contents: read
 jobs:

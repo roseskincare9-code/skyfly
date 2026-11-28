@@ -59,6 +59,9 @@ if (check) {
   if (check.status >= 400) console.log(`Note: ${check.provider} answered ${check.status}; the key is set anyway (it was not rejected as invalid).`);
 }
 
+// CHECK_ONLY=1: stop after the provider check (used by "Configure Skyfly" in check mode). Nothing on Render changes.
+if (process.env.CHECK_ONLY === '1') { console.log(`CHECK ONLY: ${NAME} was not changed on Render.`); process.exit(0); }
+
 const svc = await render(`/services/${SERVICE_ID}`);
 if ((svc.name ?? svc.service?.name) !== 'skyfly') throw new Error('The target service is not the Skyfly service. Nothing was changed.');
 const before = (await render(`/services/${SERVICE_ID}/env-vars?limit=100`)).map((e) => (e.envVar ?? e).key);
