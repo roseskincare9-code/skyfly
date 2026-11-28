@@ -1,0 +1,108 @@
+# One-button setup of Skyfly's production keys, then a live check of the result.
+# The keys are read ONLY from GitHub Actions repository secrets (encrypted; write-only in GitHub's settings;
+# masked in every log). They are never typed into this form, printed, committed or shown on a page.
+#
+#   mode = check (default): asks each provider whether its key works (and which Cloudflare permissions are
+#          present). Changes nothing anywhere.
+#   mode = apply: the same checks, then
+#          1. OPENAI_API_KEY → the Render "skyfly" service (only if OpenAI accepts it; every other setting kept),
+#          2. public signup activation: Cloudflare Turnstile widget, Resend sending domain + its missing DNS
+#             records (existing records never changed or deleted), the email/bot-check settings on Render,
+#          3. the full live production check (sign-up, isolation, Cloudy, video).
+# Skyfly itself opens registration only after its own launch checks pass (a real test email through Resend and
+# Cloudflare accepting the Turnstile secret). Turnstile and email verification are never bypassed. No ads.
+name: Configure Skyfly (keys → activation → live check)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: check (changes nothing) or apply
+        type: choice
+        options: [check, apply]
+        default: check
+permissions:
+  contents: read
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      applied: ${{ steps.done.outputs.applied }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Which keys are saved? (yes / no only)
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          RS: ${{ secrets.RESEND_API_KEY != '' }}
+          OA: ${{ secrets.OPENAI_API_KEY != '' }}
+          RN: ${{ secrets.RENDER_API_KEY != '' }}
+        run: |
+          for pair in "CLOUDFLARE_API_TOKEN:$CF" "RESEND_API_KEY:$RS" "OPENAI_API_KEY:$OA" "RENDER_API_KEY:$RN"; do
+            n=${pair%%:*}; v=${pair#*:}
+            if [ "$v" = "true" ]; then echo "OK    $n is saved"; else echo "MISS  $n: add it in Settings > Secrets and variables > Actions > New repository secret (exact name)"; fi
+          done
+      - name: OpenAI — is the key accepted? (read-only)
+        id: openai_check
+        continue-on-error: true
+        run: node scripts/set-render-secret.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SECRET_NAME: OPENAI_API_KEY
+          SECRET_VALUE: ${{ secrets.OPENAI_API_KEY }}
+          CHECK_ONLY: '1'
+      - name: Cloudflare and Resend — permissions and key type (read-only)
+        id: signup_check
+        continue-on-error: true
+        run: node scripts/activate-signup.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Apply 1 — OPENAI_API_KEY on the Render "skyfly" service (redeploys)
+        id: openai
+        if: inputs.mode == 'apply' && steps.openai_check.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/set-render-secret.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SECRET_NAME: OPENAI_API_KEY
+          SECRET_VALUE: ${{ secrets.OPENAI_API_KEY }}
+      - name: Apply 2 — public signup activation (Turnstile, Resend domain and DNS, Render settings; redeploys)
+        id: signup
+        if: inputs.mode == 'apply' && steps.signup_check.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/activate-signup.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          APPLY: '1'
+      - name: Wait until the new deploy is live (and Skyfly's own launch checks have run)
+        if: inputs.mode == 'apply'
+        continue-on-error: true
+        run: node scripts/wait-deploy.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Summary
+        id: done
+        if: always()
+        env:
+          MODE: ${{ inputs.mode }}
+          OA_CHECK: ${{ steps.openai_check.outcome }}
+          SU_CHECK: ${{ steps.signup_check.outcome }}
+          OA: ${{ steps.openai.outcome }}
+          SU: ${{ steps.signup.outcome }}
+        run: |
+          echo "SUMMARY  mode: $MODE | OpenAI key: $OA_CHECK | Cloudflare + Resend: $SU_CHECK | OpenAI set on Render: ${OA:-not run} | signup activation: ${SU:-not run}"
+          echo "applied=$([ "$MODE" = apply ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+          [ "$OA_CHECK" = success ] && [ "$SU_CHECK" = success ] && { [ "$MODE" = check ] || { [ "$OA" = success ] && [ "$SU" = success ]; }; }
+  live-check:
+    needs: configure
+    if: always() && needs.configure.outputs.applied == 'yes'
+    uses: ./.github/workflows/e2e-live-onboarding.yml
+    with:
+      url: https://getskyfly.com
+    secrets: inherit
