@@ -290,6 +290,17 @@ test('accounts whose sign-in expired or was rejected by Meta are marked "Needs r
   assert.match(p2.text, /data-account="111111111"[\s\S]{0,600}Needs reconnection/);
 });
 
+test('a Facebook Login connection that expires within 7 days is flagged on every Media Buyer tab; 30 days left is not', async () => {
+  const before = await ownerA.get(`${mb(A)}?tab=overview`).expect(200);
+  assert.doesNotMatch(before.text, /data-token-expiring/);
+  await pool.query("UPDATE ad_connections SET token_expires_at = now() + interval '3 days' WHERE business_id = $1 AND connected_via = 'facebook_login'", [A]);
+  for (const tab of ['overview', 'campaigns', 'settings']) {
+    const p = await ownerA.get(`${mb(A)}?tab=${tab}`).expect(200);
+    assert.match(p.text, /data-token-expiring>Meta access expires within 7 days for act_\d+/, tab);
+  }
+  await pool.query("UPDATE ad_connections SET token_expires_at = now() + interval '30 days' WHERE business_id = $1", [A]);
+});
+
 test('connection health: if Meta refuses the Page\'s Instagram field, the Page is still found and drafts stay possible', async () => {
   await pool.query("UPDATE ad_connections SET status = 'verified', token_expires_at = now() + interval '30 days' WHERE business_id = $1 AND ad_account_id = '111111111'", [A]);
   meta.igRefused = true;

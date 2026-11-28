@@ -28,3 +28,8 @@ const PLAIN = ['META_APP_ID', 'META_LOGIN_CONFIG_ID', 'PUBLIC_BASE_URL', 'CLOUDY
 console.log(`Service: ${svc.name} (${svc.serviceDetails?.url ?? svc.id})`);
 for (const k of SECRET) console.log(`${(vars[k] ? 'SET' : 'MISSING').padEnd(8)} ${k}${vars[k] ? ` (length ${vars[k].length})` : ''}`);
 for (const k of PLAIN) console.log(`${(vars[k] ? 'SET' : 'unset').padEnd(8)} ${k}${vars[k] ? ` = ${vars[k]}` : ' (default used)'}`);
+// The exact Facebook Login redirect URI, computed the same way the server does (src/services/metaLogin.js
+// redirectUri: PUBLIC_BASE_URL, else the Render service's own address, + /meta/oauth/callback).
+const base = String(vars.PUBLIC_BASE_URL || svc.serviceDetails?.url || '').replace(/\/+$/, '');
+console.log(`Meta app → Facebook Login → Settings → Valid OAuth Redirect URIs: ${base ? `${base}/meta/oauth/callback` : '(unknown: no PUBLIC_BASE_URL and no service URL)'}`);
+if (base) console.log(`Meta app → Settings → Basic → App domains: ${new URL(base).hostname}`);

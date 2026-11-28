@@ -32,6 +32,8 @@
     <button class="btn secondary" type="submit" data-switch>Switch</button>
   </form>
   <% } %>
+  <% const expiring = (accounts || []).filter((a) => a.connected_via === 'facebook_login' && a.token_expires_at && new Date(a.token_expires_at) - Date.now() < 7 * 864e5); %>
+  <% if (expiring.length) { %><div class="warn-box" data-token-expiring>Meta access <%= expiring.some((a) => new Date(a.token_expires_at) <= new Date()) ? 'has expired' : 'expires within 7 days' %> for <%= expiring.map((a) => `act_${a.ad_account_id}`).join(', ') %> (Facebook Login gives about 60 days). Cloudy cannot read results or build drafts without it. <% if (isOwner) { %><a href="<%= mbBase %>?tab=settings">Reconnect with Facebook</a> to renew it.<% } else { %>Ask the business owner to reconnect it.<% } %></div><% } %>
   <nav class="row" role="tablist" style="gap:8px;margin-bottom:14px;flex-wrap:wrap">
     <% Object.entries(TAB_LABELS).forEach(([k, l]) => { %><a role="tab" class="btn <%= k === tab ? '' : 'secondary' %>" aria-selected="<%= k === tab %>" href="<%= mbBase %>?tab=<%= k %>" data-tab="<%= k %>"><%= l %><%= k === 'approvals' && pending.length ? ` (${pending.length})` : '' %></a><% }) %>
   </nav>

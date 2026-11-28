@@ -39,11 +39,25 @@ jobs:
           RS: ${{ secrets.RESEND_API_KEY != '' }}
           OA: ${{ secrets.OPENAI_API_KEY != '' }}
           RN: ${{ secrets.RENDER_API_KEY != '' }}
+          MI: ${{ secrets.META_APP_ID != '' }}
+          MS: ${{ secrets.META_APP_SECRET != '' }}
         run: |
-          for pair in "CLOUDFLARE_API_TOKEN:$CF" "RESEND_API_KEY:$RS" "OPENAI_API_KEY:$OA" "RENDER_API_KEY:$RN"; do
+          for pair in "CLOUDFLARE_API_TOKEN:$CF" "RESEND_API_KEY:$RS" "OPENAI_API_KEY:$OA" "RENDER_API_KEY:$RN" "META_APP_ID:$MI" "META_APP_SECRET:$MS"; do
             n=${pair%%:*}; v=${pair#*:}
             if [ "$v" = "true" ]; then echo "OK    $n is saved"; else echo "MISS  $n: add it in Settings > Secrets and variables > Actions > New repository secret (exact name)"; fi
           done
+      - name: Current server settings (names only for secrets) and the exact Meta OAuth redirect URI
+        continue-on-error: true
+        run: node scripts/cloudy-settings.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Meta app — does Meta accept META_APP_ID + META_APP_SECRET? (read-only)
+        id: meta_check
+        continue-on-error: true
+        run: node scripts/check-meta-app.mjs
+        env:
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
       - name: OpenAI — is the key accepted? (read-only)
         id: openai_check
         continue-on-error: true
@@ -80,6 +94,17 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           APPLY: '1'
+      - name: Apply 3 — META_APP_ID and META_APP_SECRET on the Render "skyfly" service (one redeploy)
+        id: meta
+        if: inputs.mode == 'apply' && steps.meta_check.outcome == 'success'
+        continue-on-error: true
+        run: |
+          SECRET_NAME=META_APP_ID SECRET_VALUE="$APP_ID" SKIP_DEPLOY=1 node scripts/set-render-secret.mjs
+          SECRET_NAME=META_APP_SECRET SECRET_VALUE="$APP_SECRET" node scripts/set-render-secret.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          APP_ID: ${{ secrets.META_APP_ID }}
+          APP_SECRET: ${{ secrets.META_APP_SECRET }}
       - name: Wait until the new deploy is live (and Skyfly's own launch checks have run)
         if: inputs.mode == 'apply'
         continue-on-error: true
@@ -95,8 +120,10 @@ jobs:
           SU_CHECK: ${{ steps.signup_check.outcome }}
           OA: ${{ steps.openai.outcome }}
           SU: ${{ steps.signup.outcome }}
+          MA_CHECK: ${{ steps.meta_check.outcome }}
+          MA: ${{ steps.meta.outcome }}
         run: |
-          echo "SUMMARY  mode: $MODE | OpenAI key: $OA_CHECK | Cloudflare + Resend: $SU_CHECK | OpenAI set on Render: ${OA:-not run} | signup activation: ${SU:-not run}"
+          echo "SUMMARY  mode: $MODE | OpenAI key: $OA_CHECK | Cloudflare + Resend: $SU_CHECK | Meta app: $MA_CHECK | OpenAI set on Render: ${OA:-not run} | signup activation: ${SU:-not run} | Meta app set on Render: ${MA:-not run}"
           echo "applied=$([ "$MODE" = apply ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
           [ "$OA_CHECK" = success ] && [ "$SU_CHECK" = success ] && { [ "$MODE" = check ] || { [ "$OA" = success ] && [ "$SU" = success ]; }; }
   live-check:

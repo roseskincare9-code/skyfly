@@ -70,6 +70,8 @@ const after = (await render(`/services/${SERVICE_ID}/env-vars?limit=100`)).map((
 const lost = before.filter((k) => !after.includes(k));
 console.log(`Render: ${NAME} ${before.includes(NAME) ? 'updated' : 'added'} on the skyfly service; variables before ${before.length}, after ${after.length}${lost.length ? `; MISSING NOW: ${lost.join(', ')}` : '; all others kept'}.`);
 
+// SKIP_DEPLOY=1: set the variable only; a later step redeploys (used to set META_APP_ID and META_APP_SECRET together).
+if (process.env.SKIP_DEPLOY === '1') { console.log('Not redeployed yet (a later step redeploys).'); process.exit(0); }
 const deploy = await render(`/services/${SERVICE_ID}/deploys`, { method: 'POST', body: { clearCache: 'do_not_clear' } });
 const id = (deploy.deploy ?? deploy).id;
 console.log(`Redeploying (deploy ${id})…`);
