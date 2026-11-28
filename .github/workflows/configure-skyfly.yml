@@ -100,11 +100,14 @@ jobs:
         continue-on-error: true
         run: |
           SECRET_NAME=META_APP_ID SECRET_VALUE="$APP_ID" SKIP_DEPLOY=1 node scripts/set-render-secret.mjs
+          # Optional: a "Facebook Login for Business" configuration ID (the server then uses it instead of a scope list).
+          if [ -n "$CONFIG_ID" ]; then SECRET_NAME=META_LOGIN_CONFIG_ID SECRET_VALUE="$CONFIG_ID" SKIP_DEPLOY=1 node scripts/set-render-secret.mjs; fi
           SECRET_NAME=META_APP_SECRET SECRET_VALUE="$APP_SECRET" node scripts/set-render-secret.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           APP_ID: ${{ secrets.META_APP_ID }}
           APP_SECRET: ${{ secrets.META_APP_SECRET }}
+          CONFIG_ID: ${{ secrets.META_LOGIN_CONFIG_ID }}
       - name: Wait until the new deploy is live (and Skyfly's own launch checks have run)
         if: inputs.mode == 'apply'
         continue-on-error: true

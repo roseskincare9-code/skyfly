@@ -8,7 +8,7 @@
 // It never prints, writes or returns the value: only its name, length and status codes.
 const API = 'https://api.render.com/v1';
 const SERVICE_ID = 'srv-db8dgdhsrm7s73e959qg';
-const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN'];
+const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN'];
 const NAME = String(process.env.SECRET_NAME ?? '');
 const VALUE = String(process.env.SECRET_VALUE ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
