@@ -6,6 +6,7 @@ import { parse } from 'parse5';
 import { readFile } from './storage.js';
 import { detectCheckout } from './adapter.js';
 import { subscriptionState } from '../services/tenancy.js';
+import { tracksPage } from '../services/pixels.js';
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 // Names the SDK reads when a field is not marked by the adapter (keep in step with src/sdk/skyfly.js).
@@ -201,7 +202,7 @@ export async function validateVersion(pool, config, page, versionId) {
   // 10. Optional integrations (never block publishing).
   const { rows: px } = await pool.query(
     `SELECT platform FROM tracking_pixels tp WHERE tp.business_id = $1 AND tp.enabled
-        AND (tp.all_pages OR EXISTS (SELECT 1 FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = tp.id AND pp.landing_page_id = $2))`, [page.business_id, page.id]);
+        AND ${tracksPage('tp', '$2')}`, [page.business_id, page.id]);
   const names = { meta: 'Meta', tiktok: 'TikTok', x: 'X' };
   add('pixels', 'Pixels (optional)', 'PASS', px.length ? `${px.length} tracking ID(s) on this page (${[...new Set(px.map((p) => names[p.platform]))].join(', ')}); Purchase fires only after a saved order.` : 'None assigned to this page (optional; Tracking & Pixels).');
   const { rows: [sheet] } = await pool.query(

@@ -73,6 +73,18 @@
       <input id="upsell_text" name="upsell_text" maxlength="400" value="<%= page.upsell_text || '' %>" placeholder="e.g. 100ml toner, used after washing">
     </fieldset>
     <% } %>
+    <% if (typeof pagePixels !== 'undefined' && pagePixels && pagePixels.length) { %>
+    <fieldset data-page-pixels style="border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:14px">
+      <legend style="font-weight:600">Tracking IDs on this page</legend>
+      <input type="hidden" name="pixel_scope_form" value="1">
+      <label style="color:var(--text);font-weight:400"><input type="radio" name="pixel_scope" value="all" <%= page.pixel_allowlist ? '' : 'checked' %>> Every tracking ID set to this page (all pages, or chosen for it) — <%= pagePixels.length %></label>
+      <label style="color:var(--text);font-weight:400"><input type="radio" name="pixel_scope" value="only" <%= page.pixel_allowlist ? 'checked' : '' %>> Only the ones ticked below</label>
+      <% pagePixels.forEach((x) => { %>
+        <label style="color:var(--text);font-weight:400;margin-left:22px"><input type="checkbox" name="pixel_ids" value="<%= x.id %>" data-page-pixel="<%= x.pixel_id %>" <%= page.pixel_allowlist && page.pixel_allowlist.map(String).includes(String(x.id)) ? 'checked' : '' %>> <%= x.label %> <code><%= x.pixel_id %></code> “<%= x.name %>”<%= x.enabled ? '' : ' (off)' %></label>
+      <% }) %>
+      <p class="muted" style="font-size:13px;margin:4px 0 0">Limits this page only: each tracking ID keeps its own settings and its other pages (Tracking &amp; Pixels). Unticked IDs receive no events (PageView, Lead, InitiateCheckout, Purchase) from this page.</p>
+    </fieldset>
+    <% } %>
     <label style="color:var(--text);margin-top:14px"><input type="checkbox" name="test_mode" <%= page.test_mode ? 'checked' : '' %>> Test mode: every order from this page is saved as a <strong>test order</strong> (not counted in sales, never sent to Meta/TikTok as a Purchase, never emailed)</label>
     <label for="notes">Notes</label>
     <textarea id="notes" name="notes" maxlength="2000"><%= page.notes || '' %></textarea>

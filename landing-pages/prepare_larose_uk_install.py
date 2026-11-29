@@ -138,7 +138,10 @@ def main(src_path):
         'page': {'name': 'Laros UK Campaign', 'slug': 'larose-uk', 'orderDestination': 'checkout', 'currency': 'GBP',
                  'notes': 'UK campaign page (GBP). Payment by the owner\'s Stripe payment links; each order is saved in Skyfly first and the Stripe link carries the Skyfly order reference (client_reference_id). Mark an order Paid after checking it in Stripe.',
                  # Customers pay on Stripe after the order is saved: Purchase counts only once the order is marked Paid.
-                 'purchaseOn': 'payment'},
+                 'purchaseOn': 'payment',
+                 # Only the page's own pixel 1357015185691765: the business's other tracking IDs keep their
+                 # other pages (the Nigerian pages) but get no events from the UK campaign.
+                 'pixelsOnly': True},
         'products': [{'code': c, 'name': n, 'price': p, 'currency': 'GBP', 'sortOrder': 100 + i, 'description': 'UK campaign package (Laros UK Campaign page)'}
                      for i, (c, n, p) in enumerate(PACKAGES.values(), start=1)],
         # The page's own Meta Pixel, for this page only. Purchase is not sent from the browser: payment happens

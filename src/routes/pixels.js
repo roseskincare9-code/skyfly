@@ -10,7 +10,7 @@ import { encrypt } from '../lib/secrets.js';
 import { parsePixelCode } from '../services/pixelCode.js';
 import {
   PLATFORMS, PLATFORM_LABELS, SHORT_LABELS, PROVIDERS, EVENTS, PIXEL_ID_RULES, X_EVENTS, X_EVENT_RE, TIKTOK_PURCHASE_EVENTS,
-  normalizePixelId, sendTestEvent, markServerVerified, markVerificationFailed, trackingStatus, platformPixel,
+  normalizePixelId, sendTestEvent, markServerVerified, markVerificationFailed, trackingStatus, platformPixel, tracksPage,
 } from '../services/pixels.js';
 
 // A generous safety ceiling (not a product limit): stops a runaway script, never a real business.
@@ -59,7 +59,9 @@ export function pixelRoutes({ pool, config }) {
         `SELECT tp.*, (SELECT count(*)::int FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = tp.id) AS page_count,
                 (SELECT count(*)::int FROM landing_pages lp WHERE lp.business_id = tp.business_id AND lp.status = 'active'
                     AND (lp.published_version_id IS NOT NULL OR lp.url IS NOT NULL)
-                    AND (tp.all_pages OR EXISTS (SELECT 1 FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = tp.id AND pp.landing_page_id = lp.id))) AS live_pages,
+                    AND ${tracksPage('tp', 'lp.id')}) AS live_pages,
+                (SELECT string_agg(lp.name, ', ' ORDER BY lp.name) FROM landing_pages lp WHERE lp.business_id = tp.business_id AND lp.status <> 'archived'
+                    AND lp.pixel_allowlist IS NOT NULL AND NOT (tp.id = ANY(lp.pixel_allowlist))) AS excluded_names,
                 (SELECT string_agg(lp.name, ', ' ORDER BY lp.name) FROM tracking_pixel_pages pp JOIN landing_pages lp ON lp.id = pp.landing_page_id WHERE pp.tracking_pixel_id = tp.id) AS page_names
            FROM tracking_pixels tp WHERE tp.business_id = $1 AND tp.platform = $2 ORDER BY tp.id`, [b.id, platform]),
       pool.query('SELECT platform, count(*)::int AS n, count(*) FILTER (WHERE enabled)::int AS on FROM tracking_pixels WHERE business_id = $1 GROUP BY platform', [b.id]),

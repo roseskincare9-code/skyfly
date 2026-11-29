@@ -47,15 +47,22 @@ export async function platformPixel(pool, config, businessId) {
   };
 }
 
+// SQL: tracking ID `tp` tracks page `page` (an expression): it is on all of its business's pages or assigned
+// to that page, and the page is not limited to other IDs (landing_pages.pixel_allowlist; NULL = no limit).
+export const tracksPage = (tp, page) => `(${tp}.all_pages OR EXISTS (SELECT 1 FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = ${tp}.id AND pp.landing_page_id = ${page}))
+        AND NOT EXISTS (SELECT 1 FROM landing_pages lpa WHERE lpa.id = ${page} AND lpa.pixel_allowlist IS NOT NULL AND NOT (${tp}.id = ANY(lpa.pixel_allowlist)))`;
+
 // Every tracking ID of the business that tracks this page (on all pages, or assigned to it), in the
 // order they were added. Only IDs of the page's own business are ever returned.
 export async function pagePixels(pool, businessId, landingPageId, config = null) {
   const { rows } = await pool.query(
     `SELECT tp.*, tp.platform AS provider FROM tracking_pixels tp
       WHERE tp.business_id = $1
-        AND (tp.all_pages OR EXISTS (SELECT 1 FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = tp.id AND pp.landing_page_id = $2))
+        AND ${tracksPage('tp', '$2')}
       ORDER BY tp.id`, [businessId, landingPageId ?? 0]);
-  if (config && !rows.some((r) => r.platform === 'meta')) {
+  // Skyfly's own pixel stands in only where the page is not limited to chosen tracking IDs.
+  const { rows: [scope] } = landingPageId ? await pool.query('SELECT pixel_allowlist FROM landing_pages WHERE id = $1 AND business_id = $2', [landingPageId, businessId]) : { rows: [] };
+  if (config && !scope?.pixel_allowlist && !rows.some((r) => r.platform === 'meta')) {
     const own = await platformPixel(pool, config, businessId);
     if (own) rows.push(own);
   }
@@ -92,7 +99,7 @@ export async function markBrowserSeen(pool, page, reported) {
     `UPDATE tracking_pixels tp SET browser_seen_at = now(), browser_seen_page = $3
       WHERE tp.business_id = $1 AND tp.enabled
         AND (tp.platform, tp.pixel_id) IN (SELECT * FROM unnest($4::text[], $5::text[]))
-        AND (tp.all_pages OR EXISTS (SELECT 1 FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = tp.id AND pp.landing_page_id = $2))
+        AND ${tracksPage('tp', '$2')}
         AND (tp.browser_seen_at IS NULL OR tp.browser_seen_at < now() - interval '10 minutes')`,
     [page.business_id, page.id, page.slug, ids.map((r) => r.provider), ids.map((r) => r.id)]);
   return rowCount;
