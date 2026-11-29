@@ -109,7 +109,7 @@ describe('onboarding and Meta connection', () => {
     assert.equal((await post(ownerB, `${mb(B)}/connect`, { ad_account_id: '222222222', token: TOK_B })).status, 302);
     const { rows } = await pool.query('SELECT business_id, ad_account_id, page_id, pixel_id, token_enc, token_hint, status FROM ad_connections ORDER BY business_id');
     assert.deepEqual(rows.map((r) => [Number(r.business_id), r.ad_account_id, r.page_id, r.pixel_id, r.status]), [[Number(A), '111111111', 'page111111111', 'px111111111', 'verified'], [Number(B), '222222222', 'page222222222', 'px222222222', 'verified']]);
-    for (const r of rows) { assert.ok(r.token_enc.startsWith('v1.') && !r.token_enc.includes('tok')); }
+    for (const r of rows) { assert.ok(r.token_enc.startsWith('v1.') && !r.token_enc.includes(TOK_A.slice(0, 12)) && !r.token_enc.includes(TOK_B.slice(0, 12))); } // (random ciphertext may contain "tok" by chance; the token itself never)
     const page = await ownerA.get(`${mb(A)}?tab=settings`).expect(200);
     assert.match(page.text, /Verified with Meta/);
     assert.ok(!page.text.includes(TOK_A) && !page.text.includes(TOK_A.slice(0, 20)), 'token not shown');

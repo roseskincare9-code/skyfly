@@ -29,6 +29,11 @@
       </select>
       <p class="muted" style="font-size:13px;margin:4px 0 0">Orders from the page are saved in this business only. Products are connected from that business's own page settings.</p>
     <% } %>
+    <label for="currency">Currency of this page</label>
+    <select id="currency" name="currency" data-page-currency <%= page.has_orders ? 'disabled' : '' %>>
+      <% ['NGN', 'GBP', 'USD', 'EUR'].forEach((c) => { %><option value="<%= c %>" <%= (page.currency || business.currency) === c ? 'selected' : '' %>><%= c %><%= c === business.currency ? ' (business currency)' : '' %></option><% }) %>
+    </select>
+    <p class="muted" style="font-size:13px;margin:4px 0 0">Orders from this page are recorded in this currency, and its packages must be priced in it (Products). <% if (page.has_orders) { %>Fixed: this page already has orders.<% } else { %>Totals in other currencies are shown separately on the dashboard, never added to the business's totals.<% } %></p>
     <% if (typeof destinations !== 'undefined') { %>
     <fieldset data-destination style="border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:14px">
       <legend style="font-weight:600">Order destination</legend>
@@ -51,7 +56,7 @@
     <% if (products.length === 0) { %><p class="muted">Add products first.</p><% } %>
     <% products.forEach((p) => { %>
       <label style="color:var(--text)"><input type="checkbox" name="products" value="<%= p.id %>" <%= page.productIds.includes(String(p.id)) ? 'checked' : '' %>>
-        <%= p.name %> — <%= formatMoney(p.price_minor, business.currency) %> <span class="muted">(<code><%= p.code %></code>)<%= p.active ? '' : ' · unavailable' %></span></label>
+        <%= p.name %> — <%= formatMoney(p.price_minor, p.currency || business.currency) %> <span class="muted">(<code><%= p.code %></code>)<%= p.active ? '' : ' · unavailable' %></span></label>
     <% }) %>
     <% if (page.id) { %>
     <fieldset data-upsell style="border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:14px">
@@ -60,7 +65,7 @@
       <label for="upsell_product_id">Product offered</label>
       <select id="upsell_product_id" name="upsell_product_id">
         <option value="">No upsell</option>
-        <% products.filter((p) => p.active).forEach((p) => { %><option value="<%= p.id %>" <%= String(page.upsell_product_id) === String(p.id) ? 'selected' : '' %>><%= p.name %> — <%= formatMoney(p.price_minor, business.currency) %></option><% }) %>
+        <% products.filter((p) => p.active).forEach((p) => { %><option value="<%= p.id %>" <%= String(page.upsell_product_id) === String(p.id) ? 'selected' : '' %>><%= p.name %> — <%= formatMoney(p.price_minor, p.currency || business.currency) %></option><% }) %>
       </select>
       <label for="upsell_headline">Headline</label>
       <input id="upsell_headline" name="upsell_headline" maxlength="120" value="<%= page.upsell_headline || '' %>" placeholder="e.g. Add a Glow Toner for a better result">

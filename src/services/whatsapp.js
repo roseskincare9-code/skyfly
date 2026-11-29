@@ -98,9 +98,9 @@ export async function messagingData(pool, config, businessId, adAccountId) {
 
 // ---------- Skyfly data for the same 30 days
 async function skyflyData(pool, businessId) {
-  const { rows: bySource } = await pool.query(`SELECT source, count(*)::int AS orders, coalesce(sum(total_minor), 0)::bigint AS revenue_minor,
+  const { rows: bySource } = await pool.query(`SELECT source, currency, count(*)::int AS orders, coalesce(sum(total_minor), 0)::bigint AS revenue_minor,
       count(*) FILTER (WHERE status = 'delivered')::int AS delivered, count(*) FILTER (WHERE status IN ('cancelled', 'returned'))::int AS cancelled_or_returned
-    FROM orders WHERE business_id = $1 AND NOT is_test AND created_at > now() - interval '30 days' GROUP BY 1 ORDER BY 1`, [businessId]);
+    FROM orders WHERE business_id = $1 AND NOT is_test AND created_at > now() - interval '30 days' GROUP BY 1, 2 ORDER BY 1, 2`, [businessId]);
   const { rows: utm } = await pool.query(`SELECT lower(utm_source) AS utm_source, count(*)::int AS orders FROM orders
     WHERE business_id = $1 AND NOT is_test AND created_at > now() - interval '30 days' AND utm_source IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 10`, [businessId]);
   const [{ rows: products }, { rows: [p] }] = await Promise.all([
@@ -108,7 +108,7 @@ async function skyflyData(pool, businessId) {
     pool.query('SELECT offer, prices, locations, audience, customer_profile, goals, daily_budget_minor, brand_voice FROM ad_profiles WHERE business_id = $1', [businessId]),
   ]);
   return {
-    orders_by_source: bySource.map((r) => ({ source: r.source, orders: r.orders, revenue: Number(r.revenue_minor) / 100, delivered: r.delivered, cancelled_or_returned: r.cancelled_or_returned })),
+    orders_by_source: bySource.map((r) => ({ source: r.source, currency: r.currency, orders: r.orders, revenue: Number(r.revenue_minor) / 100, delivered: r.delivered, cancelled_or_returned: r.cancelled_or_returned })),
     orders_by_utm_source: utm, note: 'Real (non-test) Skyfly orders, last 30 days. "manual" orders were entered by the team (often WhatsApp or phone orders); Skyfly cannot tell which ad they came from.',
     products: products.map((x) => ({ name: x.name, price: Number(x.price_minor) / 100 })),
     profile: p ? { ...p, daily_budget: p.daily_budget_minor == null ? null : Number(p.daily_budget_minor) / 100, daily_budget_minor: undefined } : null,

@@ -105,7 +105,8 @@ export async function saveCheckout(pool, input, { origin }, config) {
   if (!originsForPage(page, config).has(origin)) throw new OrderError(403, 'ORIGIN_NOT_ALLOWED', 'This website is not allowed to save checkouts for that landing page.');
   const items = await priceItems(pool, page, input.items);
   const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
-  const delivery = items.length ? deliveryFor(page, subtotal) : 0;
+  // The business's delivery fee is in its own currency: not added on a page priced in another currency.
+  const delivery = items.length && !(page.business_currency && page.currency !== page.business_currency) ? deliveryFor(page, subtotal) : 0;
   const c = input.customer;
   const isTest = Boolean(page.test_mode) || isTestName(c.name);
   const values = [

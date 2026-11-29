@@ -74,6 +74,13 @@
     <div class="stat"><div class="n"><%= formatMoney(sales.confirmed, cur) %></div><div class="l">Approved order value</div><div class="s"><%= sales.confirmedCount %> orders</div></div>
     <div class="stat"><div class="n"><%= formatMoney(sales.pipeline, cur) %></div><div class="l">Pending value</div><div class="s">Not yet confirmed</div></div>
   </div>
+  <% if (foreign && foreign.length) { %>
+  <div class="card" data-foreign-currency style="margin-bottom:16px"><h2 style="margin-top:0">Other currencies</h2>
+    <p class="muted" style="font-size:13px;margin-top:0">Orders priced in another currency (for example a £ page). They are counted in the order numbers above, but their amounts are shown here on their own, never added to the business's main-currency totals.</p>
+    <div class="table-wrap"><table><thead><tr><th>Currency</th><th>Orders</th><th>Order value</th><th>Paid</th><th>Not yet paid</th></tr></thead><tbody>
+    <% foreign.forEach((f) => { %><tr data-foreign="<%= f.currency %>"><td><strong><%= f.currency %></strong></td><td><a href="<%= base %>/orders?currency=<%= f.currency %>"><%= f.orders %></a></td><td><%= formatMoney(f.value, f.currency) %></td><td><%= formatMoney(f.paid, f.currency) %> (<%= f.paid_count %>)</td><td><%= formatMoney(f.open, f.currency) %></td></tr><% }) %>
+    </tbody></table></div></div>
+  <% } %>
 
   <div class="two">
     <div class="card chart">
@@ -139,7 +146,7 @@
           <div class="prod">
             <span class="thumb <%= i % 2 ? 'alt' : '' %>"><%= (p.name.match(/Package\s*(\d+)/i) || [])[1] ? 'P' + p.name.match(/Package\s*(\d+)/i)[1] : p.name.slice(0, 2).toUpperCase() %></span>
             <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><%= p.name %></div><div class="muted" style="font-size:12.5px"><%= p.quantity %> sold · <%= p.orders %> order<%= p.orders === 1 ? '' : 's' %></div></div>
-            <strong style="font-size:14px"><%= formatMoney(p.value, cur) %></strong>
+            <strong style="font-size:14px"><%= formatMoney(p.value, p.currency || cur) %></strong>
           </div>
         <% }) %>
       </div>
@@ -162,7 +169,7 @@
       <thead><tr><th>Landing page</th><th>Orders</th><th>Paid revenue</th></tr></thead>
       <tbody>
       <% byPage.forEach((p) => { %>
-        <tr><td><a href="<%= base %>/orders?page=<%= p.id %>"><%= p.name %></a></td><td><%= p.orders %></td><td><%= formatMoney(p.paid, cur) %></td></tr>
+        <tr><td><a href="<%= base %>/orders?page=<%= p.id %>"><%= p.name %></a></td><td><%= p.orders %></td><td><%= formatMoney(p.paid, p.currency || cur) %></td></tr>
       <% }) %>
       </tbody>
     </table></div>

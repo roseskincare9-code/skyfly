@@ -33,6 +33,10 @@
       <select id="page" name="page"><option value="">All pages</option>
         <% landingPages.forEach((p) => { %><option value="<%= p.id %>" <%= filters.page === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
       </select></div>
+    <% if (currencies.length > 1 || filters.currency) { %><div><label for="currency">Currency</label>
+      <select id="currency" name="currency" data-currency-filter><option value="">All currencies</option>
+        <% currencies.forEach((c) => { %><option value="<%= c %>" <%= filters.currency === c ? 'selected' : '' %>><%= c %></option><% }) %>
+      </select></div><% } %>
     <div><label for="from">From</label><input id="from" type="date" name="from" value="<%= filters.from %>"></div>
     <div><label for="to">To</label><input id="to" type="date" name="to" value="<%= filters.to %>"></div>
     <div class="row"><button type="submit">Filter</button><a href="<%= base %>/orders">Clear</a></div>

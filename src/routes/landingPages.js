@@ -88,16 +88,21 @@ function readPage(body) {
   const upsellText = String(body.upsell_text ?? '').trim().slice(0, 400) || null;
   const orderDestination = Object.keys(ORDER_DESTINATIONS).includes(body.order_destination) ? body.order_destination : 'checkout_whatsapp';
   const notifyEmail = body.notify_email === undefined ? undefined : String(body.notify_email).trim().toLowerCase();
+  // The page's own currency ('' = the business's). Absent from the form = unchanged.
+  const currency = body.currency === undefined ? undefined : (['NGN', 'GBP', 'USD', 'EUR'].includes(body.currency) ? body.currency : null);
   const errors = [];
   if (notifyEmail && !validNotifyEmail(notifyEmail)) errors.push('Enter a valid order notification email.');
   if (!name) errors.push('Name is required.');
   if (!slug) errors.push('Form key is required.');
   if (url === undefined) errors.push('Enter a valid http(s) URL.');
   if (upsellProductId && productIds.includes(upsellProductId)) errors.push('The upsell must be a different product from the packages on the page.');
-  return { name, slug, url: url ?? null, status, notes, productIds, testMode, upsellProductId, upsellHeadline, upsellText, orderDestination, notifyEmail, errors };
+  return { name, slug, url: url ?? null, status, notes, productIds, testMode, upsellProductId, upsellHeadline, upsellText, orderDestination, notifyEmail, currency, errors };
 }
 
 // A business has as many landing pages as its limit allows (default 4, set by the platform admin).
+// A page's packages must all be priced in the page's currency.
+export class PageCurrencyError extends Error {}
+
 export class PageLimitError extends Error {
   constructor(limit) {
     super(`This business can have up to ${limit} landing page${limit === 1 ? '' : 's'}. Archive a page you no longer use, or ask the Skyfly team to raise the limit.`);
@@ -127,7 +132,7 @@ export function landingPageRoutes({ pool, config }) {
 
   async function products(businessId) {
     const { rows } = await pool.query(
-      'SELECT id, code, name, price_minor, active FROM products WHERE business_id = $1 ORDER BY sort_order, id',
+      'SELECT p.id, p.code, p.name, p.price_minor, p.active, coalesce(p.currency, b.currency) AS currency FROM products p JOIN businesses b ON b.id = p.business_id WHERE p.business_id = $1 ORDER BY p.sort_order, p.id',
       [businessId],
     );
     return rows;
@@ -135,7 +140,9 @@ export function landingPageRoutes({ pool, config }) {
 
   async function loadPage(req) {
     if (!/^\d+$/.test(req.params.pageId)) return null;
-    const { rows } = await pool.query('SELECT * FROM landing_pages WHERE id = $1 AND business_id = $2', [req.params.pageId, req.business.id]);
+    const { rows } = await pool.query(
+      'SELECT lp.*, EXISTS (SELECT 1 FROM orders o WHERE o.landing_page_id = lp.id) AS has_orders FROM landing_pages lp WHERE lp.id = $1 AND lp.business_id = $2',
+      [req.params.pageId, req.business.id]);
     if (!rows[0]) return null;
     const linked = await pool.query('SELECT product_id FROM landing_page_products WHERE landing_page_id = $1', [rows[0].id]);
     return { ...rows[0], productIds: linked.rows.map((r) => String(r.product_id)) };
@@ -178,6 +185,20 @@ export function landingPageRoutes({ pool, config }) {
          SELECT $1, id FROM products WHERE business_id = $2 AND id = ANY($3::bigint[])`,
         [pageId, businessId, page.productIds],
       );
+      // The page's currency (the business's own when empty) can change only while the page has no orders,
+      // so no order is ever re-labelled; every package on the page must be priced in it.
+      if (page.currency !== undefined) {
+        await client.query(
+          `UPDATE landing_pages lp SET currency = CASE WHEN $2::text = b.currency THEN NULL ELSE $2::text END FROM businesses b
+            WHERE lp.id = $1 AND b.id = lp.business_id AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.landing_page_id = lp.id)`,
+          [pageId, page.currency]);
+      }
+      const { rows: mismatch } = await client.query(
+        `SELECT p.name, coalesce(p.currency, b.currency) AS currency, coalesce(lp.currency, b.currency) AS page_currency
+           FROM landing_page_products lpp JOIN products p ON p.id = lpp.product_id JOIN landing_pages lp ON lp.id = lpp.landing_page_id
+           JOIN businesses b ON b.id = lp.business_id
+          WHERE lpp.landing_page_id = $1 AND coalesce(p.currency, b.currency) <> coalesce(lp.currency, b.currency)`, [pageId]);
+      if (mismatch.length) throw new PageCurrencyError(`This page is priced in ${mismatch[0].page_currency}, but ${mismatch.map((m) => `"${m.name}" (${m.currency})`).join(', ')} ${mismatch.length === 1 ? 'is' : 'are'} not. Choose packages priced in ${mismatch[0].page_currency}, or change the page's currency. Nothing was saved.`);
       await client.query('COMMIT');
       return pageId;
     } catch (err) {
@@ -592,7 +613,8 @@ export function landingPageRoutes({ pool, config }) {
     res.render('landing-page-preview', { page });
   }));
 
-  router.use((err, req, res, next) => (err instanceof PageLimitError ? limitReached(res, err.limit) : next(err)));
+  router.use((err, req, res, next) => (err instanceof PageLimitError ? limitReached(res, err.limit)
+    : err instanceof PageCurrencyError ? res.redirect(`${res.locals.base}/landing-pages?error=${encodeURIComponent(err.message)}`) : next(err)));
 
   return router;
 }
