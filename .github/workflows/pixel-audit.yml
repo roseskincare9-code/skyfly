@@ -1,0 +1,19 @@
+# Read-only audit of every tracking ID (pixel) in production: owning business, the pages it tracks, its
+# events, whether a server token is saved (yes/no only). READ ONLY transaction; changes nothing.
+name: Pixel audit (read-only)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: node scripts/pixel-audit.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
