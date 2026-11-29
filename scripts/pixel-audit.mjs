@@ -1,7 +1,8 @@
 // Read-only audit of every tracking ID in production: which business owns it, which of that business's
 // landing pages it tracks (all pages or chosen ones), its events, whether a server token is saved (yes/no
 // only, never the token), and which pixel IDs each published page loads in its own HTML.
-// Runs in GitHub Actions with RENDER_API_KEY. Connects in a READ ONLY transaction; changes nothing.
+// Runs in GitHub Actions on a restored copy of a fresh backup (AUDIT_DATABASE_URL; the production database
+// only accepts connections from inside Render), or with RENDER_API_KEY. READ ONLY transaction; changes nothing.
 import pg from 'pg';
 
 const RENDER = 'https://api.render.com/v1';
