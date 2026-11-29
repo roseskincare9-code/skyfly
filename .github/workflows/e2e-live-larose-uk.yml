@@ -1,0 +1,45 @@
+# Live check of the Larose UK page ("Laros UK Campaign", GBP) in the Larose business, in a real browser:
+# phone and desktop, £ prices, the page's own Meta Pixel (PageView/Lead/InitiateCheckout once, no Purchase),
+# ONE order named "TEST ORDER …" (a test order: never counted, never sent to Meta) saved in Skyfly in GBP, the
+# same Stripe payment link opened with the Skyfly reference and stopped there (nothing is paid), the order in
+# the Larose Orders dashboard (live-test Larose staff account), and another business refused. Manual only.
+name: Live Larose UK page check (GBP order → Skyfly → Stripe link)
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Skyfly address
+        required: true
+        default: https://getskyfly.com
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04 # Playwright's Chromium does not support ubuntu-latest (26.04) yet
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: UK page → order in Skyfly (GBP) → Stripe link; dashboard; isolation
+        run: node test/e2e/live-larose-uk.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-larose-uk-screenshots
+          path: live-screenshots/
+          retention-days: 7

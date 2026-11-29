@@ -52,7 +52,7 @@ before(async () => {
   const { rows: [lp] } = await pool.query("INSERT INTO landing_pages (business_id, name, slug, status) VALUES ($1, 'Larose Nigeria', 'larosenigeria', 'active') RETURNING id", [larose.id]);
   await pool.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [lp.id, p.id]);
   await pool.query(`INSERT INTO orders (business_id, landing_page_id, reference, access_token, idempotency_key, request_fingerprint, customer_name, phone, address, currency, total_minor, status, payment_status, source)
-    VALUES ($1, $2, 'LR-NGOLD01', 'tok', 'ng-old-1', 'fp', 'Ada Obi', '+2348031234567', 'Lagos', 'NGN', 2650000, 'delivered', 'paid', 'web')`, [larose.id, lp.id]);
+    VALUES ($1, $2, 'LR-NGOLD01', 'tok', 'ng-old-order-0000000001', 'fp', 'Ada Obi', '+2348031234567', 'Lagos', 'NGN', 2650000, 'delivered', 'paid', 'web')`, [larose.id, lp.id]);
 });
 after(() => pool.end());
 
@@ -135,7 +135,7 @@ test('a ₦ product cannot be sold on the £ page; a £ product cannot be added 
   const base = `/businesses/${larose.id}/landing-pages`;
   const { rows: [ngPage] } = await pool.query("SELECT id FROM landing_pages WHERE slug = 'larosenigeria'");
   const { rows: uk } = await pool.query("SELECT id FROM products WHERE code LIKE 'uk-%'");
-  const _csrf = await csrfToken(owner, `${base}/${ngPage.id}/edit`);
+  const _csrf = await csrfToken(owner, `${base}/${ngPage.id}`);
   const res = await owner.post(`${base}/${ngPage.id}`).type('form').send({ _csrf, name: 'Larose Nigeria', slug: 'larosenigeria', status: 'active', products: uk.map((p) => String(p.id)) });
   assert.equal(res.status, 302);
   assert.match(decodeURIComponent(res.headers.location), /priced in NGN, but "UK Package/);
@@ -173,7 +173,7 @@ test('another business cannot see the UK page\'s orders or page', async () => {
   const { rows: [o] } = await pool.query("SELECT id FROM orders WHERE currency = 'GBP' LIMIT 1");
   assert.equal((await outsider.get(`/businesses/${larose.id}/orders?currency=GBP`)).status, 404);
   assert.equal((await outsider.get(`/businesses/${larose.id}/orders/${o.id}`)).status, 404);
-  assert.equal((await outsider.get(`/businesses/${larose.id}/landing-pages/${pageId}/edit`)).status, 404);
+  assert.equal((await outsider.get(`/businesses/${larose.id}/landing-pages/${pageId}`)).status, 404);
   const own = await outsider.get(`/businesses/${other.id}/orders`).expect(200);
   assert.doesNotMatch(own.text, /Jane Smith/);
 });

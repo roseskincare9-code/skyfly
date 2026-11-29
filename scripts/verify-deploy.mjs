@@ -162,6 +162,9 @@ if (process.env.RENDER_API_KEY) {
         // Start-up summary of the latest TEST ORDERs read from the database (no real customer data).
         const it = appAll.filter((m) => m.startsWith('Import test site'));
         report(null, 'Render logs: import test site (start-up)', it.length ? it.slice(0, 6).map((m) => m.slice(0, 600)).join(' | ') : 'none (already set up, or not restarted since)');
+        // Owner pages shipped with Skyfly (landing-pages/install): installed, already there, or why not.
+        const pk = appAll.filter((m) => m.startsWith('Packaged page:'));
+        report(null, 'Render logs: packaged owner pages (start-up)', pk.length ? pk.slice(0, 6).map((m) => m.slice(0, 500)).join(' | ') : 'none (not restarted since)');
         const nr = appAll.filter((m) => m.startsWith('Order notifications:'));
         report(null, 'Render logs: order notifications (start-up check, read-only)', nr.length ? nr.slice(0, 6).map((m) => m.slice(0, 300)).join(' | ') : 'none (not deployed yet, or not restarted since)');
         const oc = appAll.filter((m) => m.startsWith('Orders check'));
