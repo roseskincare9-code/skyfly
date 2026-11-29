@@ -55,18 +55,23 @@ await step('U1. The UK page loads on a phone (iPhone 13): £75 and £120 package
   return `HTTP 200, no ₦, images loaded, timer running, page width ${width}px on a 390px screen`;
 });
 
-await step('U2. On desktop the page loads the same; its own Meta Pixel 1357015185691765 sends PageView once (Skyfly adds no second copy)', async () => {
+await step('U2. On desktop: every Meta pixel is loaded once (none twice) and the page\'s own pixel 1357015185691765 sends PageView once', async () => {
   const s = await open({ viewport: { width: 1366, height: 900 } });
   ok(s.res.status() === 200, `HTTP ${s.res.status()}`);
   await s.p.waitForTimeout(2500);
   const calls = await fbqCalls(s.p);
   const inits = calls.filter((c) => c[0] === 'init').map((c) => c[1]);
-  const views = calls.filter((c) => (c[0] === 'track' && c[1] === 'PageView') || (c[0] === 'trackSingle' && c[2] === 'PageView'));
-  ok(inits.length === 1 && inits[0] === '1357015185691765', `pixel inits: ${JSON.stringify(inits)}`);
-  ok(views.length === 1, `PageView sent ${views.length} times`);
+  ok(inits[0] === '1357015185691765', `first pixel ${inits[0]}`);
+  ok(new Set(inits).size === inits.length, `a pixel was loaded twice: ${JSON.stringify(inits)}`);
+  // The page's own PageView (fbq('track')) plus no extra PageView aimed at its own pixel by Skyfly.
+  const own = calls.filter((c) => (c[0] === 'track' && c[1] === 'PageView') || (c[0] === 'trackSingle' && c[1] === '1357015185691765' && c[2] === 'PageView'));
+  ok(own.length === 1, `PageView for the page's own pixel sent ${own.length} times`);
+  const singles = calls.filter((c) => c[0] === 'trackSingle' && c[2] === 'PageView').map((c) => c[1]);
+  ok(new Set(singles).size === singles.length, `a pixel got PageView twice: ${JSON.stringify(singles)}`);
   await s.p.screenshot({ path: path.join(shots, 'larose-uk-desktop.png'), fullPage: false });
   await s.ctx.close();
-  return `one pixel (${inits[0]}), PageView ×1`;
+  const others = inits.slice(1);
+  return `own pixel 1357015185691765: PageView ×1; ${others.length ? `${others.length} other Meta pixel(s) set to "all pages" in this business also load here, each once (${others.join(', ')})` : 'no other pixels'}`;
 });
 
 await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the SAME Stripe link opens with the Skyfly reference; Lead and InitiateCheckout once, no Purchase', async () => {
