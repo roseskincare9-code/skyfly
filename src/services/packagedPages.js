@@ -79,18 +79,22 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
       ids[p.code] = ex.id;
     }
     ({ rows: [{ id: pageId }] } = await client.query(
-      `INSERT INTO landing_pages (business_id, name, slug, url, status, notes, order_destination, upsell_product_id, upsell_headline, upsell_text, currency)
-       VALUES ($1, $2, $3, NULL, 'draft', $4, $5, $6, $7, $8, $9) RETURNING id`,
+      `INSERT INTO landing_pages (business_id, name, slug, url, status, notes, order_destination, upsell_product_id, upsell_headline, upsell_text, currency, purchase_on_payment)
+       VALUES ($1, $2, $3, NULL, 'draft', $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       [b.id, m.page.name, m.page.slug, m.page.notes ?? 'Imported from the owner\'s supplied page (packaged import).', m.page.orderDestination ?? 'checkout',
-        m.upsell ? ids[m.upsell.code] : null, m.upsell?.headline ?? null, m.upsell?.text ?? null, own(m.page.currency)]));
+        m.upsell ? ids[m.upsell.code] : null, m.upsell?.headline ?? null, m.upsell?.text ?? null, own(m.page.currency), m.page.purchaseOn === 'payment']));
     for (const p of m.products) await client.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [pageId, ids[p.code]]);
     // The page's own tracking IDs, for this page only (never all of the business's pages). Skyfly does not load
     // an ID the page already loads itself, so its events are not sent twice.
     for (const px of m.pixels ?? []) {
       const { rows: [t] } = await client.query(
-        `INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events) VALUES ($1, $2, $3, $4, true, false, $5) RETURNING id`,
+        `INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events) VALUES ($1, $2, $3, $4, true, false, $5)
+         ON CONFLICT (business_id, platform, pixel_id) DO NOTHING RETURNING id`,
         [b.id, px.platform, px.name, px.pixelId, px.events]);
-      await client.query('INSERT INTO tracking_pixel_pages (tracking_pixel_id, landing_page_id) VALUES ($1, $2)', [t.id, pageId]);
+      // The business already has this ID: it is reused exactly as it is (name, events, pages unchanged); it is
+      // only added to this page when it is not on all pages already.
+      const { rows: [ex] } = t ? { rows: [t] } : await client.query('SELECT id, all_pages FROM tracking_pixels WHERE business_id = $1 AND platform = $2 AND pixel_id = $3', [b.id, px.platform, px.pixelId]);
+      if (!ex.all_pages) await client.query('INSERT INTO tracking_pixel_pages (tracking_pixel_id, landing_page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [ex.id, pageId]);
     }
     await client.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.imported', 'landing_page', $3, $4)",
       [b.id, userId, String(pageId), JSON.stringify({ packaged: path.basename(dir), products: Object.keys(ids), currency: m.page.currency ?? b.currency, pixels: (m.pixels ?? []).map((x) => `${x.platform}:${x.pixelId}`) })]);
