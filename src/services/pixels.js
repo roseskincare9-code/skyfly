@@ -59,6 +59,10 @@ export async function pagePixels(pool, businessId, landingPageId, config = null)
     const own = await platformPixel(pool, config, businessId);
     if (own) rows.push(own);
   }
+  // A page paid elsewhere (purchase_on_payment): Purchase is never counted at save on it, by any tracking ID,
+  // so its orders count only once marked Paid (server-side) and the browser never sends Purchase.
+  const { rows: [page] } = landingPageId ? await pool.query('SELECT purchase_on_payment FROM landing_pages WHERE id = $1 AND business_id = $2', [landingPageId, businessId]) : { rows: [] };
+  if (page?.purchase_on_payment) return rows.map((r) => ({ ...r, events: (r.events ?? []).filter((e) => e !== 'Purchase') }));
   return rows;
 }
 

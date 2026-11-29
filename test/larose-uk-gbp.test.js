@@ -11,12 +11,13 @@ import request from 'supertest';
 import { setup, resetDatabase, csrfToken } from './helpers.js';
 import { installPackagedPage, applyConnect } from '../src/services/packagedPages.js';
 import { hashPassword } from '../src/lib/passwords.js';
+import { pagePixels, browserConfig } from '../src/services/pixels.js';
 
 const SRC = path.resolve('landing-pages/install/larose-uk');
 const { pool, app } = setup({ allowedOrigins: [] });
 const quiet = { log: () => {}, error: () => {} };
 const cfg = { publicBaseUrl: 'http://skyfly.test' };
-let larose; let other; let pageId; let owner; let outsider;
+let larose; let other; let pageId; let owner; let outsider; let ngPageId;
 
 function packageFor(business) {
   const d = mkdtempSync(path.join(tmpdir(), 'pkg-uk-'));
@@ -51,6 +52,9 @@ before(async () => {
   const { rows: [p] } = await pool.query("INSERT INTO products (business_id, code, name, price_minor) VALUES ($1, 'ng-package-1', 'NG Package 1', 2350000) RETURNING id", [larose.id]);
   const { rows: [lp] } = await pool.query("INSERT INTO landing_pages (business_id, name, slug, status) VALUES ($1, 'Larose Nigeria', 'larosenigeria', 'active') RETURNING id", [larose.id]);
   await pool.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [lp.id, p.id]);
+  ngPageId = lp.id;
+  await pool.query(`INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events)
+    VALUES ($1, 'meta', 'Main Meta pixel', '1357015185691765', true, true, ARRAY['PageView','ViewContent','InitiateCheckout','Lead','Purchase'])`, [larose.id]);
   await pool.query(`INSERT INTO orders (business_id, landing_page_id, reference, access_token, idempotency_key, request_fingerprint, customer_name, phone, address, currency, total_minor, status, payment_status, source)
     VALUES ($1, $2, 'LR-NGOLD01', 'tok', 'ng-old-order-0000000001', 'fp', 'Ada Obi', '+2348031234567', 'Lagos', 'NGN', 2650000, 'delivered', 'paid', 'web')`, [larose.id, lp.id]);
 });
@@ -62,6 +66,7 @@ test('the shipped package targets business #2 "larose-nigeria" in GBP; version 2
   assert.deepEqual([m.page.slug, m.page.name, m.page.currency], ['larose-uk', 'Laros UK Campaign', 'GBP']);
   assert.deepEqual(m.products.map((p) => [p.code, p.price, p.currency]), [['uk-package-1', 75, 'GBP'], ['uk-package-2', 120, 'GBP']]);
   assert.deepEqual(m.pixels, [{ platform: 'meta', name: 'Laros UK pixel', pixelId: '1357015185691765', events: ['PageView', 'InitiateCheckout', 'Lead'] }]);
+  assert.equal(m.page.purchaseOn, 'payment');
   const original = readFileSync(path.join(SRC, 'index.html'), 'utf8');
   const connected = applyConnect(original, m.connect);
   // The owner's Stripe payment links, prices, Meta Pixel, Google Sheet and WhatsApp number are all still there.
@@ -89,8 +94,10 @@ test('installs into the existing Larose business: GBP page and products, NGN bus
   assert.equal((await pool.query('SELECT currency FROM businesses WHERE id = $1', [larose.id])).rows[0].currency, 'NGN');
   const { rows: [ng] } = await pool.query("SELECT currency, total_minor, status, payment_status FROM orders WHERE reference = 'LR-NGOLD01'");
   assert.deepEqual([ng.currency, Number(ng.total_minor), ng.status, ng.payment_status], ['NGN', 2650000, 'delivered', 'paid']);
-  const { rows: px } = await pool.query('SELECT tp.pixel_id, tp.all_pages, tp.events, pp.landing_page_id FROM tracking_pixels tp JOIN tracking_pixel_pages pp ON pp.tracking_pixel_id = tp.id');
-  assert.deepEqual(px.map((x) => [x.pixel_id, x.all_pages, x.events.join(','), Number(x.landing_page_id)]), [['1357015185691765', false, 'PageView,InitiateCheckout,Lead', pageId]]);
+  // The business's existing record of pixel 1357015185691765 is reused exactly as it is (no duplicate, nothing changed).
+  const { rows: px } = await pool.query('SELECT pixel_id, all_pages, events, name FROM tracking_pixels WHERE business_id = $1', [larose.id]);
+  assert.deepEqual(px.map((x) => [x.pixel_id, x.all_pages, x.events.join(','), x.name]), [['1357015185691765', true, 'PageView,ViewContent,InitiateCheckout,Lead,Purchase', 'Main Meta pixel']]);
+  assert.equal((await pool.query('SELECT purchase_on_payment FROM landing_pages WHERE id = $1', [pageId])).rows[0].purchase_on_payment, true);
   // Served at /p/larose-uk/ with the page's images.
   const res = await request(app).get('/p/larose-uk/').expect(200);
   assert.match(res.text, /The Power Glow/);
@@ -176,4 +183,17 @@ test('another business cannot see the UK page\'s orders or page', async () => {
   assert.equal((await outsider.get(`/businesses/${larose.id}/landing-pages/${pageId}`)).status, 404);
   const own = await outsider.get(`/businesses/${other.id}/orders`).expect(200);
   assert.doesNotMatch(own.text, /Jane Smith/);
+});
+
+test('Purchase on the UK page counts only once an order is marked Paid; the Nigerian page still counts at save', async () => {
+  // Same pixel, two pages: the UK page (paid on Stripe) never counts Purchase at save, in the browser or the server.
+  const uk = await pagePixels(pool, larose.id, pageId);
+  const ng = await pagePixels(pool, larose.id, ngPageId);
+  assert.deepEqual(uk.map((s) => [s.pixel_id, s.events.includes('Purchase')]), [['1357015185691765', false]]);
+  assert.deepEqual(ng.map((s) => [s.pixel_id, s.events.includes('Purchase')]), [['1357015185691765', true]]);
+  const { rows: [page] } = await pool.query('SELECT * FROM landing_pages WHERE id = $1', [pageId]);
+  const browser = await browserConfig(pool, page);
+  assert.ok(browser.pixels.every((p) => !p.events.includes('Purchase')), JSON.stringify(browser.pixels));
+  // The pixel record itself is unchanged for every other page.
+  assert.deepEqual((await pool.query('SELECT events FROM tracking_pixels WHERE business_id = $1', [larose.id])).rows[0].events, ['PageView', 'ViewContent', 'InitiateCheckout', 'Lead', 'Purchase']);
 });

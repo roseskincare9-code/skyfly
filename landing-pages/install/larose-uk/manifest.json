@@ -10,7 +10,8 @@
     "slug": "larose-uk",
     "orderDestination": "checkout",
     "currency": "GBP",
-    "notes": "UK campaign page (GBP). Payment by the owner's Stripe payment links; each order is saved in Skyfly first and the Stripe link carries the Skyfly order reference (client_reference_id). Mark an order Paid after checking it in Stripe."
+    "notes": "UK campaign page (GBP). Payment by the owner's Stripe payment links; each order is saved in Skyfly first and the Stripe link carries the Skyfly order reference (client_reference_id). Mark an order Paid after checking it in Stripe.",
+    "purchaseOn": "payment"
   },
   "products": [
     {
