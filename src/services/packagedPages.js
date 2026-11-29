@@ -86,6 +86,7 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
     for (const p of m.products) await client.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [pageId, ids[p.code]]);
     // The page's own tracking IDs, for this page only (never all of the business's pages). Skyfly does not load
     // an ID the page already loads itself, so its events are not sent twice.
+    const pagePixelIds = [];
     for (const px of m.pixels ?? []) {
       const { rows: [t] } = await client.query(
         `INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events) VALUES ($1, $2, $3, $4, true, false, $5)
@@ -95,7 +96,10 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
       // only added to this page when it is not on all pages already.
       const { rows: [ex] } = t ? { rows: [t] } : await client.query('SELECT id, all_pages FROM tracking_pixels WHERE business_id = $1 AND platform = $2 AND pixel_id = $3', [b.id, px.platform, px.pixelId]);
       if (!ex.all_pages) await client.query('INSERT INTO tracking_pixel_pages (tracking_pixel_id, landing_page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [ex.id, pageId]);
+      pagePixelIds.push(ex.id);
     }
+    // pixelsOnly: the page sends events only to its own tracking IDs (the business's other IDs keep their other pages).
+    if (m.page.pixelsOnly) await client.query('UPDATE landing_pages SET pixel_allowlist = $2 WHERE id = $1', [pageId, pagePixelIds]);
     await client.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.imported', 'landing_page', $3, $4)",
       [b.id, userId, String(pageId), JSON.stringify({ packaged: path.basename(dir), products: Object.keys(ids), currency: m.page.currency ?? b.currency, pixels: (m.pixels ?? []).map((x) => `${x.platform}:${x.pixelId}`) })]);
     await client.query('COMMIT');

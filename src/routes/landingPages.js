@@ -90,13 +90,16 @@ function readPage(body) {
   const notifyEmail = body.notify_email === undefined ? undefined : String(body.notify_email).trim().toLowerCase();
   // The page's own currency ('' = the business's). Absent from the form = unchanged.
   const currency = body.currency === undefined ? undefined : (['NGN', 'GBP', 'USD', 'EUR'].includes(body.currency) ? body.currency : null);
+  // Tracking IDs on the page: absent from the form = unchanged; 'all' = no limit; 'only' = the ticked IDs.
+  const pixelScope = body.pixel_scope_form === undefined ? undefined
+    : body.pixel_scope === 'only' ? [].concat(body.pixel_ids ?? []).filter((id) => /^\d+$/.test(id)) : null;
   const errors = [];
   if (notifyEmail && !validNotifyEmail(notifyEmail)) errors.push('Enter a valid order notification email.');
   if (!name) errors.push('Name is required.');
   if (!slug) errors.push('Form key is required.');
   if (url === undefined) errors.push('Enter a valid http(s) URL.');
   if (upsellProductId && productIds.includes(upsellProductId)) errors.push('The upsell must be a different product from the packages on the page.');
-  return { name, slug, url: url ?? null, status, notes, productIds, testMode, upsellProductId, upsellHeadline, upsellText, orderDestination, notifyEmail, currency, errors };
+  return { name, slug, url: url ?? null, status, notes, productIds, testMode, upsellProductId, upsellHeadline, upsellText, orderDestination, notifyEmail, currency, pixelScope, errors };
 }
 
 // A business has as many landing pages as its limit allows (default 4, set by the platform admin).
@@ -192,6 +195,14 @@ export function landingPageRoutes({ pool, config }) {
           `UPDATE landing_pages lp SET currency = CASE WHEN $2::text = b.currency THEN NULL ELSE $2::text END FROM businesses b
             WHERE lp.id = $1 AND b.id = lp.business_id AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.landing_page_id = lp.id)`,
           [pageId, page.currency]);
+      }
+      // Tracking IDs on the page (only this business's own IDs can be listed).
+      if (page.pixelScope !== undefined) {
+        await client.query(
+          `UPDATE landing_pages SET pixel_allowlist = CASE WHEN $3::bigint[] IS NULL THEN NULL
+                  ELSE coalesce((SELECT array_agg(id ORDER BY id) FROM tracking_pixels WHERE business_id = $2 AND id = ANY($3::bigint[])), '{}') END
+            WHERE id = $1 AND business_id = $2`,
+          [pageId, businessId, page.pixelScope]);
       }
       const { rows: mismatch } = await client.query(
         `SELECT p.name, coalesce(p.currency, b.currency) AS currency, coalesce(lp.currency, b.currency) AS page_currency
@@ -370,9 +381,17 @@ export function landingPageRoutes({ pool, config }) {
         ],
       };
     }
+    // The business's tracking IDs set to this page (before any limit), for "Tracking IDs on this page"
+    // (only for members who manage Tracking & Pixels).
+    const { rows: pagePixels } = can(req.role, 'integrations') ? await pool.query(
+      `SELECT tp.id, tp.platform, tp.pixel_id, tp.name, tp.enabled FROM tracking_pixels tp WHERE tp.business_id = $1
+          AND (tp.all_pages OR EXISTS (SELECT 1 FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = tp.id AND pp.landing_page_id = $2)) ORDER BY tp.id`,
+      [req.business.id, current.id]) : { rows: [] };
+    const labels = { meta: 'Meta', tiktok: 'TikTok', x: 'X' };
     res.set('Cache-Control', 'no-store');
     res.status(status).render('landing-page-form', {
       page: current, products: await products(req.business.id), error, notice, statuses: LANDING_PAGE_STATUSES, hosting, sheet: sheet ?? null, workflow,
+      pagePixels: pagePixels.map((x) => ({ ...x, label: labels[x.platform] ?? x.platform })),
       ...await formExtras(req),
     });
   }
@@ -566,6 +585,7 @@ export function landingPageRoutes({ pool, config }) {
     const existing = await loadPage(req);
     if (!existing) return res.status(404).render('error', { message: 'Landing page not found.' });
     const page = { ...existing, ...readPage(req.body), id: existing.id };
+    if (!can(req.role, 'integrations')) page.pixelScope = undefined; // only Tracking & Pixels managers change it
     const renderError = (msg, status) => renderPage(req, res, page, { error: msg, status });
     if (page.errors.length) return renderError(page.errors.join(' '), 400);
     try {
@@ -576,7 +596,7 @@ export function landingPageRoutes({ pool, config }) {
     }
     if (page.notifyEmail !== undefined && can(req.role, 'settings')) await updateNotifyEmail(req.business.id, page.notifyEmail);
     clearOriginCache();
-    await audit(pool, req, { action: 'page.updated', businessId: req.business.id, entityType: 'landing_page', entityId: existing.id, details: { status: page.status, url: page.url } });
+    await audit(pool, req, { action: 'page.updated', businessId: req.business.id, entityType: 'landing_page', entityId: existing.id, details: { status: page.status, url: page.url, ...(page.pixelScope !== undefined ? { pixels: page.pixelScope ?? 'all' } : {}) } });
     res.redirect(`${res.locals.base}/landing-pages`);
   }));
 

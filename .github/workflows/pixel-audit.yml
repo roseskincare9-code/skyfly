@@ -1,5 +1,8 @@
 # Read-only audit of every tracking ID (pixel) in production: owning business, the pages it tracks, its
-# events, whether a server token is saved (yes/no only). READ ONLY transaction; changes nothing.
+# events, whether a server token is saved (yes/no only). The production database only accepts
+# connections from inside Render, so the audit reads a fresh backup (/admin/backup.json, as the daily
+# backup does) restored into a throwaway database on this runner. The backup file is never uploaded
+# and is shredded at the end; logs show only the pixel/page mapping, never customer data. Changes nothing.
 name: Pixel audit (read-only)
 on: workflow_dispatch
 permissions:
@@ -7,13 +10,39 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: audit
+          POSTGRES_PASSWORD: audit
+          POSTGRES_DB: audit_copy
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci --omit=dev --ignore-scripts
-      - run: node scripts/pixel-audit.mjs
+      - run: npm ci
+      - name: Read the backup key from Render (masked; never printed)
+        run: node scripts/render-backup-key.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Download a backup and restore it into the throwaway database
+        run: |
+          node scripts/backup-live.mjs backup.json
+          node scripts/restore-backup.mjs backup.json
+        env:
+          SKYFLY_URL: https://skyfly-gybf.onrender.com
+          SKYFLY_OWNER_EMAIL: ${{ secrets.SKYFLY_OWNER_EMAIL }}
+          SKYFLY_OWNER_PASSWORD: ${{ secrets.SKYFLY_OWNER_PASSWORD }}
+          DATABASE_URL: postgres://audit:audit@localhost:5432/audit_copy
+      - name: Pixel audit
+        run: node scripts/pixel-audit.mjs
+        env:
+          AUDIT_DATABASE_URL: postgres://audit:audit@localhost:5432/audit_copy
+      - name: Remove the backup
+        if: always()
+        run: shred -u backup.json 2>/dev/null || rm -f backup.json

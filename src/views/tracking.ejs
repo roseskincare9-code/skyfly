@@ -26,7 +26,7 @@
       <% list.forEach((p) => { const ev = last[p.platform + ':' + p.pixel_id]; const xMissing = p.platform === 'x' ? p.events.filter((e) => X_EVENTS.includes(e) && !(p.settings.eventIds || {})[e]) : []; const serverReady = PROVIDERS.includes(p.platform) && p.server_purchase && p.access_token_enc; %>
         <tr data-pixel="<%= p.pixel_id %>" data-enabled="<%= p.enabled %>">
           <td><strong><%= p.name %></strong><br><code><%= p.pixel_id %></code></td>
-          <td><% if (p.all_pages) { %>All pages<% } else if (p.page_count) { %><%= p.page_names %><% } else { %><span class="pill pending">Not assigned</span><% } %></td>
+          <td><% if (p.all_pages) { %>All pages<% if (p.excluded_names) { %> <span class="muted" data-pixel-excluded>except <%= p.excluded_names %> (that page is limited to chosen tracking IDs)</span><% } %><% } else if (p.page_count) { %><%= p.page_names %><% } else { %><span class="pill pending">Not assigned</span><% } %></td>
           <td style="font-size:13px"><%= p.events.join(', ') || '—' %><% if (xMissing.length) { %><br><span class="pill pending" style="white-space:normal" title="Add the X event ID for these events">needs X event ID: <%= xMissing.join(', ') %></span><% } %></td>
           <td style="font-size:13px" data-statuses>
             <div data-status="<%= p.status.key %>" style="margin-bottom:4px"><span class="pill <%= { saved: 'pending', installed: 'active', receiving: 'active', failed: 'cancelled' }[p.status.key] %>" style="font-weight:600"><%= p.status.label %></span>
