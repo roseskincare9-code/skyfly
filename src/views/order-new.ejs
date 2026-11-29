@@ -24,7 +24,7 @@
       <div class="filters" style="margin-bottom:8px">
         <div><label for="product_<%= i %>">Product <%= i + 1 %><%= i === 0 ? ' *' : '' %></label>
           <select id="product_<%= i %>" name="product_<%= i %>"><option value=""><%= i === 0 ? '— Select —' : '— None —' %></option>
-            <% products.forEach((p) => { %><option value="<%= p.id %>" <%= v('product_' + i) === String(p.id) ? 'selected' : '' %>><%= p.name %> · <%= formatMoney(p.price_minor, business.currency) %></option><% }) %>
+            <% products.forEach((p) => { %><option value="<%= p.id %>" <%= v('product_' + i) === String(p.id) ? 'selected' : '' %>><%= p.name %> · <%= formatMoney(p.price_minor, p.currency || business.currency) %></option><% }) %>
           </select></div>
         <div><label for="quantity_<%= i %>">Qty</label><input id="quantity_<%= i %>" name="quantity_<%= i %>" type="number" min="1" max="100" value="<%= v('quantity_' + i) || 1 %>"></div>
         <div><label for="price_<%= i %>">Unit price (blank = list price)</label><input id="price_<%= i %>" name="price_<%= i %>" inputmode="decimal" value="<%= v('price_' + i) %>"></div>

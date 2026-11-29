@@ -14,7 +14,8 @@
     </div>
     <div class="filters">
       <div><label>Name</label><input name="name" value="<%= p.name %>" required maxlength="200"></div>
-      <div><label>Price (<%= business.currency %>)</label><input name="price" value="<%= p.price_minor / 100 %>" inputmode="decimal" required></div>
+      <div><label>Price (<%= p.currency || business.currency %>)</label><input name="price" value="<%= p.price_minor / 100 %>" inputmode="decimal" required></div>
+      <div><label>Currency</label><select name="currency" data-product-currency <%= p.times_ordered ? 'disabled' : '' %>><% currencies.forEach((c) => { %><option value="<%= c %>" <%= (p.currency || business.currency) === c ? 'selected' : '' %>><%= c %></option><% }) %></select><% if (p.times_ordered) { %><span class="muted" style="font-size:12px">Fixed: already ordered</span><% } %></div>
       <div><label>Sort order</label><input name="sort_order" type="number" value="<%= p.sort_order %>"></div>
       <div><label>"Was" price (optional)</label><input name="compare_at" value="<%= p.compare_at_price_minor ? p.compare_at_price_minor / 100 : '' %>" inputmode="decimal" placeholder="shown crossed out"></div>
       <div><label>Online price in USD (optional)</label><input name="usd_price" value="<%= p.usd_price_minor === null || p.usd_price_minor === undefined ? '' : (p.usd_price_minor / 100).toFixed(2) %>" inputmode="decimal" placeholder="empty = pay on delivery only" data-usd-price></div>
@@ -33,7 +34,8 @@
     <div class="filters">
       <div><label for="name">Name</label><input id="name" name="name" required maxlength="200"></div>
       <div><label for="code">Code (used by landing pages)</label><input id="code" name="code" placeholder="e.g. package-1" maxlength="50"></div>
-      <div><label for="price">Price (<%= business.currency %>)</label><input id="price" name="price" inputmode="decimal" required placeholder="23500"></div>
+      <div><label for="price">Price</label><input id="price" name="price" inputmode="decimal" required placeholder="23500"></div>
+      <div><label for="currency">Currency</label><select id="currency" name="currency"><% currencies.forEach((c) => { %><option value="<%= c %>" <%= business.currency === c ? 'selected' : '' %>><%= c %></option><% }) %></select></div>
       <div><label for="sort_order">Sort order</label><input id="sort_order" name="sort_order" type="number" value="0"></div>
       <div><label for="compare_at">"Was" price (optional)</label><input id="compare_at" name="compare_at" inputmode="decimal"></div>
       <div><label for="usd_price">Online price in USD (optional)</label><input id="usd_price" name="usd_price" inputmode="decimal" placeholder="empty = pay on delivery only"></div>

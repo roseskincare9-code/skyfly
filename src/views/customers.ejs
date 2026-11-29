@@ -24,7 +24,7 @@
           <td><a href="tel:<%= c.phone %>"><%= c.phone %></a><% if (c.email) { %><br><span class="muted"><%= c.email %></span><% } %></td>
           <td><%= c.state || '—' %></td>
           <td><%= c.orders %><% if (c.orders > 1) { %> <span class="pill active">repeat</span><% } %></td>
-          <td><%= formatMoney(c.spent, business.currency) %><% if (Number(c.paid)) { %><br><span class="muted"><%= formatMoney(c.paid, business.currency) %> paid</span><% } %></td>
+          <td><%= formatMoney(c.spent, c.currency || business.currency) %><% if (Number(c.paid)) { %><br><span class="muted"><%= formatMoney(c.paid, c.currency || business.currency) %> paid</span><% } %></td>
           <td class="muted"><%= formatDate(c.last_order) %></td>
           <td><a class="btn secondary" href="<%= base %>/orders?q=<%= encodeURIComponent(c.phone.replace(/^\+234/, '0')) %>">Orders</a></td>
         </tr>

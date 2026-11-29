@@ -63,21 +63,37 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
       await client.query('UPDATE businesses SET currency = $2 WHERE id = $1', [b.id, m.business.currency]);
     }
 
+    // A page (and its products) may be priced in another currency than the business (e.g. a GBP page in an NGN
+    // business); the business's own currency and orders are never changed for that. NULL = the business's currency.
+    const own = (c) => (c && c !== b.currency ? c : null);
     for (const p of [...m.products, ...(m.upsell ? [m.upsell] : [])]) {
       const { rows: [row] } = await client.query(
-        `INSERT INTO products (business_id, code, name, price_minor, compare_at_price_minor, description, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (business_id, code) DO NOTHING RETURNING id`,
-        [b.id, p.code, p.name, Math.round(p.price * 100), p.compareAt ? Math.round(p.compareAt * 100) : null, p.description ?? null, p.sortOrder ?? 0]);
-      ids[p.code] = row?.id ?? (await client.query('SELECT id FROM products WHERE business_id = $1 AND code = $2', [b.id, p.code])).rows[0].id;
+        `INSERT INTO products (business_id, code, name, price_minor, compare_at_price_minor, description, sort_order, currency)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (business_id, code) DO NOTHING RETURNING id`,
+        [b.id, p.code, p.name, Math.round(p.price * 100), p.compareAt ? Math.round(p.compareAt * 100) : null, p.description ?? null, p.sortOrder ?? 0, own(p.currency ?? m.page.currency)]);
+      if (row) { ids[p.code] = row.id; continue; }
+      // An existing product with that code is used only if it has the same price and currency (never changed here).
+      const { rows: [ex] } = await client.query('SELECT id, price_minor, coalesce(currency, $3) AS currency FROM products WHERE business_id = $1 AND code = $2', [b.id, p.code, b.currency]);
+      const want = p.currency ?? m.page.currency ?? b.currency;
+      if (Number(ex.price_minor) !== Math.round(p.price * 100) || ex.currency !== want) throw new Error(`product "${p.code}" already exists with a different price or currency (${Number(ex.price_minor) / 100} ${ex.currency})`);
+      ids[p.code] = ex.id;
     }
     ({ rows: [{ id: pageId }] } = await client.query(
-      `INSERT INTO landing_pages (business_id, name, slug, url, status, notes, order_destination, upsell_product_id, upsell_headline, upsell_text)
-       VALUES ($1, $2, $3, NULL, 'draft', $4, $5, $6, $7, $8) RETURNING id`,
-      [b.id, m.page.name, m.page.slug, 'Imported from the owner\'s supplied page (packaged import).', m.page.orderDestination ?? 'checkout',
-        m.upsell ? ids[m.upsell.code] : null, m.upsell?.headline ?? null, m.upsell?.text ?? null]));
+      `INSERT INTO landing_pages (business_id, name, slug, url, status, notes, order_destination, upsell_product_id, upsell_headline, upsell_text, currency)
+       VALUES ($1, $2, $3, NULL, 'draft', $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [b.id, m.page.name, m.page.slug, m.page.notes ?? 'Imported from the owner\'s supplied page (packaged import).', m.page.orderDestination ?? 'checkout',
+        m.upsell ? ids[m.upsell.code] : null, m.upsell?.headline ?? null, m.upsell?.text ?? null, own(m.page.currency)]));
     for (const p of m.products) await client.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [pageId, ids[p.code]]);
+    // The page's own tracking IDs, for this page only (never all of the business's pages). Skyfly does not load
+    // an ID the page already loads itself, so its events are not sent twice.
+    for (const px of m.pixels ?? []) {
+      const { rows: [t] } = await client.query(
+        `INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events) VALUES ($1, $2, $3, $4, true, false, $5) RETURNING id`,
+        [b.id, px.platform, px.name, px.pixelId, px.events]);
+      await client.query('INSERT INTO tracking_pixel_pages (tracking_pixel_id, landing_page_id) VALUES ($1, $2)', [t.id, pageId]);
+    }
     await client.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.imported', 'landing_page', $3, $4)",
-      [b.id, userId, String(pageId), JSON.stringify({ packaged: path.basename(dir), products: Object.keys(ids) })]);
+      [b.id, userId, String(pageId), JSON.stringify({ packaged: path.basename(dir), products: Object.keys(ids), currency: m.page.currency ?? b.currency, pixels: (m.pixels ?? []).map((x) => `${x.platform}:${x.pixelId}`) })]);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

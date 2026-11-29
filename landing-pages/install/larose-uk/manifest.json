@@ -1,0 +1,55 @@
+{
+  "about": "The owner's UK landing page (repository Larose-Skincare-, index.html, live at roseskincare9-code.github.io/Larose-Skincare-), installed into the EXISTING business #2 \"Larose Natural Skincare Nigeria\" as the page \"Laros UK Campaign\", priced in GBP (orders recorded with currency GBP; the business's NGN currency and orders are unchanged). Version 1 is the page with its embedded images moved to separate files; version 2 changes only the two script parts in \"connect\": storage-safe timer, and the order saved in Skyfly before the same Stripe payment link.",
+  "business": {
+    "id": 2,
+    "slug": "larose-nigeria",
+    "name": "Larose Natural Skincare Nigeria"
+  },
+  "page": {
+    "name": "Laros UK Campaign",
+    "slug": "larose-uk",
+    "orderDestination": "checkout",
+    "currency": "GBP",
+    "notes": "UK campaign page (GBP). Payment by the owner's Stripe payment links; each order is saved in Skyfly first and the Stripe link carries the Skyfly order reference (client_reference_id). Mark an order Paid after checking it in Stripe."
+  },
+  "products": [
+    {
+      "code": "uk-package-1",
+      "name": "UK Package 1 – The Starter Glow (1kg Soap + Free Glow Oil)",
+      "price": 75,
+      "currency": "GBP",
+      "sortOrder": 101,
+      "description": "UK campaign package (Laros UK Campaign page)"
+    },
+    {
+      "code": "uk-package-2",
+      "name": "UK Package 2 – The Power Glow (2kg Soap + Free Glow Oil)",
+      "price": 120,
+      "currency": "GBP",
+      "sortOrder": 102,
+      "description": "UK campaign package (Laros UK Campaign page)"
+    }
+  ],
+  "pixels": [
+    {
+      "platform": "meta",
+      "name": "Laros UK pixel",
+      "pixelId": "1357015185691765",
+      "events": [
+        "PageView",
+        "InitiateCheckout",
+        "Lead"
+      ]
+    }
+  ],
+  "connect": [
+    {
+      "find": "let end=sessionStorage.getItem('lrEnd');\nif(!end){end=Date.now()+24*60*60*1000;sessionStorage.setItem('lrEnd',end);}",
+      "replace": "let end=null;try{end=sessionStorage.getItem('lrEnd');}catch(e){}\nif(!end){end=Date.now()+24*60*60*1000;try{sessionStorage.setItem('lrEnd',end);}catch(e){}}"
+    },
+    {
+      "find": "async function doSub(){\n  const fn=document.getElementById('fn').value.trim();\n  const ph=document.getElementById('ph').value.trim();\n  const addr=document.getElementById('addr').value.trim();\n  const emv=document.getElementById('em').value.trim();\n  const pr=document.getElementById('pr').value;\n  if(!fn||!ph||!addr||!emv||!pr){alert('Please fill in all required fields.');return;}\n  const btn=document.getElementById('sb');\n  btn.disabled=true;btn.textContent='Opening secure checkout...';\n  const d={timestamp:new Date().toISOString(),fullName:fn,address:addr,phone:ph,email:document.getElementById('em').value.trim(),package:pr,source:'Larose Landing Page 2026'};\n  try{\n    fbq('track','Lead');\n    await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});\n  }catch(e){}\n  try{localStorage.setItem('lrOrder',JSON.stringify({fn:fn,pr:pr,addr:addr}));}catch(e){}\n  const em=document.getElementById('em').value.trim();\n  let url=PAY[pr];\n  const q=[];\n  if(em)q.push('prefilled_email='+encodeURIComponent(em));\n  q.push('client_reference_id='+encodeURIComponent((fn+'_'+ph).replace(/[^A-Za-z0-9_-]/g,'').slice(0,190)));\n  url+=(url.indexOf('?')>-1?'&':'?')+q.join('&');\n  try{fbq('track','InitiateCheckout',{value:pr.indexOf('£120')>-1?120:75,currency:'GBP'});}catch(e){}\n  document.getElementById('waFinal').href=url;\n  document.getElementById('waFinal').removeAttribute('target');\n  document.getElementById('formContent').style.display='none';\n  document.getElementById('sb2').style.display='block';\n  window.scrollTo({top:document.getElementById('order').offsetTop-80,behavior:'smooth'});\n  setTimeout(function(){window.location.href=url;},900);\n}\n",
+      "replace": "// --- Skyfly (Larose Natural Skincare · page \"Laros UK Campaign\" · GBP) ------------------------------\n// The order is saved in Skyfly first, then the customer continues to the same Stripe payment link as before,\n// tagged with the Skyfly order reference. Skyfly unreachable: the order goes to the Google Sheet as before.\nconst SKYFLY_PAGE=\"larose-uk\";\nconst SKY_PACKAGES={\"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\": {\"code\": \"uk-package-1\", \"price\": 75}, \"Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120\": {\"code\": \"uk-package-2\", \"price\": 120}};\nlet skyBusy=false,skyKeyFor=null,skyKeyVal=null;\nfunction skyKey(t){if(skyKeyFor!==t){skyKeyFor=t;skyKeyVal=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));}return skyKeyVal;}\nfunction skyPhone(p){const d=String(p).replace(/[^\\d+]/g,'');if(d.charAt(0)==='+')return d;if(d.slice(0,2)==='00')return '+'+d.slice(2);if(d.slice(0,2)==='44')return '+'+d;if(d.charAt(0)==='0')return '+44'+d.slice(1);return d;}\nasync function skySave(order){\n  let res=null,data=null;\n  for(let attempt=0;attempt<2;attempt++){\n    if(attempt)await new Promise(r=>setTimeout(r,1500));\n    const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),25000);\n    try{res=await fetch(location.protocol+'//'+location.host+'/api/public/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order),signal:ctrl.signal});data=await res.json().catch(()=>null);}\n    catch(e){res=null;data=null;}finally{clearTimeout(timer);}\n    if(res&&res.status<500&&res.status!==429)break;\n  }\n  return {res:res,data:data};\n}\nasync function doSub(){\n  if(skyBusy)return;\n  const fn=document.getElementById('fn').value.trim();\n  const ph=document.getElementById('ph').value.trim();\n  const addr=document.getElementById('addr').value.trim();\n  const emv=document.getElementById('em').value.trim();\n  const pr=document.getElementById('pr').value;\n  if(!fn||!ph||!addr||!emv||!pr){alert('Please fill in all required fields.');return;}\n  const pk=SKY_PACKAGES[pr];\n  const btn=document.getElementById('sb');\n  const label=btn.textContent;\n  skyBusy=true;btn.disabled=true;btn.textContent='Saving your order...';\n  const q=new URLSearchParams(location.search);\n  const order={landingPage:SKYFLY_PAGE,customer:{name:fn,phone:skyPhone(ph),email:emv,address:addr},\n    items:[{product:pk?pk.code:'',quantity:1,unitPrice:pk?pk.price:null}],website:''};\n  order.idempotencyKey=skyKey(JSON.stringify(order));\n  order.attribution={pageUrl:location.href,referrer:document.referrer,utm_source:q.get('utm_source'),utm_medium:q.get('utm_medium'),utm_campaign:q.get('utm_campaign'),utm_content:q.get('utm_content'),utm_term:q.get('utm_term')};\n  try{fbq('track','Lead');}catch(e){}\n  const r=await skySave(order);\n  let ref=null;\n  if(r.res&&r.res.ok&&r.data&&r.data.ok&&r.data.reference){ref=r.data.reference;}\n  else if(r.data&&r.data.error==='VALIDATION'){\n    skyBusy=false;btn.disabled=false;btn.textContent=label;\n    const f=r.data.fields||{};alert([r.data.message].concat(Object.keys(f).map(k=>f[k])).join('\\n'));\n    return;\n  }else{\n    // Skyfly could not save it: keep the order in the Google Sheet (as before), so it is never lost.\n    const d={timestamp:new Date().toISOString(),fullName:fn,address:addr,phone:ph,email:emv,package:pr,source:'Larose UK Landing Page | NOT IN SKYFLY ('+((r.data&&r.data.error)||'unreachable')+') | ID '+order.idempotencyKey.slice(0,8)};\n    try{await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});}catch(e){}\n  }\n  try{localStorage.setItem('lrOrder',JSON.stringify({fn:fn,pr:pr,addr:addr,ref:ref}));}catch(e){}\n  let url=PAY[pr];\n  const qs=[];\n  if(emv)qs.push('prefilled_email='+encodeURIComponent(emv));\n  qs.push('client_reference_id='+encodeURIComponent(ref||(fn+'_'+ph).replace(/[^A-Za-z0-9_-]/g,'').slice(0,190)));\n  url+=(url.indexOf('?')>-1?'&':'?')+qs.join('&');\n  try{fbq('track','InitiateCheckout',{value:pr.indexOf('£120')>-1?120:75,currency:'GBP'});}catch(e){}\n  document.getElementById('waFinal').href=url;\n  document.getElementById('waFinal').removeAttribute('target');\n  document.getElementById('formContent').style.display='none';\n  document.getElementById('sb2').style.display='block';\n  window.scrollTo({top:document.getElementById('order').offsetTop-80,behavior:'smooth'});\n  setTimeout(function(){window.location.href=url;},900);\n}\n"
+    }
+  ]
+}

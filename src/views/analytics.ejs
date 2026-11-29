@@ -24,6 +24,13 @@
     <div class="stat"><div class="n"><%= summary.new_customers %></div><div class="l">New customers</div><div class="s"><%- chg(summary.customersChange) %></div></div>
     <div class="stat"><div class="n"><%= summary.orders ? Math.round(summary.cancelled / summary.orders * 100) : 0 %>%</div><div class="l">Cancelled or returned</div><div class="s"><%= summary.cancelled %> orders</div></div>
   </div>
+  <% if (foreign && foreign.length) { %>
+  <div class="card" data-foreign-currency style="margin-bottom:16px"><h2 style="margin-top:0">Other currencies</h2>
+    <p class="muted" style="font-size:13px;margin-top:0">Orders priced in another currency (for example a £ page). They are counted in the order numbers above, but their amounts are shown here on their own, never added to the business's main-currency totals.</p>
+    <div class="table-wrap"><table><thead><tr><th>Currency</th><th>Orders</th><th>Order value</th><th>Paid</th><th>Not yet paid</th></tr></thead><tbody>
+    <% foreign.forEach((f) => { %><tr data-foreign="<%= f.currency %>"><td><strong><%= f.currency %></strong></td><td><a href="<%= base %>/orders?currency=<%= f.currency %>"><%= f.orders %></a></td><td><%= formatMoney(f.value, f.currency) %></td><td><%= formatMoney(f.paid, f.currency) %> (<%= f.paid_count %>)</td><td><%= formatMoney(f.open, f.currency) %></td></tr><% }) %>
+    </tbody></table></div></div>
+  <% } %>
 
   <div class="card chart">
     <h2>Order value per day</h2>
@@ -45,7 +52,7 @@
     <div class="card"><h2>Top products</h2>
       <% if (!top.length) { %><p class="muted">No products sold in this period yet.</p><% } else { %>
       <div class="table-wrap"><table class="stack"><thead><tr><th>Product</th><th>Sold</th><th>Orders</th><th>Value</th></tr></thead><tbody>
-        <% top.forEach((p) => { %><tr><td><strong><%= p.name %></strong><br><code><%= p.code %></code></td><td><%= p.quantity %></td><td><%= p.orders %></td><td><%= formatMoney(p.value, cur) %></td></tr><% }) %>
+        <% top.forEach((p) => { %><tr><td><strong><%= p.name %></strong><br><code><%= p.code %></code></td><td><%= p.quantity %></td><td><%= p.orders %></td><td><%= formatMoney(p.value, p.currency || cur) %></td></tr><% }) %>
       </tbody></table></div><% } %>
     </div>
     <div class="card"><h2>Order status</h2>
@@ -63,7 +70,7 @@
       <div class="card"><h2><%= t.title %></h2>
         <% if (!t.rows.length) { %><p class="muted">No orders in this period yet.</p><% } %>
         <% t.rows.forEach((r) => { %><div style="margin:10px 0">
-          <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span><%= r.label %></span><span class="muted" style="font-size:13px;white-space:nowrap"><%= r.orders %> · <%= formatMoney(r.value, cur) %></span></div>
+          <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span><%= r.label %></span><span class="muted" style="font-size:13px;white-space:nowrap"><%= r.orders %> · <%= formatMoney(r.value, r.currency || cur) %></span></div>
           <div class="bar"><i style="width:<%= Math.round(r.orders / t.max * 100) %>%"></i></div></div><% }) %>
       </div>
     <% }) %>

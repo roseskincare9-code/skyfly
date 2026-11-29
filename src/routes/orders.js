@@ -28,6 +28,7 @@ function orderFilters(businessId, query) {
     from: DATE_RE.test(String(query.from ?? '')) ? query.from : '',
     to: DATE_RE.test(String(query.to ?? '')) ? query.to : '',
     sheet: ['pending', 'synced', 'failed', 'skipped'].includes(query.sheet) ? query.sheet : '',
+    currency: /^[A-Z]{3}$/.test(String(query.currency ?? '')) ? String(query.currency) : '',
   };
   if (filters.q) {
     params.push(`%${filters.q.replace(/[\\%_]/g, '\\$&')}%`);
@@ -46,6 +47,7 @@ function orderFilters(businessId, query) {
   if (filters.source) { params.push(filters.source); where.push(`o.source = $${params.length}`); }
   if (filters.sheet) { params.push(filters.sheet); where.push(`o.sheet_sync_status = $${params.length}`); }
   if (filters.page) { params.push(filters.page); where.push(`o.landing_page_id = $${params.length}`); }
+  if (filters.currency) { params.push(filters.currency); where.push(`o.currency = $${params.length}`); }
   if (filters.from) { params.push(filters.from); where.push(`o.created_at >= ($${params.length}::date)::timestamp AT TIME ZONE 'Africa/Lagos'`); }
   if (filters.to) { params.push(filters.to); where.push(`o.created_at < ($${params.length}::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos'`); }
   return { sql: where.join(' AND '), params, filters };
@@ -57,7 +59,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
   router.get('/', asyncHandler(async (req, res) => {
     const { sql, params, filters } = orderFilters(req.business.id, req.query);
     const pageNumber = Math.max(1, Number.parseInt(req.query.p, 10) || 1);
-    const [list, count, pages] = await Promise.all([
+    const [list, count, pages, currencies] = await Promise.all([
       pool.query(
         `SELECT o.id, o.reference, o.customer_name, o.address, o.phone, o.email, o.state, o.status, o.payment_status, o.source,
                 o.total_minor, o.currency, o.created_at, o.utm_campaign, o.is_test,
@@ -70,6 +72,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       ),
       pool.query(`SELECT count(*)::int AS n FROM orders o WHERE ${sql}`, params),
       pool.query('SELECT id, name FROM landing_pages WHERE business_id = $1 ORDER BY name', [req.business.id]),
+      pool.query('SELECT DISTINCT currency FROM orders WHERE business_id = $1 ORDER BY currency', [req.business.id]),
     ]);
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
     res.render('orders', {
@@ -80,6 +83,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       filters,
       qs,
       landingPages: pages.rows,
+      currencies: currencies.rows.map((r) => r.currency),
       statuses: ORDER_STATUSES,
       paymentStatuses: PAYMENT_STATUSES,
     });
@@ -87,7 +91,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
 
   async function renderNew(req, res, { error = null, fields = {}, values = {} } = {}, status = 200) {
     const [products, pages] = await Promise.all([
-      pool.query('SELECT id, name, price_minor FROM products WHERE business_id = $1 AND active ORDER BY sort_order, id', [req.business.id]),
+      pool.query('SELECT p.id, p.name, p.price_minor, coalesce(p.currency, b.currency) AS currency FROM products p JOIN businesses b ON b.id = p.business_id WHERE p.business_id = $1 AND p.active ORDER BY p.sort_order, p.id', [req.business.id]),
       pool.query("SELECT id, name FROM landing_pages WHERE business_id = $1 AND status <> 'archived' ORDER BY name", [req.business.id]),
     ]);
     res.status(status).render('order-new', {

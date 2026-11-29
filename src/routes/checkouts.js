@@ -39,8 +39,8 @@ export function checkoutRoutes({ pool, config }) {
       pool.query(`SELECT count(*)::int AS n FROM checkout_sessions s WHERE ${where.join(' AND ')}`, params),
       // Last 30 days, real checkouts only (test sessions are left out).
       pool.query(
-        `SELECT status, count(*)::int AS n, coalesce(sum(total_minor), 0)::bigint AS value FROM checkout_sessions
-          WHERE business_id = $1 AND NOT is_test AND started_at > now() - interval '30 days' GROUP BY status`, [b.id]),
+        `SELECT status, count(*)::int AS n, coalesce(sum(total_minor) FILTER (WHERE currency IS NULL OR currency = $2), 0)::bigint AS value FROM checkout_sessions
+          WHERE business_id = $1 AND NOT is_test AND started_at > now() - interval '30 days' GROUP BY status`, [b.id, b.currency]),
     ]);
     const by = Object.fromEntries(summary.rows.map((r) => [r.status, r]));
     const n = (k) => by[k]?.n ?? 0;

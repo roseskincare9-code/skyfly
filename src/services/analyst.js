@@ -155,22 +155,25 @@ async function businessContext(pool, businessId, w, productId) {
   const [{ rows: [p] }, { rows: products }, { rows: orders }] = await Promise.all([
     pool.query('SELECT offer, prices, locations, audience, goals, daily_budget_minor FROM ad_profiles WHERE business_id = $1', [businessId]),
     pool.query('SELECT id, name, price_minor FROM products WHERE business_id = $1 ORDER BY id LIMIT 50', [businessId]),
-    pool.query(`SELECT i.product_id, i.product_name, count(DISTINCT o.id)::int AS orders, sum(i.quantity)::int AS units, sum(i.line_total_minor)::bigint AS revenue_minor
+    pool.query(`SELECT i.product_id, i.product_name, o.currency, count(DISTINCT o.id)::int AS orders, sum(i.quantity)::int AS units, sum(i.line_total_minor)::bigint AS revenue_minor
                   FROM orders o JOIN order_items i ON i.order_id = o.id
                  WHERE o.business_id = $1 AND NOT o.is_test AND o.status NOT IN ('cancelled', 'returned')
                    AND o.created_at::date BETWEEN $2::date AND $3::date
-                 GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 30`, [businessId, w.since, w.until]),
+                 GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 30`, [businessId, w.since, w.until]),
   ]);
-  const { rows: [tot] } = await pool.query(`SELECT count(*)::int AS orders, coalesce(sum(total_minor), 0)::bigint AS revenue_minor FROM orders
-    WHERE business_id = $1 AND NOT is_test AND status NOT IN ('cancelled', 'returned') AND created_at::date BETWEEN $2::date AND $3::date`, [businessId, w.since, w.until]);
+  const { rows: totals } = await pool.query(`SELECT currency, count(*)::int AS orders, coalesce(sum(total_minor), 0)::bigint AS revenue_minor FROM orders
+    WHERE business_id = $1 AND NOT is_test AND status NOT IN ('cancelled', 'returned') AND created_at::date BETWEEN $2::date AND $3::date
+    GROUP BY currency ORDER BY orders DESC`, [businessId, w.since, w.until]);
+  const tot = { orders: totals.reduce((n, t) => n + t.orders, 0) };
   const focus = productId ? products.find((x) => String(x.id) === String(productId)) : null;
   if (productId && !focus) throw new AnalystError('That product is not in this business.', 404);
   return {
     profile: p ? { offer: p.offer, prices: p.prices, locations: p.locations, audience: p.audience, goals: p.goals, daily_budget: p.daily_budget_minor == null ? null : Number(p.daily_budget_minor) / 100 } : null,
     products: products.map((x) => ({ id: String(x.id), name: x.name, price: Number(x.price_minor) / 100 })),
     focus_product: focus ? { id: String(focus.id), name: focus.name } : null,
-    skyfly_orders: { orders: tot.orders, revenue: Number(tot.revenue_minor) / 100, note: 'Real (non-test) Skyfly orders, all channels, same dates (UTC).',
-      by_product: orders.map((o) => ({ product_id: o.product_id ? String(o.product_id) : null, product: o.product_name, orders: o.orders, units: o.units, revenue: Number(o.revenue_minor) / 100 })) },
+    skyfly_orders: { orders: tot.orders, note: 'Real (non-test) Skyfly orders, all channels, same dates (UTC). Revenue is per currency: never add amounts in different currencies together.',
+      revenue_by_currency: totals.map((t) => ({ currency: t.currency, orders: t.orders, revenue: Number(t.revenue_minor) / 100 })),
+      by_product: orders.map((o) => ({ product_id: o.product_id ? String(o.product_id) : null, product: o.product_name, currency: o.currency, orders: o.orders, units: o.units, revenue: Number(o.revenue_minor) / 100 })) },
   };
 }
 

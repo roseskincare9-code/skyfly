@@ -8,7 +8,7 @@ import { landingPageRoutes } from './landingPages.js';
 import { settingsRoutes } from './settings.js';
 import { apiKeyRoutes } from './apiKeys.js';
 import { pixelRoutes } from './pixels.js';
-import { PERIODS, periodDays, periodSummary, dailySeries, statusBreakdown, topProducts } from '../services/analytics.js';
+import { PERIODS, periodDays, periodSummary, dailySeries, statusBreakdown, topProducts, foreignTotals } from '../services/analytics.js';
 import { pageEditorRoutes } from './pageEditor.js';
 import { insightRoutes } from './insights.js';
 import { googleSheetsRoutes } from './googleSheets.js';
@@ -80,8 +80,9 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     const businessId = req.business.id;
     const [byStatus, money, today, byPage, recent] = await Promise.all([
       pool.query(
-        'SELECT status, count(*)::int AS count, coalesce(sum(total_minor), 0)::bigint AS total FROM orders WHERE business_id = $1 AND NOT is_test GROUP BY status',
-        [businessId],
+        // Amounts in the business's own currency only (other currencies are shown on their own below).
+        'SELECT status, count(*)::int AS count, coalesce(sum(total_minor) FILTER (WHERE currency = $2), 0)::bigint AS total FROM orders WHERE business_id = $1 AND NOT is_test GROUP BY status',
+        [businessId, req.business.currency],
       ),
       pool.query(
         `SELECT
@@ -89,20 +90,21 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
            count(*) FILTER (WHERE payment_status = 'paid')::int AS paid_count,
            coalesce(sum(total_minor) FILTER (WHERE payment_status IN ('unpaid', 'pending', 'failed') AND status = ANY($2::text[])), 0)::bigint AS to_collect,
            coalesce(sum(total_minor) FILTER (WHERE payment_status = 'refunded'), 0)::bigint AS refunded
-         FROM orders WHERE business_id = $1 AND NOT is_test`,
-        [businessId, SALES_DEFINITIONS.confirmed],
+         FROM orders WHERE business_id = $1 AND NOT is_test AND currency = $3`,
+        [businessId, SALES_DEFINITIONS.confirmed, req.business.currency],
       ),
       pool.query(
-        `SELECT count(*)::int AS count, coalesce(sum(total_minor), 0)::bigint AS total FROM orders
+        `SELECT count(*)::int AS count, coalesce(sum(total_minor) FILTER (WHERE currency = $2), 0)::bigint AS total FROM orders
           WHERE business_id = $1 AND NOT is_test AND created_at >= date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos'`,
-        [businessId],
+        [businessId, req.business.currency],
       ),
       pool.query(
-        `SELECT lp.id, lp.name, count(o.id)::int AS orders,
-                coalesce(sum(o.total_minor) FILTER (WHERE o.payment_status = 'paid'), 0)::bigint AS paid
+        // Each page's paid amount in that page's own currency.
+        `SELECT lp.id, lp.name, count(o.id)::int AS orders, coalesce(lp.currency, $2) AS currency,
+                coalesce(sum(o.total_minor) FILTER (WHERE o.payment_status = 'paid' AND o.currency = coalesce(lp.currency, $2)), 0)::bigint AS paid
            FROM landing_pages lp LEFT JOIN orders o ON o.landing_page_id = lp.id AND NOT o.is_test
           WHERE lp.business_id = $1 GROUP BY lp.id ORDER BY orders DESC, lp.name LIMIT 10`,
-        [businessId],
+        [businessId, req.business.currency],
       ),
       pool.query(
         `SELECT id, reference, customer_name, phone, status, payment_status, total_minor, currency, created_at, is_test
@@ -115,9 +117,9 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     const sum = (statuses, key) => statuses.reduce((acc, s) => acc + counts[s][key], 0);
 
     const days = periodDays(req.query.days);
-    const [summary, series, statusCounts, top] = await Promise.all([
+    const [summary, series, statusCounts, top, foreign] = await Promise.all([
       periodSummary(pool, businessId, days), dailySeries(pool, businessId, days),
-      statusBreakdown(pool, businessId, days), topProducts(pool, businessId, days),
+      statusBreakdown(pool, businessId, days), topProducts(pool, businessId, days), foreignTotals(pool, businessId),
     ]);
     const { rows: [sheet] } = await pool.query(
       "SELECT count(*) FILTER (WHERE sheet_sync_status = 'failed')::int AS failed FROM orders WHERE business_id = $1", [businessId]);
@@ -139,6 +141,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
       },
       today: today.rows[0],
       byPage: byPage.rows,
+      foreign,
       recent: recent.rows,
     });
   }));

@@ -275,7 +275,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
   // The page's catalog, or null when there is no such active page.
   async function catalog(slug) {
     const { rows: [page] } = await pool.query(
-      `SELECT lp.id, lp.slug, lp.upsell_headline, lp.upsell_text, lp.order_destination, b.currency, b.whatsapp_number, b.slug AS business_slug,
+      `SELECT lp.id, lp.slug, lp.upsell_headline, lp.upsell_text, lp.order_destination, coalesce(lp.currency, b.currency) AS currency, b.currency AS business_currency, b.whatsapp_number, b.slug AS business_slug,
               b.delivery_fee_minor, b.free_delivery_from_minor, b.usd_delivery_fee_minor, b.id AS business_id,
               u.code AS upsell_code, u.usd_price_minor AS upsell_usd_price, u.name AS upsell_name, u.price_minor AS upsell_price, u.compare_at_price_minor AS upsell_compare_at
          FROM landing_pages lp JOIN businesses b ON b.id = lp.business_id
@@ -307,7 +307,9 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
         ...(p.options?.length ? { options: p.options.map((g) => ({ name: g.name, values: g.values.map((v) => ({ label: v.label, delta: v.delta_minor / 100 })) })) } : {}),
       })),
       // Delivery fee (0 = free), free from this subtotal when set. Skyfly charges it again when saving.
-      delivery: { fee: Number(page.delivery_fee_minor) / 100, freeFrom: page.free_delivery_from_minor === null ? null : Number(page.free_delivery_from_minor) / 100 },
+      // (A page priced in another currency than the business has no delivery fee: the fee is in the business's currency.)
+      delivery: page.currency !== page.business_currency ? { fee: 0, freeFrom: null }
+        : { fee: Number(page.delivery_fee_minor) / 100, freeFrom: page.free_delivery_from_minor === null ? null : Number(page.free_delivery_from_minor) / 100 },
       // Optional add-on offered at checkout (null when none is set). Skyfly prices it again on saving.
       upsell: page.upsell_code ? {
         code: page.upsell_code, name: page.upsell_name, price: Number(page.upsell_price) / 100,

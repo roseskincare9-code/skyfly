@@ -128,7 +128,8 @@ function fingerprint(input) {
 export async function loadLandingPage(client, slug) {
   const { rows } = await client.query(
     `SELECT lp.id, lp.business_id, lp.status, lp.url, lp.custom_domain, lp.test_mode, lp.upsell_product_id,
-            (lp.published_version_id IS NOT NULL) AS hosted, b.currency, b.order_prefix, b.subdomain AS business_subdomain,
+            (lp.published_version_id IS NOT NULL) AS hosted, coalesce(lp.currency, b.currency) AS currency, b.currency AS business_currency,
+            b.order_prefix, b.subdomain AS business_subdomain,
             b.delivery_fee_minor, b.free_delivery_from_minor, b.usd_delivery_fee_minor
        FROM landing_pages lp JOIN businesses b ON b.id = lp.business_id
       WHERE lp.slug = $1`,
@@ -142,8 +143,9 @@ export async function loadLandingPage(client, slug) {
 export async function loadPricedItems(client, page, items, { usd = false } = {}) {
   const codes = items.map((i) => i.code);
   const { rows } = await client.query(
-    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, (lpp.product_id IS NOT NULL) AS on_page
-       FROM products p
+    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, (lpp.product_id IS NOT NULL) AS on_page,
+            coalesce(p.currency, b.currency) AS currency
+       FROM products p JOIN businesses b ON b.id = p.business_id
        LEFT JOIN landing_page_products lpp ON lpp.product_id = p.id AND lpp.landing_page_id = $1
       WHERE p.active AND p.business_id = $2 AND p.code = ANY($3::text[]) AND (lpp.product_id IS NOT NULL OR p.id = $4)`,
     [page.id, page.business_id, codes, page.upsell_product_id ?? null],
@@ -159,6 +161,10 @@ export async function loadPricedItems(client, page, items, { usd = false } = {})
         : 'That package is no longer available. Please choose another package.', {
         fields: { items: item.upsell ? 'This add-on is not available.' : 'This package is not available.' },
       });
+    }
+    // A product priced in another currency than the page (e.g. a ₦ product on a £ page) is never sold there.
+    if (!usd && page.currency && product.currency !== page.currency) {
+      throw new OrderError(400, 'UNKNOWN_PRODUCT', 'That package is no longer available. Please choose another package.', { fields: { items: 'This package is not available.' } });
     }
     const picked = resolveOptions(product.options, item.options ?? {});
     if (picked.error) throw new OrderError(400, 'VALIDATION', picked.error, { fields: { items: picked.error } });
@@ -303,7 +309,8 @@ export async function createOrder(pool, input, auth, config) {
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
     // Online orders are in USD with the business's own USD delivery fee; Payment on Delivery keeps the
     // business's currency (NGN for Nigerian shops).
-    const deliveryFee = online ? Number(page.usd_delivery_fee_minor ?? 0) : deliveryFor(page, subtotal);
+    const deliveryFee = online ? Number(page.usd_delivery_fee_minor ?? 0)
+      : page.business_currency && page.currency !== page.business_currency ? 0 : deliveryFor(page, subtotal);
     await client.query('BEGIN');
     const order = await insertOrder(client, {
       businessId: page.business_id, landingPageId: page.id, prefix: page.order_prefix, currency: online ? ONLINE_CURRENCY : page.currency,
@@ -371,8 +378,8 @@ export async function createManualOrder(pool, business, userId, body) {
   if (Object.keys(fields).length) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details.', { fields });
 
   const { rows: products } = await pool.query(
-    'SELECT id, code, name, price_minor FROM products WHERE business_id = $1 AND id = ANY($2::bigint[])',
-    [business.id, lines.map((l) => l.productId)],
+    'SELECT id, code, name, price_minor, coalesce(currency, $3) AS currency FROM products WHERE business_id = $1 AND id = ANY($2::bigint[])',
+    [business.id, lines.map((l) => l.productId), business.currency],
   );
   const byId = new Map(products.map((p) => [Number(p.id), p]));
   const items = lines.map((l) => {
@@ -381,6 +388,9 @@ export async function createManualOrder(pool, business, userId, body) {
     const unit = l.price ?? Number(p.price_minor);
     return { productId: p.id, code: p.code, name: p.name, unitPrice: unit, quantity: l.quantity, lineTotal: unit * l.quantity };
   });
+  const currencies = [...new Set(products.map((p) => p.currency))];
+  if (currencies.length > 1) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details.', { fields: { items: `These products are priced in different currencies (${currencies.join(', ')}): enter them as separate orders.` } });
+  const orderCurrency = currencies[0] ?? business.currency;
   if (landingPageId) {
     const { rows } = await pool.query('SELECT 1 FROM landing_pages WHERE id = $1 AND business_id = $2', [landingPageId, business.id]);
     if (!rows[0]) throw new OrderError(400, 'VALIDATION', 'Unknown landing page.', { fields: { landing_page_id: 'Unknown landing page.' } });
@@ -389,7 +399,7 @@ export async function createManualOrder(pool, business, userId, body) {
   return withReferenceRetry(pool, async (client) => {
     await client.query('BEGIN');
     const order = await insertOrder(client, {
-      businessId: business.id, landingPageId, prefix: business.order_prefix, currency: business.currency,
+      businessId: business.id, landingPageId, prefix: business.order_prefix, currency: orderCurrency,
       idempotencyKey: input.idempotencyKey, fingerprint: generateToken(), customer: input.customer,
       attribution: { sourceUrl: null, referrer: null, utmSource: null, utmMedium: null, utmCampaign: null, utmContent: null, utmTerm: null },
       items, total: items.reduce((sum, i) => sum + i.lineTotal, 0),
