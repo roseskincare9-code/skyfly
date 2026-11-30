@@ -271,6 +271,9 @@ if (!url) {
         const hook = await get(`${url}/webhooks/${gwName}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': 't=1,v1=00' }, body: '{"id":"evt_forged","type":"checkout.session.completed"}' });
         report(hook.status === 400, `Payment webhook refuses an unsigned ${gwName === 'stripe' ? 'Stripe' : 'PayPal'} delivery`, `HTTP ${hook.status}`);
       }
+      // A business's own Stripe payment-link endpoint (#102): unknown addresses are refused, nothing is applied.
+      const link = await get(`${url}/webhooks/stripe/payment-links/verifydeployunknown0000`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': 't=1,v1=00' }, body: '{"id":"evt_forged","type":"checkout.session.completed"}' });
+      report(link.status === 404 && /UNKNOWN_ENDPOINT/.test(link.text), 'Stripe payment-link webhook is deployed and refuses unknown addresses', `HTTP ${link.status}`);
       // Skyfly's own plans (Paystack): forged webhooks refused; public pricing page; whether online plan payment is on.
       const ps = await get(`${url}/webhooks/paystack`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-paystack-signature': '0'.repeat(128) }, body: '{"event":"charge.success","data":{"reference":"SKY-SUB-1-000000000000","amount":19900000,"currency":"NGN","status":"success"}}' });
       report(ps.status === 401, 'Plan payment webhook (Paystack) refuses a forged signature', `HTTP ${ps.status}`);
