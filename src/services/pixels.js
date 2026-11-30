@@ -12,7 +12,7 @@ export const SHORT_LABELS = { meta: 'Meta', tiktok: 'TikTok', x: 'X' };
 // Platforms Skyfly can send server-side Purchase to (X's Conversions API needs an X developer app: not supported).
 export const PROVIDERS = ['meta', 'tiktok'];
 // Skyfly's events. Purchase (browser) fires once per order, only after Skyfly has saved it (never for test orders).
-export const EVENTS = ['PageView', 'ViewContent', 'InitiateCheckout', 'Lead', 'Purchase'];
+export const EVENTS = ['PageView', 'ViewContent', 'AddToCart', 'InitiateCheckout', 'Lead', 'Purchase'];
 export const BROWSER_EVENTS = EVENTS;
 // With Purchase on, Purchase means "order saved"; otherwise (Meta/TikTok server) it means "marked Paid".
 export const purchaseOnSave = (s) => Array.isArray(s?.events) && s.events.includes('Purchase');
@@ -55,6 +55,12 @@ export const tracksPage = (tp, page) => `(${tp}.all_pages OR EXISTS (SELECT 1 FR
 // Every tracking ID of the business that tracks this page (on all pages, or assigned to it), in the
 // order they were added. Only IDs of the page's own business are ever returned.
 export async function pagePixels(pool, businessId, landingPageId, config = null) {
+  // A page of another business never gets this business's tracking IDs (defence in depth: callers already pass
+  // the page's own business).
+  if (landingPageId) {
+    const { rowCount } = await pool.query('SELECT 1 FROM landing_pages WHERE id = $1 AND business_id = $2', [landingPageId, businessId]);
+    if (!rowCount) return [];
+  }
   const { rows } = await pool.query(
     `SELECT tp.*, tp.platform AS provider FROM tracking_pixels tp
       WHERE tp.business_id = $1

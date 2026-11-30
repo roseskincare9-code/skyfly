@@ -129,7 +129,7 @@
           window.fbq('trackSingle', p.id, event, data, eventId ? { eventID: eventId } : undefined);
           debugLog(p, event);
         } else if (p.provider === 'tiktok' && window.ttq) {
-          var ev = { PageView: null, ViewContent: 'ViewContent', InitiateCheckout: 'InitiateCheckout', Lead: 'SubmitForm', Purchase: p.purchaseEvent || 'CompletePayment' }[event];
+          var ev = { PageView: null, ViewContent: 'ViewContent', AddToCart: 'AddToCart', InitiateCheckout: 'InitiateCheckout', Lead: 'SubmitForm', Purchase: p.purchaseEvent || 'CompletePayment' }[event];
           var inst = window.ttq.instance(p.id);
           if (event === 'PageView') inst.page();
           else if (ev) inst.track(ev, data, eventId ? { event_id: eventId } : undefined);
@@ -182,6 +182,13 @@
       row.textContent = p.provider + ' ' + p.id + (p.own ? ' (page\'s own code)' : '') + ' · script ' + (p.own || loadedScripts[p.provider] ? 'loaded' : 'loading…') + ' · ' + ((debugEvents[p.provider + ':' + p.id] || []).join(', ') || 'no events yet');
       box.appendChild(row);
     });
+  }
+
+  // AddToCart: only when the customer actually chooses a product (a click or a choice), never on page load.
+  // Once per product per page view.
+  function addToCart(p, currency) {
+    if (!p || !p.code) return;
+    track('AddToCart', { data: { value: p.price, currency: currency, content_ids: [p.code], content_type: 'product' } }, p.code);
   }
 
   function startPixels(config) {
@@ -449,6 +456,14 @@
     form.__skyfly = true;
     try { restoreForm(form); } catch (e) { /* never break the form */ }
     form.addEventListener('focusin', function () { track('InitiateCheckout'); });
+    form.addEventListener('change', function (e) {
+      var t = e.target;
+      if (!t || !t.value || !(t.getAttribute('data-skyfly-field') === 'product' || t.name === 'product')) return;
+      var opt = t.options && t.options[t.selectedIndex];
+      var code = (opt && opt.getAttribute('data-product')) || t.value;
+      var price = Number(opt && opt.getAttribute('data-price'));
+      track('AddToCart', { data: price ? { value: price, currency: opt.getAttribute('data-currency') || undefined, content_ids: [code], content_type: 'product' } : { content_ids: [code], content_type: 'product' } }, code);
+    });
     var changed = function () { try { saveProgress(formPage(form), progressOf(form)); } catch (e) { /* never break the form */ } };
     form.addEventListener('input', changed);
     form.addEventListener('change', changed);
@@ -648,7 +663,7 @@
         progress();
       });
       f.addEventListener('change', function (e) {
-        if (e.target.name === 'sky_product') { st8.product = e.target.value; Array.prototype.forEach.call(f.querySelectorAll('.sky-opt'), function (o) { o.classList.toggle('on', o.querySelector('input').checked); }); }
+        if (e.target.name === 'sky_product') { st8.product = e.target.value; addToCart(product(), cat.currency); Array.prototype.forEach.call(f.querySelectorAll('.sky-opt'), function (o) { o.classList.toggle('on', o.querySelector('input').checked); }); }
         if (e.target.name === 'qty') st8.qty = parseInt(e.target.value, 10) || 1;
         if (e.target.name === 'sky_opt') st8.opts[e.target.getAttribute('data-group')] = e.target.value;
         // A different package has its own options: show them.
@@ -761,7 +776,7 @@
       };
     }
     // A purchase button elsewhere on the page chose a product.
-    box.__skyflySelect = function (code) { st8.product = code; if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (cat && !store(doneKey)) form(); };
+    box.__skyflySelect = function (code) { st8.product = code; if (cat) addToCart(product(), cat.currency); if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (cat && !store(doneKey)) form(); };
     // "WhatsApp direct" pages: the button opens a WhatsApp conversation with the chosen package.
     // Nothing is ordered in Skyfly (and no Lead or Purchase is counted): the order is agreed in the chat.
     function whatsappOnly() {
@@ -801,6 +816,10 @@
     submitOrder: submitOrder,
     // For custom forms: call when the visitor starts filling in the order form.
     trackInitiateCheckout: function () { track('InitiateCheckout'); },
+    // For custom forms: call when the customer chooses a product/package (not on page load).
+    trackAddToCart: function (product, value, currency) {
+      track('AddToCart', { data: value ? { value: value, currency: currency, content_ids: [String(product)], content_type: 'product' } : { content_ids: [String(product)], content_type: 'product' } }, String(product));
+    },
     // For pages that save orders themselves and already fire Lead for their own pixel code:
     // sends Lead only to the pixels Skyfly loaded, once per order reference.
     // For pages that save orders themselves: call with Skyfly's reply after a successful save.

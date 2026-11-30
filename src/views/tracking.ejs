@@ -14,6 +14,29 @@
     <% }) %>
   </nav>
 
+  <% if (platform === 'meta') { %>
+  <div class="card" data-ad-accounts>
+    <h2 style="margin-top:0">Connected ad accounts</h2>
+    <% if (!adAccounts.length) { %>
+      <p class="muted" style="margin:0">No Meta ad account connected yet. Connect your ad accounts in <a href="<%= base %>/media-buyer">Ads (Media Buyer)</a>: Skyfly then shows each account's pixel here, and you can add it to all your pages in one click.</p>
+    <% } else { %>
+      <div class="table-wrap"><table class="stack">
+        <thead><tr><th>Ad account</th><th>Pixel Meta reports</th><th>In Tracking &amp; Pixels</th></tr></thead>
+        <tbody>
+        <% adAccounts.forEach((a) => { %>
+          <tr data-ad-account="<%= a.ad_account_id %>">
+            <td><strong><%= a.ad_account_name || 'Ad account' %></strong><br><code><%= a.ad_account_id %></code> <span class="pill <%= a.status === 'verified' ? 'active' : 'cancelled' %>"><%= a.status === 'verified' ? 'Connected' : 'Connection failed' %></span></td>
+            <td><% if (a.pixel_id) { %><%= a.pixel_name || 'Pixel' %><br><code><%= a.pixel_id %></code><% } else { %><span class="muted">No pixel reported</span><% } %></td>
+            <td><% if (!a.pixel_id || a.status !== 'verified') { %>—<% } else if (a.inTracking) { %><span class="pill active">Added</span><% } else { %>
+              <form method="post" action="<%= base %>/pixels/from-ad-account/<%= a.id %>"><%- include('partials/csrf') %><button type="submit">Add to all pages</button></form><% } %></td>
+          </tr>
+        <% }) %>
+        </tbody>
+      </table></div>
+    <% } %>
+  </div>
+  <% } %>
+
   <% if (skyfly) { %><div class="notice" data-skyfly-pixel>This Skyfly business uses <strong>Skyfly's own Meta pixel <%= skyfly.pixel_id %></strong> (set on the server) while it has no Meta tracking ID of its own.</div><% } %>
 
   <div class="card">
@@ -26,16 +49,18 @@
       <% list.forEach((p) => { const ev = last[p.platform + ':' + p.pixel_id]; const xMissing = p.platform === 'x' ? p.events.filter((e) => X_EVENTS.includes(e) && !(p.settings.eventIds || {})[e]) : []; const serverReady = PROVIDERS.includes(p.platform) && p.server_purchase && p.access_token_enc; %>
         <tr data-pixel="<%= p.pixel_id %>" data-enabled="<%= p.enabled %>">
           <td><strong><%= p.name %></strong><br><code><%= p.pixel_id %></code></td>
-          <td><% if (p.all_pages) { %>All pages<% if (p.excluded_names) { %> <span class="muted" data-pixel-excluded>except <%= p.excluded_names %> (that page is limited to chosen tracking IDs)</span><% } %><% } else if (p.page_count) { %><%= p.page_names %><% } else { %><span class="pill pending">Not assigned</span><% } %></td>
+          <td><% if (p.all_pages) { %>All pages <span class="pill active" data-inherited title="Pages you add later get this tracking ID automatically">new pages inherit it</span><% if (p.excluded_names) { %> <span class="muted" data-pixel-excluded>except <%= p.excluded_names %> (that page is limited to chosen tracking IDs)</span><% } %><% } else if (p.page_count) { %><%= p.page_names %><% } else { %><span class="pill pending">Not assigned</span><% } %><br><span class="muted" style="font-size:12px" data-live-pages><%= p.live_pages %> live page(s) tracked</span></td>
           <td style="font-size:13px"><%= p.events.join(', ') || '—' %><% if (xMissing.length) { %><br><span class="pill pending" style="white-space:normal" title="Add the X event ID for these events">needs X event ID: <%= xMissing.join(', ') %></span><% } %></td>
           <td style="font-size:13px" data-statuses>
             <div data-status="<%= p.status.key %>" style="margin-bottom:4px"><span class="pill <%= { saved: 'pending', installed: 'active', receiving: 'active', failed: 'cancelled' }[p.status.key] %>" style="font-weight:600"><%= p.status.label %></span>
               <span class="muted" style="display:block;font-size:12px"><%= p.status.detail %></span></div>
+            <% if (p.accounts && p.accounts.length) { %><span class="pill active" data-verified-account title="A connected ad account reports this pixel">Verified: <%= p.accounts.map((a) => a.ad_account_name || a.ad_account_id).join(', ') %></span><% } else if (p.platform === 'meta') { %><span class="pill" data-verified-account="none" title="No connected ad account reports this pixel">Not linked to a connected ad account</span><% } %>
             <span class="pill <%= p.enabled ? 'active' : '' %>"><%= p.enabled ? 'Enabled' : 'Disabled' %></span>
             <span class="pill <%= p.all_pages || p.page_count ? 'active' : 'pending' %>"><%= p.all_pages || p.page_count ? 'Assigned' : 'No pages' %></span>
             <span class="pill <%= p.browser_seen_at ? 'active' : '' %>" title="The platform's script loaded with this ID on a live page"><%= p.browser_seen_at ? 'Tag loaded ' + formatDate(p.browser_seen_at) : 'Tag not seen yet' %></span>
             <span class="pill <%= p.browser_verified_at || p.test_event_at ? 'active' : '' %>"><%= p.test_event_at ? 'Test event received' : p.browser_verified_at ? 'Events confirmed by you' : 'Events not verified' %></span>
             <% if (PROVIDERS.includes(p.platform)) { %><span class="pill <%= serverReady ? (p.server_verified_at ? 'active' : 'pending') : '' %>"><%= serverReady ? (p.server_verified_at ? 'Server delivery confirmed' : 'Server configured, not confirmed') : 'Server-side off' %></span><% } %>
+            <% if (p.failed) { %><br><span class="pill cancelled" data-failed-deliveries><%= p.failed.n %> failed server event(s)</span> <span class="muted" style="font-size:12px"><%= p.failed.last_error %></span><% } %>
             <% if (ev) { %><br><span class="muted">Last server event: <%= ev.event_name %> <%= ev.status %> <%= ev.reference ? '(' + ev.reference + ')' : '' %> <%= formatDate(ev.at) %></span><% } %>
           </td>
           <td>
@@ -57,6 +82,8 @@
     <h2>How tracking works</h2>
     <ul style="padding-left:18px;margin-top:0">
       <li>Every enabled tracking ID assigned to a page is loaded there <strong>once</strong>, with the platform's official script, and gets only the events ticked for it.</li>
+      <li>Tracking IDs belong to this business. An ID set to <strong>All pages</strong> tracks every page of this business, including pages you add later, with no change to any page. An ID never tracks another business's pages.</li>
+      <li><strong>AddToCart</strong> is sent only when a customer chooses a product or package, never on page load.</li>
       <li><strong>Purchase</strong> is sent only after Skyfly has saved a real order (never for test orders or unfinished checkouts), once per order, with the saved total. Browser and server events share the order's event ID, so each platform counts it once. "Order placed" is not "delivered and paid": an order's payment status is on the order page.</li>
       <li>Statuses come from evidence, never from saving alone: <strong>Saved</strong> = stored, not seen on a live page yet; <strong>Installed</strong> = a published page reported the platform's script loaded with this ID; <strong>Receiving events</strong> = the platform accepted an event from Skyfly (a test event or a server Purchase), or you confirmed events in the platform's own test tool; <strong>Verification failed</strong> = the platform refused Skyfly's last event.</li>
     </ul>

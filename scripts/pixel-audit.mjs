@@ -33,7 +33,7 @@ await client.query('BEGIN TRANSACTION READ ONLY');
 const q = async (sql, args = []) => (await client.query(sql, args)).rows;
 
 const businesses = await q('SELECT id, name, slug, currency, subscription_status FROM businesses ORDER BY id');
-const pages = await q(`SELECT id, business_id, name, slug, status, currency, purchase_on_payment, published_version_id,
+const pages = await q(`SELECT id, business_id, name, slug, status, currency, purchase_on_payment, published_version_id, pixel_allowlist,
                               (SELECT count(*)::int FROM orders o WHERE o.landing_page_id = lp.id) AS orders
                          FROM landing_pages lp ORDER BY business_id, id`);
 const pixels = await q(`SELECT tp.id, tp.business_id, tp.platform, tp.name, tp.pixel_id, tp.enabled, tp.all_pages, tp.events,
@@ -55,6 +55,10 @@ for (const f of html) {
     .concat([...f.text.matchAll(/twq\(\s*['"]config['"]\s*,\s*['"]([a-z0-9]{4,12})['"]/g)].map((m) => `x:${m[1]}`));
   if (ids.length) (inline[f.page_id] ??= new Set()) && ids.forEach((i) => inline[f.page_id].add(`${i} (${f.path})`));
 }
+// Connected ad accounts (ids and the pixel Meta reported only; never tokens).
+const accounts = await q('SELECT business_id, ad_account_id, ad_account_name, pixel_id, status FROM ad_connections ORDER BY business_id, ad_account_id').catch(() => []);
+const failedEvents = await q(`SELECT o.business_id, ce.provider, ce.pixel_id, count(*)::int AS n FROM conversion_events ce JOIN orders o ON o.id = ce.order_id
+                               WHERE ce.status = 'failed' GROUP BY 1, 2, 3`).catch(() => []);
 const legacy = {
   pixel_settings: await q('SELECT business_id, landing_page_id, provider, pixel_id, enabled FROM pixel_settings ORDER BY business_id').catch(() => []),
   additional_pixels: await q('SELECT * FROM additional_pixels ORDER BY 1').catch(() => []),
@@ -72,9 +76,23 @@ for (const b of businesses) {
   const bp = pages.filter((p) => Number(p.business_id) === Number(b.id));
   if (!mine.length && !bp.length) continue;
   console.log(`\n### ${bName(b.id)} — ${bp.length} pages, ${mine.length} tracking IDs`);
-  for (const p of bp) console.log(`  page ${p.id} "${p.name}" /p/${p.slug}/ · ${p.status}${p.published_version_id ? ', published' : ''} · ${p.currency || b.currency} · purchase_on_payment=${p.purchase_on_payment} · ${p.orders} orders${inline[p.id] ? ` · IDs in its own HTML: ${[...inline[p.id]].join(', ')}` : ''}`);
+  for (const p of bp) {
+    const limit = p.pixel_allowlist ? ` · limited to: ${p.pixel_allowlist.map((id) => { const t = mine.find((x) => Number(x.id) === Number(id)); return t ? `${t.platform}:${t.pixel_id}` : `#${id}`; }).join(', ')}` : '';
+    console.log(`  page ${p.id} "${p.name}" /p/${p.slug}/ · ${p.status}${p.published_version_id ? ', published' : ''} · ${p.currency || b.currency} · purchase_on_payment=${p.purchase_on_payment} · ${p.orders} orders${limit}${inline[p.id] ? ` · IDs in its own HTML: ${[...inline[p.id]].join(', ')}` : ''}`);
+    // Flags: page HTML loads an ID the business does not have in Tracking (hardcoded / outdated).
+    for (const id of inline[p.id] ?? []) {
+      const [plat, pid] = id.split(' ')[0].split(':');
+      if (!mine.some((t) => t.platform === plat && t.pixel_id === pid)) console.log(`    ! FLAG page ${p.id}: its HTML loads ${plat}:${pid}, which is not in this business's Tracking & Pixels (hardcoded / outdated)`);
+    }
+    if (p.status === 'active' && p.published_version_id && !mine.some((t) => t.enabled && (t.all_pages || t.pages.map(Number).includes(Number(p.id))) && (!p.pixel_allowlist || p.pixel_allowlist.map(Number).includes(Number(t.id))))) console.log(`    ! FLAG page ${p.id}: published but no enabled tracking ID reaches it`);
+  }
+  for (const a of accounts.filter((x) => Number(x.business_id) === Number(b.id))) {
+    console.log(`  ad account ${a.ad_account_id} "${a.ad_account_name ?? ''}" · ${a.status} · pixel ${a.pixel_id ?? 'none'}${a.pixel_id ? (mine.some((t) => t.pixel_id === a.pixel_id) ? ' (in Tracking)' : ' (NOT in Tracking yet)') : ''}`);
+  }
+  for (const f of failedEvents.filter((x) => Number(x.business_id) === Number(b.id))) console.log(`    ! FLAG ${f.provider}:${f.pixel_id}: ${f.n} failed server event(s) waiting for a retry`);
   for (const t of mine) {
     const scope = t.all_pages ? `ALL ${bp.length} pages of this business` : (t.pages.length ? t.pages.map(pName).join('; ') : 'no page');
+    if (t.enabled && t.events.includes('Purchase') && !t.has_token && t.platform !== 'x') console.log(`    · ${t.platform}:${t.pixel_id}: no server token (server-side Purchase off)`);
     console.log(`  [${t.id}] ${t.platform} ${t.pixel_id} "${t.name}" · ${t.enabled ? 'on' : 'OFF'} · ${scope} · events ${t.events.join(',')} · server Purchase ${t.server_purchase ? 'on' : 'off'}, token ${t.has_token ? 'saved' : 'none'} · server events ${t.server_events ?? '?'} · browser seen ${day(t.browser_seen_at)} ${t.browser_seen_page ?? ''} · server verified ${day(t.server_verified_at)} · added ${day(t.created_at)}${t.legacy_ref ? ` · from ${t.legacy_ref}` : ''}`);
   }
 }
