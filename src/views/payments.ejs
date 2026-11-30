@@ -29,6 +29,39 @@
   </div>
   <% }) %>
 
+  <div class="card" id="stripe-links" data-stripe-links>
+    <h2>Stripe payment links (your own Stripe account)</h2>
+    <p class="muted" style="margin-top:0">For pages that send customers to your own <code>buy.stripe.com</code> payment links with the Skyfly order reference. When Stripe confirms the payment, Skyfly marks the order <strong>Paid</strong> automatically (and sends Purchase to the page's pixels, if server-side Purchase is set up). It is applied only if the amount and currency equal the order's. Nothing is charged or changed at Stripe, and no Stripe key is stored.</p>
+    <% if (!linkEp) { %>
+      <form method="post" action="<%= base %>/payments/stripe-links/endpoint"><%- include('partials/csrf') %><button type="submit">Create webhook address</button></form>
+    <% } else { %>
+      <ol style="padding-left:18px">
+        <li>In Stripe: <strong>Developers → Webhooks → Add endpoint</strong> (live mode). Endpoint URL:<br><code data-link-url style="word-break:break-all"><%= linkUrl %></code></li>
+        <li>Events to send: <% linkEvents.forEach((e, i) => { %><code><%= e %></code><%= i < linkEvents.length - 1 ? ' and ' : '' %><% }) %>.</li>
+        <li>After saving it, click <strong>Reveal</strong> under "Signing secret" and paste it here:</li>
+      </ol>
+      <% if (!canStoreSecrets) { %><p class="error" role="alert">Skyfly cannot store secrets yet (SKYFLY_ENCRYPTION_KEY is not set).</p><% } %>
+      <form method="post" action="<%= base %>/payments/stripe-links/secret" autocomplete="off">
+        <%- include('partials/csrf') %>
+        <label for="signing_secret">Signing secret <%= linkEp.has_secret ? '(saved; paste a new one to replace it)' : '' %></label>
+        <input id="signing_secret" name="signing_secret" type="password" placeholder="whsec_…" autocomplete="off" spellcheck="false">
+        <p><button type="submit">Save signing secret</button></p>
+      </form>
+      <p data-link-status><span class="pill <%= linkEp.has_secret && linkEp.last_event_at ? 'delivered' : 'pending' %>"><%= !linkEp.has_secret ? 'Waiting for the signing secret' : linkEp.last_event_at ? 'Receiving signed events' : 'Saved, no event received yet' %></span>
+        <% if (linkEp.last_event_at) { %><span class="muted"> · last: <%= linkEp.last_event_type %> (<%= linkEp.last_livemode ? 'live' : 'test mode' %>) <%= formatDate(linkEp.last_event_at) %><%= linkEp.last_outcome ? ` · ${linkEp.last_outcome}` : '' %></span><% } %></p>
+      <% if (linkPayments.length) { %>
+        <table data-link-payments><thead><tr><th>When</th><th>Order</th><th>Amount</th><th>Result</th></tr></thead><tbody>
+        <% linkPayments.forEach((p) => { %><tr>
+          <td><%= formatDate(p.created_at) %><%= p.livemode ? '' : ' (test)' %></td>
+          <td><% if (p.order_id) { %><a href="<%= base %>/orders/<%= p.order_id %>"><%= p.reference %></a><% } else { %><%= p.client_reference_id || '—' %><% } %></td>
+          <td><%= p.amount_minor === null ? '—' : `${(Number(p.amount_minor) / 100).toFixed(2)} ${p.currency || ''}` %></td>
+          <td><%= p.outcome === 'paid' ? 'Marked Paid' : p.outcome %><% if (p.detail) { %><br><span class="muted" style="font-size:13px"><%= p.detail %></span><% } %></td>
+        </tr><% }) %>
+        </tbody></table>
+      <% } %>
+    <% } %>
+  </div>
+
   <form class="card" method="post" action="<%= base %>/payments/usd-delivery">
     <%- include('partials/csrf') %>
     <h2>Delivery fee for online (USD) orders</h2>
