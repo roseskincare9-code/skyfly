@@ -35,6 +35,9 @@ async function open(device) {
   const res = await p.goto(PAGE, { waitUntil: 'load' });
   return { ctx, p, res, errors, stripe };
 }
+// The UK page's pixels (migration 071): its main pixel (page's own code) plus boom's Mass and Skin Glow's skincare.
+const UK_PIXELS = ['1357015185691765', '1395209215400304', '1798662434594348'];
+const sameSet = (a) => JSON.stringify([...a].sort()) === JSON.stringify(UK_PIXELS);
 const fbqCalls = (p) => p.evaluate(() => (window.fbq && window.fbq.queue ? window.fbq.queue.map((a) => Array.from(a).slice(0, 3)) : []));
 
 let order = null;
@@ -55,21 +58,25 @@ await step('U1. The UK page loads on a phone (iPhone 13): £75 and £120 package
   return `HTTP 200, no ₦, images loaded, timer running, page width ${width}px on a 390px screen`;
 });
 
-await step('U2. On desktop: only the Laros UK pixel 1357015185691765 is loaded (once) and it sends PageView once; no other pixel gets any event', async () => {
+await step('U2. On desktop: the UK pixels 1357…, 1395… (Skin Glow) and 1798… (boom) are each loaded once and each gets PageView once; no other pixel gets any event', async () => {
   const s = await open({ viewport: { width: 1366, height: 900 } });
   ok(s.res.status() === 200, `HTTP ${s.res.status()}`);
   await s.p.waitForTimeout(2500);
   const calls = await fbqCalls(s.p);
   const inits = calls.filter((c) => c[0] === 'init').map((c) => c[1]);
-  ok(JSON.stringify(inits) === JSON.stringify(['1357015185691765']), `pixels loaded on the UK page: ${JSON.stringify(inits)}`);
-  // The page's own PageView (fbq('track')) plus no extra PageView aimed at its own pixel by Skyfly.
+  ok(inits.length === 3 && sameSet(inits), `pixels loaded on the UK page: ${JSON.stringify(inits)}`);
+  // The page's own PageView (fbq('track'), before Skyfly adds the other two) plus no extra PageView aimed at it by Skyfly.
   const own = calls.filter((c) => (c[0] === 'track' && c[1] === 'PageView') || (c[0] === 'trackSingle' && c[1] === '1357015185691765' && c[2] === 'PageView'));
   ok(own.length === 1, `PageView for the page's own pixel sent ${own.length} times`);
-  const others = calls.filter((c) => c[0] === 'trackSingle' && c[1] !== '1357015185691765');
+  for (const id of UK_PIXELS.slice(1)) {
+    const pv = calls.filter((c) => c[0] === 'trackSingle' && c[1] === id && c[2] === 'PageView');
+    ok(pv.length === 1, `PageView for ${id} sent ${pv.length} times`);
+  }
+  const others = calls.filter((c) => c[0] === 'trackSingle' && !UK_PIXELS.includes(c[1]));
   ok(!others.length, `events sent to other pixels: ${JSON.stringify(others)}`);
   await s.p.screenshot({ path: path.join(shots, 'larose-uk-desktop.png'), fullPage: false });
   await s.ctx.close();
-  return 'pixels loaded: 1357015185691765 only; PageView ×1; no event to any other pixel';
+  return 'pixels loaded: 1357015185691765, 1395209215400304, 1798662434594348 (once each); PageView ×1 each; no event to any other pixel';
 });
 
 await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the SAME Stripe link opens with the Skyfly reference; Lead and InitiateCheckout once, no Purchase', async () => {
@@ -99,13 +106,13 @@ await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the 
   const ev = (n) => calls.filter((c) => c[0] === 'track' && c[1] === n);
   ok(ev('Lead').length === 1 && ev('InitiateCheckout').length === 1 && ev('Purchase').length === 0, `Lead ×${ev('Lead').length}, InitiateCheckout ×${ev('InitiateCheckout').length}, Purchase ×${ev('Purchase').length}`);
   ok(JSON.stringify(ev('InitiateCheckout')[0]).includes('GBP'), 'InitiateCheckout not in GBP');
-  // fbq('track') goes to every loaded pixel: only 1357015185691765 is loaded, and nothing is aimed at another one.
+  // fbq('track') goes to every loaded pixel: the three UK pixels only, and nothing is aimed at another one.
   const inits = calls.filter((c) => c[0] === 'init').map((c) => c[1]);
-  ok(JSON.stringify(inits) === JSON.stringify(['1357015185691765']), `pixels loaded: ${JSON.stringify(inits)}`);
-  ok(!calls.some((c) => c[0] === 'trackSingle' && c[1] !== '1357015185691765'), 'an event was sent to another pixel');
+  ok(inits.length === 3 && sameSet(inits), `pixels loaded: ${JSON.stringify(inits)}`);
+  ok(!calls.some((c) => c[0] === 'trackSingle' && !UK_PIXELS.includes(c[1])), 'an event was sent to another pixel');
   ok(!s.errors.length, `script errors: ${s.errors.join(' | ')}`);
   await s.ctx.close();
-  return `order ${body.reference}: £${body.total} ${body.currency} → ${u.pathname} ?client_reference_id=${body.reference}; Lead ×1, InitiateCheckout ×1 (GBP), Purchase ×0, all to 1357015185691765 only`;
+  return `order ${body.reference}: £${body.total} ${body.currency} → ${u.pathname} ?client_reference_id=${body.reference}; Lead ×1, InitiateCheckout ×1 (GBP), Purchase ×0, to the three UK pixels only`;
 });
 
 async function signIn(email) {
@@ -148,16 +155,16 @@ await step('U5. Another business\'s owner cannot see the UK order or page settin
   return 'Larose orders and pages → 404; not in its own orders';
 });
 
-await step('U7. Pixel routing per page (public tracking settings): UK page → 1357015185691765 only; Nigerian pages keep all their pixels; another business keeps its own', async () => {
+await step('U7. Pixel routing per page (public tracking settings): UK page → 1357…, 1395…, 1798…; Nigerian pages keep all their pixels; another business keeps its own', async () => {
   const get = async (slug) => { const r = await fetch(`${SKYFLY}/api/public/pages/${slug}/tracking`); ok(r.status === 200, `${slug} tracking → HTTP ${r.status}`); return (await r.json()).pixels.filter((x) => x.provider === 'meta'); };
   const uk = await get('larose-uk');
-  ok(JSON.stringify(uk.map((x) => x.id)) === JSON.stringify(['1357015185691765']), `UK page: ${JSON.stringify(uk.map((x) => x.id))}`);
-  ok(!uk[0].events.includes('Purchase'), `UK page counts Purchase at save: ${uk[0].events}`);
+  ok(uk.length === 3 && sameSet(uk.map((x) => x.id)), `UK page: ${JSON.stringify(uk.map((x) => x.id))}`);
+  ok(uk.every((x) => !x.events.includes('Purchase')), 'UK page counts Purchase at save');
   const ng = await get('larosenigeria'); const sk = await get('larose-skincare');
   ok(ng.length >= 9 && ng.some((x) => x.id === '1357015185691765'), `Nigerian page: ${ng.length} pixels`);
   ok(sk.length === ng.length, `Larose Skincare page: ${sk.length} pixels (Nigerian page ${ng.length})`);
   const ex = await get('exfoliating-3-in-1-combo').catch(() => null);
-  return `UK: 1357015185691765 (${uk[0].events.join(', ')}); larosenigeria: ${ng.length} Meta pixels (${ng.map((x) => x.id).join(', ')}); larose-skincare: ${sk.length}; exfoliating-3-in-1-combo (other business): ${ex ? ex.map((x) => x.id).join(', ') : 'n/a'}`;
+  return `UK: ${uk.map((x) => x.id).join(', ')} (${uk[0].events.join(', ')}); larosenigeria: ${ng.length} Meta pixels (${ng.map((x) => x.id).join(', ')}); larose-skincare: ${sk.length}; exfoliating-3-in-1-combo (other business): ${ex ? ex.map((x) => x.id).join(', ') : 'n/a'}`;
 });
 
 await step('U6. The Nigerian Larose page is unchanged: still priced in ₦ (NGN) by Skyfly', async () => {
