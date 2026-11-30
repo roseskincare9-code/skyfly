@@ -77,3 +77,14 @@ when Paystack confirms the payment to Skyfly (server-side verify or a signed web
 
 On the same Paystack page, set **Webhook URL** to `https://getskyfly.com/webhooks/paystack`.
 Without the key the pricing and subscription pages say online payment is not on, and nothing is charged.
+
+## Stripe payment links on a business's own Stripe account
+
+For pages that send customers to the business's own `buy.stripe.com` payment links (for example the Laros UK Campaign page), with the Skyfly order reference as `client_reference_id`. This needs no Stripe Connect and stores no Stripe API key.
+
+1. Business owner: **Payment gateways → Stripe payment links → Create webhook address**.
+2. In the Stripe dashboard (live mode): **Developers → Webhooks → Add endpoint**, with that address and the events `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
+3. Copy the endpoint's **Signing secret** (`whsec_…`) into Skyfly. It is stored encrypted with `SKYFLY_ENCRYPTION_KEY` and never shown again.
+4. Stripe's **Send test webhook** checks the connection: test-mode events are recorded but never mark a real order Paid (they only apply to TEST ORDERs).
+
+An order is marked Paid only when the signature is valid, the session is paid, `client_reference_id` is an order of the same business, and Stripe's amount and currency equal the order's. Every event is applied once; every outcome (paid, already paid, amount/currency mismatch, unknown order…) is listed on the Payment gateways page. Marking Paid sends the server-side Purchase to the page's pixels (if server-side Purchase is set up), once per order and pixel.

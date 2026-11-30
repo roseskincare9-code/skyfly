@@ -7,6 +7,7 @@ import { verifyWebhook as verifyPaystack, applyPayment as applyPlanPayment } fro
 import {
   stripe, paypal, markPaid, markFailed, markRefunded, checkTransaction, capturePaypal, startPayment, firstDelivery, noteOutcome, PaymentError,
 } from '../services/payments.js';
+import { handleLinkWebhook } from '../services/stripeLinks.js';
 
 const baseUrl = (req, config) => config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
 
@@ -46,6 +47,14 @@ export function paymentWebhookRoutes({ pool, config, onPaid = null }) {
     }
     await noteOutcome(pool, 'stripe', event.id, r.outcome, r.orderId);
     res.json({ ok: true, outcome: r.outcome });
+  }));
+
+  // A business's own Stripe payment links: one endpoint per business, signed with that endpoint's own secret.
+  router.post('/webhooks/stripe/payment-links/:token', raw, asyncHandler(async (req, res) => {
+    const r = await handleLinkWebhook(pool, config, {
+      token: req.params.token, rawBody: Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '', signature: req.get('stripe-signature'), onPaid,
+    });
+    res.status(r.status).json(r.body);
   }));
 
   router.post('/webhooks/paypal', raw, asyncHandler(async (req, res) => {

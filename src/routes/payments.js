@@ -10,6 +10,9 @@ import { workspaceAccess } from '../services/tenancy.js';
 import {
   PROVIDERS, platformGateways, connectionsFor, usableGateways, createState, useState, saveConnection, stripe, paypal, PaymentError,
 } from '../services/payments.js';
+import {
+  linkEndpoint, ensureLinkEndpoint, saveLinkSecret, recentLinkPayments, endpointPath, LINK_EVENTS, LinkSetupError,
+} from '../services/stripeLinks.js';
 
 const base = (req, config) => config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
 
@@ -22,15 +25,20 @@ export function paymentSettingsRoutes({ pool, config }) {
     paypal_pending: 'PayPal received your sign-up, but your PayPal account cannot receive payments yet (PayPal says: check your email confirmation and account limits). It is marked "pending" here until PayPal confirms.',
     disconnected: 'Disconnected. Customers no longer see this payment option.',
     saved: 'Saved.',
+    links_endpoint: 'Webhook address created. Add it in your Stripe dashboard, then paste its signing secret below.',
+    links_secret: 'Signing secret saved. Use "Send test webhook" in Stripe to check the connection (test events never mark a real order Paid).',
   };
   async function render(req, res, { error = null, status = 200 } = {}) {
     const [conns, usable] = await Promise.all([connectionsFor(pool, req.business.id), usableGateways(pool, config, req.business.id)]);
     const { rows: [b] } = await pool.query('SELECT usd_delivery_fee_minor FROM businesses WHERE id = $1', [req.business.id]);
     const { rows: [missing] } = await pool.query('SELECT count(*)::int AS n FROM products WHERE business_id = $1 AND active AND usd_price_minor IS NULL', [req.business.id]);
+    const [linkEp, linkPayments] = await Promise.all([linkEndpoint(pool, req.business.id), recentLinkPayments(pool, req.business.id)]);
     res.status(status).render('payments', {
       conns, usable, platform: platformGateways(config), PROVIDERS, usdDeliveryFee: Number(b.usd_delivery_fee_minor),
       productsWithoutUsd: missing.n, error, notice: NOTICES[req.query.done] ?? null,
       modes: { stripe: config.payments?.stripe?.mode ?? null, paypal: config.payments?.paypal?.mode ?? null },
+      linkEp, linkPayments, linkEvents: LINK_EVENTS, linkUrl: linkEp ? `${base(req, config)}${endpointPath(linkEp.token)}` : null,
+      canStoreSecrets: Boolean(config.encryptionKey),
     });
   }
   router.get('/', asyncHandler((req, res) => render(req, res)));
@@ -73,6 +81,21 @@ export function paymentSettingsRoutes({ pool, config }) {
     await pool.query("UPDATE payment_connections SET enabled = $3, updated_at = now() WHERE business_id = $1 AND provider = $2 AND status = 'connected'", [req.business.id, req.params.provider, enabled]);
     await audit(pool, req, { action: `payments.${req.params.provider}_${enabled ? 'enabled' : 'disabled'}`, businessId: req.business.id });
     res.redirect(`${res.locals.base}/payments?done=saved`);
+  }));
+
+  // Stripe payment links on the business's own Stripe account: a webhook address and its signing secret.
+  router.post('/stripe-links/endpoint', asyncHandler(async (req, res) => {
+    await ensureLinkEndpoint(pool, req, req.business.id);
+    res.redirect(`${res.locals.base}/payments?done=links_endpoint#stripe-links`);
+  }));
+  router.post('/stripe-links/secret', asyncHandler(async (req, res) => {
+    try {
+      await saveLinkSecret(pool, config, req, req.business.id, req.body.signing_secret);
+    } catch (err) {
+      if (err instanceof LinkSetupError) return render(req, res, { error: err.message, status: 400 });
+      throw err;
+    }
+    res.redirect(`${res.locals.base}/payments?done=links_secret#stripe-links`);
   }));
 
   router.post('/usd-delivery', asyncHandler(async (req, res) => {

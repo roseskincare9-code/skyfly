@@ -87,18 +87,23 @@ export const stripe = {
   },
   // Stripe-Signature: t=…,v1=… — HMAC-SHA256 of "t.rawBody" with the endpoint secret, within 5 minutes.
   verify(config, rawBody, header, now = Date.now()) {
-    const secret = config.payments?.stripe?.webhookSecret;
-    if (!secret || !header) return null;
-    const parts = Object.fromEntries(String(header).split(',').map((kv) => kv.split('=')).filter((p) => p.length === 2).map(([k, v]) => [k.trim(), v]));
-    const sigs = String(header).split(',').filter((kv) => kv.trim().startsWith('v1=')).map((kv) => kv.trim().slice(3));
-    const t = Number(parts.t);
-    if (!t || !sigs.length || Math.abs(now / 1000 - t) > 300) return null;
-    const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest();
-    const ok = sigs.some((s) => { const b = Buffer.from(s, 'hex'); return b.length === expected.length && timingSafeEqual(b, expected); });
-    if (!ok) return null;
-    try { return JSON.parse(rawBody); } catch { return null; }
+    return verifyStripeSignature(config.payments?.stripe?.webhookSecret, rawBody, header, now);
   },
 };
+
+// Stripe-Signature check for any endpoint secret (the platform's, or a business's own payment-link endpoint).
+// Returns the parsed event, or null when the signature, timestamp (5 minutes) or body is not valid.
+export function verifyStripeSignature(secret, rawBody, header, now = Date.now()) {
+  if (!secret || !header) return null;
+  const parts = Object.fromEntries(String(header).split(',').map((kv) => kv.split('=')).filter((p) => p.length === 2).map(([k, v]) => [k.trim(), v]));
+  const sigs = String(header).split(',').filter((kv) => kv.trim().startsWith('v1=')).map((kv) => kv.trim().slice(3));
+  const t = Number(parts.t);
+  if (!t || !sigs.length || Math.abs(now / 1000 - t) > 300) return null;
+  const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest();
+  const ok = sigs.some((s) => { const b = Buffer.from(s, 'hex'); return b.length === expected.length && timingSafeEqual(b, expected); });
+  if (!ok) return null;
+  try { return JSON.parse(rawBody); } catch { return null; }
+}
 
 // ---------------------------------------------------------------- PayPal
 function paypalConf(config) {
