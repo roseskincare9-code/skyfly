@@ -18,9 +18,10 @@ const MAX_PER_BUSINESS = 1000;
 const EVENT_HELP = {
   PageView: 'every visit to an assigned page',
   ViewContent: 'a visit to a product page',
+  AddToCart: 'the customer chooses a product or package (never on page load)',
   InitiateCheckout: 'the visitor starts the order form',
   Lead: 'Skyfly saved the order (TikTok: SubmitForm)',
-  Purchase: 'Skyfly saved the order and gave it its number: once per order, never for test orders or unfinished checkouts',
+  Purchase: 'Skyfly saved the order and gave it its number (pages paid by Stripe link: only once the payment is verified): once per order, never for test orders or unfinished checkouts',
 };
 
 export function pixelRoutes({ pool, config }) {
@@ -54,7 +55,7 @@ export function pixelRoutes({ pool, config }) {
   router.get('/', asyncHandler(async (req, res) => {
     const platform = PLATFORMS.includes(req.query.platform) ? req.query.platform : 'meta';
     const b = req.business;
-    const [{ rows: list }, { rows: counts }, pages, { rows: lastEvents }] = await Promise.all([
+    const [{ rows: list }, { rows: counts }, pages, { rows: lastEvents }, { rows: adAccounts }, { rows: failures }] = await Promise.all([
       pool.query(
         `SELECT tp.*, (SELECT count(*)::int FROM tracking_pixel_pages pp WHERE pp.tracking_pixel_id = tp.id) AS page_count,
                 (SELECT count(*)::int FROM landing_pages lp WHERE lp.business_id = tp.business_id AND lp.status = 'active'
@@ -71,14 +72,28 @@ export function pixelRoutes({ pool, config }) {
         `SELECT DISTINCT ON (e.provider, e.pixel_id) e.provider, e.pixel_id, e.status, e.event_name, e.test_mode, coalesce(e.sent_at, e.created_at) AS at, o.reference
            FROM conversion_events e JOIN orders o ON o.id = e.order_id WHERE o.business_id = $1
           ORDER BY e.provider, e.pixel_id, e.id DESC`, [b.id]),
+      // This business's own connected Meta ad accounts and the pixel Meta reported for each (Media Buyer connection).
+      pool.query(
+        `SELECT id, ad_account_id, ad_account_name, pixel_id, pixel_name, status, verified_at, last_error
+           FROM ad_connections WHERE business_id = $1 ORDER BY ad_account_name NULLS LAST, ad_account_id`, [b.id]),
+      // Failed server deliveries per tracking ID (this business's orders only), still to retry.
+      pool.query(
+        `SELECT e.provider, e.pixel_id, count(*)::int AS n, max(e.last_error) AS last_error
+           FROM conversion_events e JOIN orders o ON o.id = e.order_id
+          WHERE o.business_id = $1 AND e.status = 'failed' GROUP BY e.provider, e.pixel_id`, [b.id]),
     ]);
+    const failed = Object.fromEntries(failures.map((f) => [`${f.provider}:${f.pixel_id}`, f]));
+    // A Meta tracking ID is "verified by an ad account" when one of this business's connected ad accounts reports it.
+    const viaAccounts = (p) => (p.platform === 'meta' ? adAccounts.filter((a) => a.status === 'verified' && a.pixel_id === p.pixel_id) : []);
+    const saved = new Set(list.map((p) => `${p.platform}:${p.pixel_id}`));
     const byPlatform = Object.fromEntries(counts.map((c) => [c.platform, c]));
     const last = Object.fromEntries(lastEvents.map((e) => [`${e.provider}:${e.pixel_id}`, e]));
     const skyfly = platform === 'meta' && !list.length ? await platformPixel(pool, config, b.id) : null;
     res.set('Cache-Control', 'no-store');
     res.render('tracking', {
-      active: 'pixels', platform, list: list.map((p) => ({ ...p, status: trackingStatus(p) })), byPlatform, pages, last, skyfly, PLATFORMS, PLATFORM_LABELS, SHORT_LABELS, PROVIDERS, X_EVENTS,
-      notice: { added: 'Tracking ID added. It is used on its pages straight away.', saved: 'Saved.', on: 'Switched on.', off: 'Switched off. The other tracking IDs are unchanged.', removed: 'Tracking ID removed.' }[req.query.done] ?? null,
+      active: 'pixels', platform, list: list.map((p) => ({ ...p, status: trackingStatus(p), accounts: viaAccounts(p), failed: failed[`${p.platform}:${p.pixel_id}`] ?? null })), byPlatform, pages, last, skyfly,
+      adAccounts: platform === 'meta' ? adAccounts.map((a) => ({ ...a, inTracking: Boolean(a.pixel_id && saved.has(`meta:${a.pixel_id}`)) })) : [], PLATFORMS, PLATFORM_LABELS, SHORT_LABELS, PROVIDERS, X_EVENTS,
+      notice: { added: 'Tracking ID added. It is used on its pages straight away.', from_account: 'Pixel added from your ad account. It now tracks all of this business\'s pages, including pages you add later.', already: 'That pixel is already in Tracking & Pixels.', saved: 'Saved.', on: 'Switched on.', off: 'Switched off. The other tracking IDs are unchanged.', removed: 'Tracking ID removed.' }[req.query.done] ?? null,
     });
   }));
 
@@ -95,6 +110,29 @@ export function pixelRoutes({ pool, config }) {
       encryptionReady: Boolean(config.encryptionKey),
     }));
   }
+  // Adds the pixel a connected ad account reported (this business's own connection only) as a business-level
+  // tracking ID: enabled, on all pages (pages added later included), with Skyfly's standard events.
+  router.post('/from-ad-account/:connectionId', asyncHandler(async (req, res) => {
+    if (!/^\d+$/.test(String(req.params.connectionId))) return res.status(404).render('error', { message: 'Ad account not found.' });
+    const { rows: [c] } = await pool.query(
+      "SELECT id, ad_account_id, ad_account_name, pixel_id, pixel_name FROM ad_connections WHERE id = $1 AND business_id = $2 AND status = 'verified'",
+      [req.params.connectionId, req.business.id]);
+    if (!c || !c.pixel_id || !PIXEL_ID_RULES.meta.re.test(c.pixel_id)) return res.status(404).render('error', { message: 'No verified pixel on that ad account.' });
+    const { rows: [count] } = await pool.query('SELECT count(*)::int AS n FROM tracking_pixels WHERE business_id = $1', [req.business.id]);
+    if (count.n >= MAX_PER_BUSINESS) return res.status(400).render('error', { message: 'This business has too many tracking IDs. Remove unused ones first.' });
+    const name = String(c.pixel_name || `Pixel of ${c.ad_account_name || c.ad_account_id}`).slice(0, 60);
+    const { rows: [t] } = await pool.query(
+      `INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events, created_by, updated_by)
+       VALUES ($1, 'meta', $2, $3, true, true, $4, $5, $5) ON CONFLICT (business_id, platform, pixel_id) DO NOTHING RETURNING id`,
+      [req.business.id, name, c.pixel_id, EVENTS, req.session.userId]);
+    if (!t) return res.redirect(`${base(res)}?platform=meta&done=already`);
+    await audit(pool, req, {
+      action: 'tracking.added', businessId: req.business.id, entityType: 'tracking_pixel', entityId: t.id,
+      details: { platform: 'meta', pixelId: c.pixel_id, fromAdAccount: c.ad_account_id, allPages: true, events: EVENTS },
+    });
+    res.redirect(`${base(res)}?platform=meta&done=from_account`);
+  }));
+
   router.get('/new', asyncHandler(async (req, res) => {
     const platform = PLATFORMS.includes(req.query.platform) ? req.query.platform : 'meta';
     await form(req, res, { platform });
