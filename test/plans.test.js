@@ -21,10 +21,12 @@ before(async () => {
 });
 after(async () => { app.close(); await pool.end(); });
 
+// Dates relative to today: an active subscription must not expire in the past.
+const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const setPlan = async (biz, fields) => {
   const _csrf = await csrfToken(admin, `/admin/businesses/${biz}`);
   return admin.post(`/admin/businesses/${biz}/subscription`).type('form')
-    .send({ _csrf, subscription_status: 'active', subscription_currency: 'NGN', price: '', started_on: '2026-11-01', expires_on: '2026-12-01', ...fields });
+    .send({ _csrf, subscription_status: 'active', subscription_currency: 'NGN', price: '', started_on: day(-3), expires_on: day(27), ...fields });
 };
 
 test('choosing a plan sets its monthly price (Business Pro ₦199,000, Agency VIP ₦399,000)', async () => {
