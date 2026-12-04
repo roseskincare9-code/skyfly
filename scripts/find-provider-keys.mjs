@@ -52,6 +52,10 @@ const owners = (await render('/owners?limit=20')).map((o) => o.owner ?? o);
 for (const o of owners) {
   const services = (await render(`/services?ownerId=${encodeURIComponent(o.id)}&limit=100`)).map((s) => s.service ?? s);
   for (const s of services) {
+    // Inventory: which service is which (type, runtime, repository, domains), to verify the production Skyfly service.
+    const doms = (await render(`/services/${s.id}/custom-domains?limit=20`).catch(() => [])).map((d) => (d.customDomain ?? d).name);
+    const det = s.serviceDetails ?? {};
+    console.log(`SERVICE ${s.name} (${s.id})${s.id === SERVICE_ID ? ' ← target of Skyfly automation' : ''} · workspace "${o.name}" · ${s.type ?? '?'} · runtime ${det.runtime ?? det.env ?? '?'} · repo ${s.repo ?? '-'}@${s.branch ?? '-'} · auto-deploy ${s.autoDeploy ?? '?'} · ${s.suspended === 'suspended' ? 'SUSPENDED · ' : ''}url ${det.url ?? '-'} · domains ${doms.join(', ') || '-'} · start "${det.envSpecificDetails?.startCommand ?? det.startCommand ?? '-'}"`);
     const vars = (await render(`/services/${s.id}/env-vars?limit=100`).catch(() => [])).map((e) => e.envVar ?? e);
     for (const v of vars) { const kind = canonical(v.key); if (kind) found.push({ where: `Render workspace "${o.name}", service "${s.name}"${s.id === SERVICE_ID ? ' (SKYFLY)' : ''}`, name: v.key, kind, value: v.value ?? '', onSkyfly: s.id === SERVICE_ID }); }
   }
