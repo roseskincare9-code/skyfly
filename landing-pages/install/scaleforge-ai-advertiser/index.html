@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ScaleForge AI Advertiser</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="ScaleForge AI Advertiser: learn to use AI instead of manual setup to write, build, launch and manage your Facebook and Instagram ads, with your approval and inside the limits you set.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a launch sales page, confident and plain-spoken, Nigerian buyers
+   IDEA a metro map: the AI agent's 7-stage ad loop is a circle line; modules and bonuses are stops on branch lines
+   PICTURE the circle line in the hero, 7 stations, a train travelling round it, the agent at the centre
+   COLOUR white ground, ink #0e1116, line colours red, blue, amber, green; night #0e1116
+   TYPE Figtree 800 display + Figtree text
+   LAYOUT laptop: headline, offer and price at left, the loop map at right; phone: headline, map, price card, buttons */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#0e1116,#f2f4f7);--soft:light-dark(#4a5260,#a9b1bd);--panel:light-dark(#f4f6f9,#171b22);--line:light-dark(#dfe3ea,#2a313c);--red:#e6261f;--blue:light-dark(#0a5cff,#4d8bff);--amber:#ffb400;--green:light-dark(#00a05a,#21c27a);--cta:light-dark(#0a5cff,#3d7dff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(2.1rem,4.6vw,3.6rem)}
+h2{font-size:clamp(1.7rem,3.4vw,2.6rem);max-width:22ch}
+h3{font-size:1.15rem;letter-spacing:-.01em}
+p{margin:0 0 1em}
+a{color:inherit}
+.band{padding-block:clamp(40px,6vw,88px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1180px;margin:0 auto}
+.lead{font-size:1.15rem;color:var(--soft);max-width:60ch}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5em;min-height:56px;padding:0 28px;border-radius:999px;background:var(--cta);color:#fff;font-weight:800;font-size:1.05rem;text-decoration:none;border:0;cursor:pointer;transition:transform .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.note{font-size:.9rem;color:var(--soft);margin-top:10px}
+nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:10px max(5vw,16px)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+nav .in{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.15rem;text-decoration:none}
+.logo i{width:26px;height:26px;border-radius:50%;border:5px solid var(--red);box-shadow:inset 0 0 0 4px var(--bg),inset 0 0 0 9px var(--blue)}
+nav .btn{min-height:44px;padding:0 18px;font-size:.95rem}
+.hero .in{display:grid;gap:clamp(24px,4vw,56px);grid-template-columns:1fr;grid-template-areas:"t" "m" "o"}
+.h-t{grid-area:t}.h-m{grid-area:m}.h-o{grid-area:o}
+@media(min-width:900px){.hero .in{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);grid-template-areas:"t m" "o m";align-items:start}}
+.h-t p{margin-top:18px}
+.fig{position:relative;aspect-ratio:1/1;max-height:600px;width:100%}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:Figtree,system-ui,sans-serif;paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+.offer{background:var(--panel);border-radius:22px;padding:22px;border:1px solid var(--line)}
+.offer ul{margin:0 0 18px;padding:0;list-style:none}
+.offer li{padding:7px 0 7px 30px;position:relative;border-bottom:1px dashed var(--line)}
+.offer li::before{content:"";position:absolute;left:4px;top:14px;width:12px;height:12px;border-radius:50%;border:3px solid var(--green);background:var(--bg)}
+.pricerow{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.price{font-size:clamp(2.4rem,5vw,3.2rem);font-weight:800;letter-spacing:-.03em;white-space:nowrap}
+.was{color:var(--soft);text-decoration:line-through;white-space:nowrap}
+.offer .btn{width:100%}
+.pains{background:var(--panel)}
+.two{display:grid;gap:20px;grid-template-columns:1fr;margin-top:32px}
+@media(min-width:760px){.two{grid-template-columns:1fr 1fr}}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:24px}
+.card h3{margin-bottom:10px;display:flex;gap:10px;align-items:center}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+.quotes{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.quotes span{background:var(--panel);border-radius:999px;padding:6px 14px;font-weight:600;font-size:.95rem}
+.turn{margin-top:32px;font-size:1.2rem;font-weight:700;max-width:60ch}
+.loop{display:grid;gap:0;margin-top:36px;grid-template-columns:1fr}
+@media(min-width:900px){.loop{grid-template-columns:repeat(7,minmax(0,1fr))}}
+.stop{position:relative;padding:0 0 26px 46px}
+.stop::before{content:"";position:absolute;left:14px;top:6px;bottom:-6px;width:8px;background:var(--c)}
+.stop:last-child::before{bottom:auto;height:20px}
+.stop b{position:absolute;left:5px;top:0;width:26px;height:26px;border-radius:50%;background:var(--bg);border:6px solid var(--ink)}
+.stop h3{font-size:1.05rem;margin-bottom:6px}
+.stop p{font-size:.95rem;color:var(--soft);margin:0}
+@media(min-width:900px){.stop{padding:44px 16px 0 0}.stop::before{left:0;right:0;top:9px;bottom:auto;width:auto;height:8px}.stop:last-child::before{height:8px;right:50%}.stop b{left:0;top:0}}
+.safe{margin-top:30px;display:flex;gap:14px;align-items:flex-start;background:var(--panel);border-radius:18px;padding:18px 20px;border-left:8px solid var(--green)}
+.mods{display:grid;gap:14px;grid-template-columns:1fr;margin-top:32px}
+@media(min-width:760px){.mods{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.mod{border:1px solid var(--line);border-radius:18px;padding:20px;border-top:8px solid var(--c);display:flex;flex-direction:column;gap:8px}
+.mod small{font-weight:700;color:var(--soft);font-size:.85rem}
+.mod p{margin:0;color:var(--soft);font-size:.97rem;flex:1}
+.mod em{font-style:normal;font-weight:700;font-size:.9rem;white-space:nowrap}
+.bon{background:#0e1116;color:#f2f4f7}
+.bon .lead,.bon .mod p,.bon .mod small{color:#a9b1bd}
+.bon .mod{border-color:#2a313c;background:#171b22}
+.bon .mod ul{margin:6px 0 0;padding-left:18px;color:#c9d0da;font-size:.93rem}
+.tag{display:inline-block;background:var(--amber);color:#0e1116;font-weight:800;font-size:.8rem;padding:3px 10px;border-radius:999px;margin-left:6px}
+.shield{margin-top:20px;display:grid;gap:22px;grid-template-columns:1fr;background:#171b22;border:2px solid var(--amber);border-radius:22px;padding:26px}
+@media(min-width:860px){.shield{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}}
+.shield ul{margin:0;padding-left:18px;color:#c9d0da}
+.cert{display:grid;gap:30px;grid-template-columns:1fr;align-items:center}
+@media(min-width:860px){.cert{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}}
+.paper{border:2px solid var(--ink);border-radius:6px;padding:clamp(18px,3vw,34px);text-align:center;background:var(--bg);box-shadow:10px 10px 0 var(--blue);position:relative}
+.paper .k{font-weight:700;font-size:.85rem;color:var(--soft)}
+.paper .n{font-size:clamp(1.5rem,3.4vw,2.2rem);font-weight:800;margin:10px 0;border-bottom:2px solid var(--line);padding-bottom:10px}
+.paper .seal{position:absolute;right:16px;bottom:-26px;width:72px;height:72px;border-radius:50%;background:var(--red);color:#fff;font-weight:800;font-size:.7rem;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;border:4px solid var(--bg)}
+.stack-t{width:100%;border-collapse:collapse;margin-top:24px}
+.vs{width:100%;border-collapse:collapse;margin-top:28px;background:var(--bg);border-radius:18px;overflow:hidden}
+.vs th,.vs td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.vs th{font-size:.95rem}
+.vs td:first-child{font-weight:700}
+.vs td:nth-child(2){color:var(--soft)}
+.vs th:last-child,.vs td:last-child{background:color-mix(in srgb,var(--green) 10%,var(--bg))}
+.stack-t td{padding:12px 4px;border-bottom:1px solid var(--line)}
+.stack-t td:last-child{text-align:right;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stack-t tr.tot td{font-size:1.15rem;font-weight:800;border-bottom:3px solid var(--ink)}
+.buy{display:grid;gap:30px;grid-template-columns:1fr;align-items:start}
+@media(min-width:900px){.buy{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
+.ticket{background:var(--ink);color:var(--bg);border-radius:24px;padding:28px;position:sticky;top:90px}
+.ticket .price{color:var(--bg)}
+.ticket .was{color:color-mix(in srgb,var(--bg) 60%,var(--ink))}
+.ticket .btn{width:100%;margin-top:8px}
+.ticket .note{color:color-mix(in srgb,var(--bg) 70%,var(--ink))}
+.live{margin-top:18px;padding-top:16px;border-top:1px solid color-mix(in srgb,var(--bg) 25%,var(--ink));font-size:.95rem}
+.guar{display:grid;gap:24px;grid-template-columns:1fr;align-items:center;background:var(--panel);border-radius:24px;padding:clamp(22px,4vw,40px)}
+@media(min-width:760px){.guar{grid-template-columns:auto minmax(0,1fr)}}
+.badge{width:130px;height:130px;border-radius:50%;border:10px solid var(--green);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;line-height:1;margin:0 auto}
+.badge span{font-size:2.6rem}
+.fit ul{margin:0;padding:0;list-style:none}
+.fit li{padding:9px 0 9px 32px;position:relative;border-bottom:1px solid var(--line)}
+.fit li::before{position:absolute;left:0;top:8px;font-weight:800}
+.yes li::before{content:"✓";color:var(--green)}
+.no li::before{content:"✕";color:var(--red)}
+.about{display:grid;gap:28px;grid-template-columns:1fr}
+@media(min-width:860px){.about{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}}
+.panel-shot{border-radius:20px;border:1px solid var(--line);background:var(--panel);padding:18px;font-size:.92rem}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row span:last-child{font-weight:700;white-space:nowrap}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:700;color:#fff}
+details{border-bottom:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;font-weight:700;padding:14px 30px 14px 0;list-style:none;position:relative;font-size:1.05rem}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";position:absolute;right:4px;top:10px;font-size:1.5rem;color:var(--blue)}
+details[open] summary::after{content:"–"}
+details p{color:var(--soft);max-width:70ch}
+.final{background:var(--blue);color:#fff;text-align:left}
+.final .lead{color:#dfe8ff}
+.final .btn{background:#fff;color:#0a3fb3;margin-top:22px}
+.oform{display:grid;gap:6px;margin-top:16px}
+.oform label{font-weight:700;font-size:.95rem;margin-top:6px}
+.oform input{font:inherit;font-size:16px;min-height:50px;padding:10px 14px;border-radius:12px;border:2px solid transparent;background:var(--bg);color:var(--ink)}
+.oform input:focus{outline:none;border-color:var(--amber)}
+.oerr{background:#fde8e7;color:#a3120d;border-radius:12px;padding:10px 14px;font-size:.95rem}
+footer{padding-block:28px;font-size:.9rem;color:var(--soft)}
+footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+</style>
+</head>
+<body>
+
+
+<nav><div class="in"><a class="logo" href="#top"><i></i>ScaleForge AI</a><a class="btn" href="#join">Join for ₦14,999</a></div></nav>
+
+<header class="band hero" id="top"><div class="in">
+  <div class="h-t">
+    <h1>Stop setting up your ads by hand. Let AI do it for you.</h1>
+    <p class="lead"><b style="color:var(--ink)">ScaleForge AI Advertiser</b> is a masterclass that shows business owners, online sellers, affiliate and real estate marketers how to use AI, instead of hours in Ads Manager, to write, build, launch and manage Facebook and Instagram campaigns. Simple steps, no technical skills, and no monthly fee to a media buyer.</p>
+  </div>
+  <div class="h-m"><div class="fig" id="map" role="img" aria-label="The 7-stage ad loop: study, create, build, launch, watch, adjust, report, then round again"></div></div>
+  <div class="h-o"><div class="offer">
+    <ul>
+      <li>ScaleForge AI Advertiser: 9 practical modules</li>
+      <li>8 bonus systems, including the Ad Account Protection System</li>
+      <li>ScaleForge Certified AI Advertiser certificate with a unique ID</li>
+      <li>Lifetime access and WhatsApp support</li>
+      <li>Launch bonus: a live implementation session</li>
+    </ul>
+    <div class="pricerow"><span class="price">₦14,999</span><span class="was">₦520,000 value</span></div>
+    <a class="btn" href="#join">Yes, show me how</a>
+    <p class="note">One-time payment. Instant access. 14-day money-back guarantee.</p>
+  </div></div>
+</div></header>
+
+<section class="band pains"><div class="in">
+  <h2>Nobody runs ads for fun. You run them to get customers.</h2>
+  <p class="lead" style="margin-top:14px">You want messages asking for your account number, orders coming in and that credit alert. For most business owners, the story goes differently.</p>
+  <div class="two">
+    <div class="card"><h3><span class="dot" style="background:var(--amber)"></span>If you run the ads yourself</h3>
+      <p>You boosted a post, watched some videos and opened Ads Manager. Hours went into objectives, audiences, placements and budgets. Money started going. People liked the post, a few asked the price, and then they disappeared.</p>
+      <p>Some ads got rejected. Some accounts got restricted, with no clear reason. And even when one ad works, you still have to check, adjust and restart it every single day.</p>
+      <div class="quotes"><span>"Hi"</span><span>"How much?"</span><span>…</span></div></div>
+    <div class="card"><h3><span class="dot" style="background:var(--red)"></span>If you pay a media buyer</h3>
+      <p>You pay every month, whether the ads sell or not. You send the budget, it gets spent, and when results don't come the excuses do.</p>
+      <div class="quotes"><span>"The algorithm is still learning"</span><span>"Give it more time"</span><span>"Increase the budget"</span></div>
+      <p style="margin-top:14px">Some stop picking calls. Some ask for your Facebook password. At the end of the month you still don't have the customers you paid for.</p></div>
+  </div>
+  <p class="turn">There is an easier way. You tell AI what you sell, who buys it and how much you want to spend. It does the ad work, and it doesn't get tired, forget a setting or make excuses.</p>
+  <div style="overflow-x:auto"><table class="vs"><thead><tr><th>Task</th><th>Setting up by hand</th><th>With ScaleForge AI Advertiser</th></tr></thead><tbody>
+    <tr><td>Ad copy and creatives</td><td>Hours writing, or paying a designer</td><td>AI writes and designs them in minutes</td></tr>
+    <tr><td>Campaign setup</td><td>Guessing objectives, audiences and placements</td><td>AI builds it properly from your brief</td></tr>
+    <tr><td>Daily checks</td><td>Logging in every day to compare numbers</td><td>AI watches results round the clock</td></tr>
+    <tr><td>Fixing what isn't selling</td><td>You notice late and lose money</td><td>AI pauses it and moves the budget</td></tr>
+    <tr><td>Knowing what happened</td><td>Digging through Ads Manager reports</td><td>A plain report sent to you</td></tr>
+  </tbody></table></div>
+</div></section>
+
+<section class="band" id="loop"><div class="in">
+  <h2>What your AI Ad Agent does: the 7-stage ad loop</h2>
+  <p class="lead" style="margin-top:14px">Most AI tools write your copy and leave the rest to you. This agent keeps working after the ad is live, and every launch and budget change stays inside the limits you approve.</p>
+  <div class="loop" id="stops"></div>
+  <div class="safe"><div><b>You stay in control.</b> You set the daily budget and the spending cap. The agent asks before it launches, never spends past your limit, and you can switch everything off in one tap.</div></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)" id="modules"><div class="in">
+  <h2>Everything you'll learn, module by module</h2>
+  <p class="lead" style="margin-top:14px">Nine short, practical modules take you from one instruction to a live campaign your agent manages.</p>
+  <div class="mods" id="mods"></div>
+</div></section>
+
+<section class="band bon" id="bonuses"><div class="in">
+  <h2>Plus 8 bonus systems that help you sell out your product</h2>
+  <p class="lead" style="margin-top:14px">Worth over ₦300,000, and free when you join today.</p>
+  <div class="mods" id="bons"></div>
+  <div class="shield">
+    <div><h3 style="font-size:1.5rem">Scared of your ad account getting banned?<span class="tag">Bonus 5</span></h3>
+      <p style="margin-top:12px;color:#c9d0da">You wake up, your ads are off, and Ads Manager says "Your ad account has been restricted". Most restrictions aren't bad luck. They follow patterns: a new account spending big on day one, a card that keeps failing, a password shared with a "media buyer", one wrong word in an ad.</p></div>
+    <div><p style="color:#f2f4f7;font-weight:700">The Ad Account Protection System shows you how to avoid every one of those patterns, and exactly what to do if something still goes wrong:</p>
+      <ul><li>The 9 real reasons accounts get restricted</li><li>The safe setup that builds trust with Meta</li><li>How to warm up a new account before spending big</li><li>Policy red lines for 9 types of Nigerian business</li><li>The payment mistakes that kill accounts</li><li>Step-by-step recovery from rejections, restrictions and hacks</li><li>A 10-minute weekly protection routine</li></ul></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in cert">
+  <div><h2>Finish the course. Get certified.</h2>
+    <p class="lead" style="margin-top:14px">Complete all 9 modules and you become a ScaleForge Certified AI Advertiser, with a certificate carrying your name, the date and a unique ID anyone can check.</p>
+    <ul style="padding-left:20px;color:var(--soft)"><li>Show it when you pitch business owners who need their ads run</li><li>Add it to your LinkedIn, Upwork and Fiverr profiles</li><li>Share it on your WhatsApp status and Instagram</li></ul></div>
+  <div class="paper" aria-label="Sample certificate"><div class="k">ScaleForge AI Advertiser</div><div style="font-weight:800;font-size:1.3rem;margin-top:8px">Certified AI Advertiser</div><div class="k" style="margin-top:14px">Certificate of achievement presented to</div><div class="n">Your Name Here</div><p style="color:var(--soft);font-size:.95rem;margin:0">For completing ScaleForge AI Advertiser: using AI to create, launch, monitor and optimise Facebook and Instagram campaigns.</p><div class="k" style="margin-top:14px">ID: SFA-2026-0000 · sample design</div><div class="seal">CERTIFIED<br>AI ADVERTISER</div></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)" id="join"><div class="in buy">
+  <div><h2>Everything you get today</h2><table class="stack-t" id="stackt"></table>
+    <p class="note">Values are what each item would cost if sold on its own.</p></div>
+  <div class="ticket">
+    <div style="font-weight:700">Your one-time payment today</div>
+    <div class="pricerow" style="margin-top:6px"><span class="price">₦14,999</span><span class="was">₦520,000</span></div>
+    <div>All 9 modules, all 8 bonuses, your certificate, lifetime access and WhatsApp support.</div>
+    <div id="order" class="oform" aria-live="polite">
+      <label for="sf-name">Full name</label><input id="sf-name" name="name" autocomplete="name" required>
+      <label for="sf-phone">WhatsApp number</label><input id="sf-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="08012345678" required>
+      <label for="sf-email">Email (for your course access)</label><input id="sf-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@gmail.com">
+      <label for="sf-city">City and state</label><input id="sf-city" name="address" autocomplete="address-level2" placeholder="Ikeja, Lagos" required>
+      <div id="sf-err" class="oerr" role="alert" hidden></div>
+      <button class="btn" id="sf-go" type="button">Yes, give me everything</button>
+      <p class="note">Next you'll pay securely on Selar and get instant access. Questions? WhatsApp 0904 920 6695</p>
+    </div>
+    <div class="live"><b>Launch bonus:</b> join during launch week and you also get a live session where we set up your AI ad workflow together and work through your first campaign.</div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in guar">
+  <div class="badge"><span>14</span>DAYS</div>
+  <div><h2 style="max-width:none">Our 14-day money-back guarantee</h2>
+    <p class="lead" style="margin-top:12px">Go through the training and set up your AI Ad Agent. If within 14 days of joining you feel the masterclass hasn't given you what we promised, message us on WhatsApp and we'll refund your full ₦14,999. The guarantee covers the course fee; your Meta ad budget is separate.</p></div>
+</div></section>
+
+<section class="band fit" style="padding-top:0"><div class="in two" style="margin-top:0">
+  <div class="yes"><h2 style="font-size:1.6rem;margin-bottom:14px">Who should join</h2><ul>
+    <li>Business owners who want customers from Facebook and Instagram</li><li>People tired of paying media buyers who don't deliver</li><li>People running their own ads and not getting sales</li><li>E-commerce, online and digital product sellers</li><li>Affiliate marketers and real estate marketers</li><li>Coaches, consultants and beginners who find Ads Manager confusing</li></ul></div>
+  <div class="no"><h2 style="font-size:1.6rem;margin-bottom:14px">This is not for you if</h2><ul>
+    <li>You don't have a product, service or offer to sell yet</li><li>You have no budget for ads. The AI runs your ads; it doesn't pay for them</li><li>You want to get rich overnight without doing the setup</li><li>You won't reply to the customers your ads bring</li></ul></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="in about">
+  <div><h2>Who is behind this?</h2>
+    <p class="lead" style="margin-top:14px">ScaleForge builds Skyfly, a sales platform for Nigerian businesses with its own AI Media Buyer. It plans campaigns, builds them in Meta and launches only with the owner's approval. ScaleForge AI Advertiser teaches you that same way of working, so you can stop setting up campaigns by hand and let AI run the tasks for your own business.</p></div>
+  <div class="panel-shot" aria-label="Example agent report">
+    <div style="font-weight:800;margin-bottom:6px">Example: a daily agent report</div>
+    <div class="row"><span>Ad set "Lagos · women 25–44"</span><span><span class="pill" style="background:var(--green)">Kept running</span></span></div>
+    <div class="row"><span>Ad set "Abuja · broad"</span><span><span class="pill" style="background:var(--red)">Paused: no sales in 3 days</span></span></div>
+    <div class="row"><span>Budget moved to the best ad set</span><span>₦3,000/day</span></div>
+    <div class="row"><span>Daily cap you approved</span><span>₦10,000</span></div>
+    <div class="row" style="border:0"><span>Waiting for your approval</span><span>1 new ad</span></div>
+    <p class="note" style="margin:8px 0 0">Illustration of the kind of report you'll set up; figures are examples.</p>
+  </div>
+</div></section>
+
+<section class="band" id="faq"><div class="in"><h2>Frequently asked questions</h2><div style="margin-top:24px" id="faqs"></div></div></section>
+
+<section class="band final"><div class="in">
+  <h2 style="max-width:24ch">Stop wasting money on ads that don't sell.</h2>
+  <p class="lead" style="margin-top:14px">Let AI create, launch, watch and fix your Facebook and Instagram ads while you focus on your product and your customers.</p>
+  <a class="btn buy" href="#join">Join ScaleForge AI Advertiser for ₦14,999</a>
+  <p class="note" style="color:#dfe8ff">9 modules, 8 bonuses, certificate, 14-day money-back guarantee.</p>
+</div></section>
+
+<footer class="band"><div class="in">
+  <span>© 2026 ScaleForge · Lagos, Nigeria</span>
+  <span>WhatsApp: <a href="https://wa.me/2349049206695">0904 920 6695</a></span>
+  <span style="max-width:62ch">Results depend on your product, offer, price, budget and market. We don't promise any level of sales or income. This site is not part of or endorsed by Meta.</span>
+</div></footer>
+
+<script>
+// Meta Pixel for ScaleForge AI Advertiser. Paste the pixel ID once it is created; nothing loads while it is empty.
+// PageView on load; InitiateCheckout when a buy button is tapped. Purchase fires on Selar after payment
+// (add the same pixel ID in the Selar product's Facebook Pixel setting).
+window.SF_PIXEL_ID='';
+if(window.SF_PIXEL_ID){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init',window.SF_PIXEL_ID);fbq('track','PageView');}
+// Order: saved in Skyfly first (name, WhatsApp, email, city), then the buyer continues to Selar to pay.
+// One order per submission (same key on retries and double taps). Purchase fires on Selar after payment.
+{
+const SELAR='https://selar.com/727yr7374v',PAGE=location.pathname.split('/').filter(Boolean).pop()||'scaleforge-ai-advertiser';
+const $=(id)=>document.getElementById(id);let busy=false,key=null,keyFor=null;
+const newKey=()=>(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2)+'xxxxxxxx');
+const track=(ev,p)=>{try{if(window.fbq)fbq('track',ev,p);}catch(_){}};
+function showErr(msg,list){const e=$('sf-err');e.textContent=msg;if(list&&list.length){const u=document.createElement('ul');u.style.margin='6px 0 0 18px';list.forEach((t)=>{const li=document.createElement('li');li.textContent=t;u.appendChild(li);});e.appendChild(u);}e.hidden=false;}
+['sf-name','sf-phone','sf-email','sf-city'].forEach((id)=>$(id).addEventListener('input',()=>{$('sf-err').hidden=true;}));
+$('sf-go').addEventListener('click',async()=>{
+  if(busy)return;$('sf-err').hidden=true;
+  const c={name:$('sf-name').value.trim(),phone:$('sf-phone').value.trim(),email:$('sf-email').value.trim(),address:$('sf-city').value.trim()};
+  const miss=[];if(c.name.length<2)miss.push('Enter your full name.');if(c.phone.replace(/\D/g,'').length<10)miss.push('Enter your WhatsApp number, e.g. 08012345678.');
+  if(c.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.email))miss.push('Enter a valid email address or leave it blank.');if(c.address.length<5)miss.push('Enter your city and state, e.g. Ikeja, Lagos.');
+  if(miss.length)return showErr('Please check these details:',miss);
+  const sig=JSON.stringify(c);if(keyFor!==sig){keyFor=sig;key=newKey();}
+  const q=new URLSearchParams(location.search);
+  const order={landingPage:PAGE,idempotencyKey:key,customer:{name:c.name,phone:c.phone,email:c.email||null,address:c.address},items:[{product:'scaleforge-ai-advertiser',quantity:1,unitPrice:14999}],
+    attribution:{pageUrl:location.href,referrer:document.referrer,utm_source:q.get('utm_source'),utm_medium:q.get('utm_medium'),utm_campaign:q.get('utm_campaign'),utm_content:q.get('utm_content'),utm_term:q.get('utm_term')}};
+  busy=true;const b=$('sf-go'),label=b.textContent;b.disabled=true;b.textContent='Saving your order…';track('InitiateCheckout',{value:14999,currency:'NGN',content_name:'ScaleForge AI Advertiser'});
+  let res=null,data=null;
+  for(let i=0;i<2;i++){if(i)await new Promise((r)=>setTimeout(r,1500));const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),25000);
+    try{res=await fetch('/api/public/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order),signal:ctrl.signal});data=await res.json().catch(()=>null);}catch(_){res=null;}finally{clearTimeout(t);}
+    if(res&&res.status<500&&res.status!==429)break;}
+  if(res&&res.ok&&data&&data.ok&&data.reference){
+    track('Lead',{value:14999,currency:'NGN',content_name:'ScaleForge AI Advertiser'});
+    b.textContent='Order saved. Taking you to payment…';
+    setTimeout(()=>{location.href=SELAR;},600);return;}
+  busy=false;b.disabled=false;b.textContent=label;
+  if(data&&data.fields)return showErr(data.message||'Please check these details:',Object.values(data.fields).filter(Boolean));
+  showErr("We couldn't save your order: please check your internet connection and tap the button again. You can also message us on WhatsApp: 0904 920 6695.");
+});
+}
+</script>
+<script>
+{
+const C=['var(--red)','var(--blue)','var(--amber)','var(--green)'];
+const STAGES=[['Study','It studies your product, your price and the people you want to sell to.'],['Create','It writes your ad copy and designs your creatives. No copywriter, no designer.'],['Build','It sets up the campaign properly in Ads Manager.'],['Launch','It publishes the ad once you approve it.'],['Watch','It keeps an eye on your results, day and night.'],['Adjust','It moves budget and targeting toward what sells, inside your limits.'],['Report','It pauses ads that aren\'t selling and sends you a plain report.']];
+const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('stops').innerHTML=STAGES.map((s,i)=>`<div class="stop" style="--c:${C[i%4]}"><b></b><h3>${i+1}. ${esc(s[0])}</h3><p>${esc(s[1])}</p></div>`).join('');
+const MODS=[['Understanding AI Advertising Agents','How AI agents work and how to give them instructions that run your ads.',15000],['Setting Up Your AI Ad Agent','Set up your agent and connect it safely to your Meta ad account.',25000],['AI Ad Copy and Creative Generation','Get AI to write your ad copy and design creatives for what you sell.',20000],['Automatic Campaign Creation','Get your agent to build your Facebook and Instagram campaigns.',25000],['Automatic Campaign Launch','Get your agent to publish campaigns through your ad account, with your approval.',15000],['AI Campaign Monitoring','How your agent tracks results and spots what needs fixing.',20000],['AI Campaign Optimisation','How your agent adjusts budget and targeting based on results.',25000],['Management and Reporting','Get AI to pause ads that aren\'t selling and send you reports.',20000],['Complete AI Ads Implementation','Put it all together, from one instruction to a live campaign your agent manages.',30000]];
+const BONS=[['The AI Ad Agent Command Vault','The exact commands to give your agent at every stage.',45000,['A business brief that makes the agent understand you','30+ ready commands for the 7 stages','Fix-it commands for rejected ads and "chats but no sales"']],['The Hook and Angle Bank','Never stare at a blank screen again.',30000,['20 selling angles with sample copy','60 hooks you can use today','What gets ads rejected, and what to say instead']],['The Money-Saver Launch Checklist','Tick every box before your money leaves your account.',20000,['Account, payment, campaign and policy checks','AI agent safety limits','12 mistakes that waste ad money']],['The 30-Day Profit Tracker','Know your numbers and exactly when to scale.',25000,['Find your break-even cost per sale in 5 minutes','"If this, do that" rules','Daily log and weekly reviews']],['The Ad Account Protection System','Avoid the patterns that get accounts restricted.',75000,['Full details below']],['The WhatsApp Closing Machine','Turn "How much?" into "I\'ve sent the money".',45000,['First replies, price replies and closing lines','Answers to the 8 most common excuses','Follow-ups for people who go quiet']],['The Irresistible Offer Builder','Turn an ordinary product into an offer people want.',35000,['Find what your buyer really wants','Build your stack and your guarantee','Write the headline, then hand it to your agent']],['The Nigerian Money Calendar','Know when Nigerians are ready to spend, and be there first.',25000,['Detty December, Valentine\'s, Sallah, Easter, school resumption, Black Friday','What sells and which angle to run','A ready hook for every season']]];
+const N=(n)=>'₦'+n.toLocaleString('en-NG');
+document.getElementById('mods').innerHTML=MODS.map((m,i)=>`<div class="mod" style="--c:${C[i%4]}"><small>Module ${i+1}</small><h3>${esc(m[0])}</h3><p>${esc(m[1])}</p><em>${N(m[2])} value</em></div>`).join('');
+document.getElementById('bons').innerHTML=BONS.map((b,i)=>`<div class="mod" style="--c:${C[i%4]}"><small>Bonus ${i+1}</small><h3>${esc(b[0])}</h3><p>${esc(b[1])}</p><ul>${b[3].map((x)=>`<li>${esc(x)}</li>`).join('')}</ul><em>${N(b[2])} value · free today</em></div>`).join('');
+const bonusTotal=BONS.reduce((a,b)=>a+b[2],0),modTotal=MODS.reduce((a,m)=>a+m[2],0),cert=25000;
+const rows=[['9 training modules',N(modTotal)],...BONS.map((b,i)=>[`Bonus ${i+1}: ${b[0]}`,N(b[2])]),['ScaleForge Certified AI Advertiser certificate',N(cert)],['Lifetime access and WhatsApp support','Included']];
+document.getElementById('stackt').innerHTML=rows.map((r)=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')+`<tr class="tot"><td>Total value</td><td>${N(modTotal+bonusTotal+cert)}</td></tr>`;
+document.querySelectorAll('.was').forEach((w)=>{w.textContent=N(modTotal+bonusTotal+cert)+(w.closest('.offer')?' value':'');});
+const FAQ=[['How is this different from a normal Facebook ads course?','Most courses teach you to click through Ads Manager and set everything up by hand. ScaleForge AI Advertiser teaches you to hand those tasks to AI: you give it a clear brief, approve its work, and it does the setup, checking and fixing for you.'],['Do I need to know how to run Facebook ads?','No. The masterclass starts from the beginning and shows you each step. Your AI agent handles the technical parts of Ads Manager.'],['Will the AI create and launch my campaigns?','Yes. You\'ll set up an agent that writes the ads, builds the campaign and launches it once you approve it.'],['Will it manage my campaigns automatically?','Yes. It watches your results, moves budget toward what sells, pauses ads that aren\'t selling and sends you reports, all inside the limits you set.'],['Will the AI spend more than I want?','No. You set the daily budget and the spending cap, and the agent works inside them. You can switch everything off at any time.'],['Can this get my ad account banned?','The masterclass and the Ad Account Protection System teach you the safe setup, the policy red lines and the payment habits that keep accounts healthy, plus what to do if something goes wrong. No one can promise Meta will never review an account, but you\'ll avoid the common causes.'],['Do I still need a media buyer?','For most small and growing businesses, no. Your agent does the daily work a media buyer would do, and you keep the monthly fee.'],['Will this bring me customers and sales?','It gives your ads the best chance by setting them up properly and fixing them every day. Results still depend on your product, offer, price, budget and how fast you reply to the people who message you.'],['What if I\'m not satisfied?','You\'re covered by our 14-day money-back guarantee on the ₦14,999 course fee.'],['How do I get access after paying?','Access is instant. You\'ll get your login and the WhatsApp support group straight away.']];
+document.getElementById('faqs').innerHTML=FAQ.map((f)=>`<details><summary>${esc(f[0])}</summary><p>${esc(f[1])}</p></details>`).join('');
+const box=document.getElementById('map');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const draw=()=>{const W=box.clientWidth,H=box.clientHeight;if(!W||!H)return;const fs=Math.max(14,Math.min(18,W/26)),cx=W/2,cy=H/2,r=Math.max(90,Math.min(W/2-fs*(W<520?5.3:6.6),H/2-fs*2,Math.min(W,H)*0.36)),lw=Math.max(10,r*0.07);
+  const pts=STAGES.map((s,i)=>{const a=-Math.PI/2+i*2*Math.PI/7;return [cx+r*Math.cos(a),cy+r*Math.sin(a),a];});
+  const arcs=STAGES.map((s,i)=>{const a0=-Math.PI/2+i*2*Math.PI/7,a1=a0+2*Math.PI/7;return `<path d="M${cx+r*Math.cos(a0)} ${cy+r*Math.sin(a0)} A${r} ${r} 0 0 1 ${cx+r*Math.cos(a1)} ${cy+r*Math.sin(a1)}" fill="none" stroke="${C[i%4]}" stroke-width="${lw}"/>`;}).join('');
+  const st=pts.map(([x,y,a],i)=>{const lx=cx+(r+lw+fs*0.9)*Math.cos(a),ly=cy+(r+lw+fs*0.9)*Math.sin(a);const anc=Math.abs(Math.cos(a))<0.25?'middle':Math.cos(a)>0?'start':'end';
+    return `<circle cx="${x}" cy="${y}" r="${lw*0.95}" fill="var(--bg)" stroke="var(--ink)" stroke-width="${lw*0.45}"/><text x="${lx}" y="${ly+fs*0.35}" text-anchor="${anc}" font-size="${fs}" font-weight="800" fill="var(--ink)">${W<520?'':(i+1)+'. '}${STAGES[i][0]}</text>`;}).join('');
+  const ring=`M${cx} ${cy-r} A${r} ${r} 0 1 1 ${cx-0.01} ${cy-r}`;
+  const train=reduce?'':`<g><rect x="${-lw*1.4}" y="${-lw*0.8}" width="${lw*2.8}" height="${lw*1.6}" rx="${lw*0.6}" fill="var(--ink)"/><rect x="${lw*0.4}" y="${-lw*0.45}" width="${lw*0.7}" height="${lw*0.9}" rx="2" fill="var(--amber)"/><animateMotion dur="14s" repeatCount="indefinite" rotate="auto" path="${ring}"/></g>`;
+  const ir=r*0.56;
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${ir}" fill="var(--panel)"/>${arcs}${st}${train}
+    <circle cx="${cx}" cy="${cy-ir*0.38}" r="${ir*0.2}" fill="var(--blue)"/><rect x="${cx-ir*0.09}" y="${cy-ir*0.66}" width="${ir*0.18}" height="${ir*0.1}" rx="3" fill="var(--blue)"/><circle cx="${cx-ir*0.07}" cy="${cy-ir*0.4}" r="${ir*0.04}" fill="#fff"/><circle cx="${cx+ir*0.07}" cy="${cy-ir*0.4}" r="${ir*0.04}" fill="#fff"/>
+    <text x="${cx}" y="${cy+ir*0.12}" text-anchor="middle" font-size="${Math.max(15,ir*0.17)}" font-weight="800" fill="var(--ink)">Your AI</text><text x="${cx}" y="${cy+ir*0.36}" text-anchor="middle" font-size="${Math.max(15,ir*0.17)}" font-weight="800" fill="var(--ink)">Ad Agent</text><text x="${cx}" y="${cy+ir*0.62}" text-anchor="middle" font-size="${Math.max(13,ir*0.1)}" font-weight="600" fill="var(--soft)">round the clock</text></svg>`;};
+const ro=new ResizeObserver(draw);ro.observe(box);
+}
+</script>
+
+</body>
+</html>

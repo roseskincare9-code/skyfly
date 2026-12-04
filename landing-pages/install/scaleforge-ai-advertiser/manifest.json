@@ -1,0 +1,25 @@
+{
+  "business": {
+    "id": 0,
+    "slug": "SET-TO-THE-SCALEFORGE-AI-BUSINESS-SLUG",
+    "name": "ScaleForge AI",
+    "currency": "NGN"
+  },
+  "page": {
+    "name": "ScaleForge AI Advertiser",
+    "slug": "scaleforge-ai-advertiser",
+    "orderDestination": "checkout",
+    "notes": "Course sales page (₦14,999). Each order is saved in Skyfly first (name, WhatsApp, email, city), then the buyer pays on Selar (https://selar.com/727yr7374v). Mark an order Paid after checking it in Selar."
+  },
+  "products": [
+    {
+      "code": "scaleforge-ai-advertiser",
+      "name": "ScaleForge AI Advertiser (masterclass)",
+      "price": 14999,
+      "description": "9 modules, 8 bonus systems, certificate, lifetime access and WhatsApp support.",
+      "sortOrder": 1
+    }
+  ],
+  "pixels": null,
+  "connect": []
+}
