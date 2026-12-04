@@ -289,11 +289,11 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-betwe
 </div></footer>
 
 <script>
-// Meta Pixel for ScaleForge AI Advertiser. Paste the pixel ID once it is created; nothing loads while it is empty.
+// Meta Pixels for ScaleForge AI Advertiser: Skinglow and boom ad accounts (every event goes to both).
 // PageView on load; InitiateCheckout when a buy button is tapped. Purchase fires on Selar after payment
 // (add the same pixel ID in the Selar product's Facebook Pixel setting).
-window.SF_PIXEL_ID='';
-if(window.SF_PIXEL_ID){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init',window.SF_PIXEL_ID);fbq('track','PageView');}
+window.SF_PIXEL_IDS=['1509422164401619','1569464688537414'];
+if(window.SF_PIXEL_IDS.length){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');window.SF_PIXEL_IDS.forEach((id)=>fbq('init',id));fbq('track','PageView');}
 // Order: saved in Skyfly first (name, WhatsApp, email, city), then the buyer continues to Selar to pay.
 // One order per submission (same key on retries and double taps). Purchase fires on Selar after payment.
 {
