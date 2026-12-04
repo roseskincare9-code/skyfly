@@ -97,7 +97,7 @@ test('start: the owner is sent to Meta\'s official dialog with the fixed callbac
   assert.equal(url.pathname, '/v26.0/dialog/oauth');
   assert.equal(url.searchParams.get('client_id'), '1234567890');
   assert.equal(url.searchParams.get('redirect_uri'), 'https://getskyfly.test/meta/oauth/callback');
-  for (const s of ['ads_management', 'ads_read', 'business_management', 'pages_show_list']) assert.ok(url.searchParams.get('scope').split(',').includes(s), s);
+  assert.deepEqual(url.searchParams.get('scope').split(',').sort(), ['ads_management', 'ads_read', 'business_management', 'pages_read_engagement', 'pages_show_list'], 'only the minimum permissions');
   const state = url.searchParams.get('state');
   const { rows } = await pool.query('SELECT state_hash, business_id FROM meta_oauth_states');
   assert.equal(rows.length, 1); assert.equal(rows[0].state_hash, hash(state)); assert.equal(Number(rows[0].business_id), Number(A)); // stored hashed only

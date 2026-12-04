@@ -83,6 +83,36 @@ export function signals(d, th = DEFAULT_THRESHOLDS) {
         suggestion: 'Purchases may be missing from Meta: check the pixel before judging campaigns.', metrics: { pixel: d.pixel.id }, evidence: 'observed_pattern' });
     }
   }
+  // Landing page: people reach the page but almost nobody starts buying.
+  if ((t.landing_page_views ?? 0) >= 100 && !(t.add_to_cart ?? 0) && !(t.initiate_checkout ?? 0) && !(t.purchases ?? 0)) {
+    add({ kind: 'landing_page', severity: 'medium', level: 'account', id: d.account.id, name: d.account.name, message: `${t.landing_page_views} landing page views but no add-to-cart, checkout or purchase recorded.`,
+      suggestion: 'Check the landing page (offer, price, load speed, form) and that AddToCart / InitiateCheckout fire before changing the ads.', metrics: { landing_page_views: t.landing_page_views, add_to_cart: 0, initiate_checkout: 0, purchases: 0 }, evidence: 'probable_cause' });
+  }
+  // Audiences and locations (Meta breakdowns) that spend a meaningful share with no purchases or leads.
+  const share = (t.spend ?? 0) * 0.2;
+  const label = (r) => [r.age, r.gender, r.country, r.region].filter((x) => x != null && x !== '').join(' ');
+  for (const [key, level] of [['age_gender', 'audience'], ['country', 'location'], ['region', 'location']]) {
+    for (const r of d.breakdowns?.[key] ?? []) {
+      const m = r.metrics;
+      if (share && m.spend >= share && m.impressions >= MIN.impressions && !m.purchases && !m.leads) {
+        add({ kind: level === 'audience' ? 'poor_audience' : 'poor_location', severity: 'medium', level: 'account', id: d.account.id, name: `${level} ${label(r)}`,
+          message: `${level === 'audience' ? 'Audience' : 'Location'} ${label(r)} spent ${m.spend} (${Math.round((m.spend / t.spend) * 100)}% of spend) with no purchases or leads.`,
+          suggestion: `Consider excluding or reducing ${label(r)} in targeting (a targeting change needs your approval).`, metrics: { spend: m.spend, impressions: m.impressions, purchases: 0 }, evidence: 'observed_pattern' });
+      }
+    }
+  }
+  // Overlap: two delivering ad sets with the same basic targeting compete in the same auction.
+  const sig = (x) => (x.targeting ? JSON.stringify([x.targeting.countries, x.targeting.regions, x.targeting.cities, x.targeting.age, x.targeting.genders, x.targeting.interests, x.targeting.custom_audiences]) : null);
+  const live = (d.adsets ?? []).filter((x) => x.status === 'ACTIVE' && sig(x));
+  const seen = new Map();
+  for (const x of live) {
+    const k = sig(x);
+    if (seen.has(k)) {
+      const y = seen.get(k);
+      add({ kind: 'audience_overlap', severity: 'low', level: 'adset', id: x.id, name: x.name, message: `${x.name} and ${y.name} are both active with the same targeting: they bid against each other for the same people.`,
+        suggestion: 'Consider consolidating them into one ad set or making the audiences distinct (a structure change needs your approval).', metrics: {}, evidence: 'observed_pattern' });
+    } else seen.set(k, x);
+  }
   const so = d.skyfly_orders;
   if (so && so.orders >= MIN.purchases && (t.purchases ?? 0) >= 0) {
     const diff = pct(t.purchases ?? 0, so.orders);
@@ -279,7 +309,7 @@ export function ground(result, data) {
   for (const c of data.campaigns) ents.set(String(c.id), c);
   for (const s of data.adsets) ents.set(String(s.id), s);
   for (const a of data.ads) ents.set(String(a.id), a);
-  const pool = numbersOf([data.totals, data.previous_totals, data.campaigns, data.adsets, data.ads, data.signals, data.business?.skyfly_orders, data.business?.profile, data.business?.products, data.window.days]);
+  const pool = numbersOf([data.totals, data.previous_totals, data.campaigns, data.adsets, data.ads, data.breakdowns, data.signals, data.business?.skyfly_orders, data.business?.profile, data.business?.products, data.window.days]);
   const known = (n) => pool.some((x) => Math.abs(Math.abs(x) - n) <= Math.max(0.011, Math.abs(x) * 0.01));
   // Numbers quoted in a metric value (dates and times removed; thousands separators allowed; sign ignored).
   const figures = (metrics) => metrics.flatMap((m) => (String(m.value).replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?/g, ' ').replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number));
@@ -460,7 +490,7 @@ export async function monitorBusiness(pool, config, businessId, { now = new Date
   const accounts = await listConnections(pool, businessId);
   const acct = accounts.find((a) => a.selected) ?? accounts[0];
   if (!acct || acct.status !== 'verified') return { alerts: 0, skipped: 'no verified ad account' };
-  const data = await analysisData(pool, config, businessId, acct.ad_account_id, { period: 'last_7d' });
+  const data = await analysisData(pool, config, businessId, acct.ad_account_id, { period: 'last_7d', withBreakdowns: false }); // scheduled: fewer Meta calls
   const day = now.toISOString().slice(0, 10);
   let made = 0;
   for (const s of signals(data, thresholdsOf(m))) {

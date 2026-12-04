@@ -99,7 +99,10 @@ Off by default; thresholds and interval in the Performance Analysis tab. Rule-ba
 
 ## Connecting ad accounts with Facebook Login
 
-Owners can connect in two ways: **Connect with Facebook** (the official Meta OAuth flow) or a **System User token** pasted in Advertising Settings.
+Owners can connect in two ways:
+
+- **Connect with Facebook**: the official Meta OAuth flow.
+- **System User token** pasted in Advertising Settings. This is the **interim method**: it works today for a business's own accounts, before Meta approves Skyfly's app for other businesses. The token comes from a System User in the business's own Business Manager. Skyfly checks it with Meta, stores it encrypted and never shows it again.
 
 Facebook Login is switched on by Skyfly's own Meta app. One-time setup by the Skyfly team:
 
@@ -114,7 +117,8 @@ Facebook Login is switched on by Skyfly's own Meta app. One-time setup by the Sk
    - `business_management`
    - `pages_show_list`
    - `pages_read_engagement`
-   - `pages_manage_ads`
+
+   These five are the minimum. If Meta refuses to create an ad creative for a Page, the token's person or System User needs the **Advertise** task on that Page in Business Settings. Only if Meta still refuses would `pages_manage_ads` need adding.
 4. Access levels:
    - **Development mode:** only people with a role on the app can sign in, which is enough to test with your own accounts.
    - **Other businesses' accounts:** Meta requires **Business Verification** and **App Review** with **Advanced Access** for these permissions. Business owners outside your business cannot use the button until Meta approves them.
@@ -126,3 +130,25 @@ How the flow is protected:
 - The code is exchanged server-side for a long-lived token, which lasts about 60 days. Settings shows when it expires; reconnecting refreshes it.
 - The token stays encrypted.
 - Only accounts that Meta lists for that person can be connected, and only to that business.
+
+## Phase 1 additions
+
+- **Ad identity:** per ad account, the owner chooses the Facebook Page, the Instagram account (or none, for Facebook only) and the pixel/dataset. This is in Advertising Settings, under "Choose Page, Instagram, pixel…".
+  - Each choice is checked live against what Meta lists for that account.
+  - The choice is kept when the account is reconnected.
+  - It is re-checked at every build.
+  - If a chosen Page or pixel disappears, the build is blocked. Skyfly never silently switches to another one.
+- **Objectives:**
+  - Sales: optimises for Purchase, InitiateCheckout, AddToCart or ViewContent. Purchase is the default; any other event shows a warning.
+  - Leads: Lead.
+  - Traffic: landing page views.
+  - Awareness: reach.
+  - Engagement: post engagement, on the ad.
+- **Status in Meta** ("Check status in Meta", read only): local draft → created in Meta (paused) → approved by Meta → active → delivering.
+  - The extra states are in review, rejected (with Meta's review feedback) and paused after launch.
+  - Every stage after "local draft" is what Meta reports at that moment, never a local record.
+- **Analytics:**
+  - Cost per landing page view, per add to cart and per initiate checkout.
+  - Age/gender, country and region breakdowns.
+  - Skyfly's own orders shown separately from Meta-reported numbers.
+- **Signals:** audiences or locations that spend 20% or more with no results, landing pages with views but no add-to-cart or checkout, and active ad sets with identical targeting. All are recommendations only, and any change needs approval.

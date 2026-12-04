@@ -6,22 +6,27 @@
   const money = (v) => v == null ? '—' : `${cur} ${Number(v).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
   const total = P.ad_sets.reduce((s, x) => s + x.daily_budget, 0);
   const img = Object.fromEntries((images || []).map((i) => [String(i.id), i]));
-  const health = conn?.health || null; const pixel = Array.isArray(health?.pixels) ? health.pixels[0] : null; const page = Array.isArray(health?.pages) ? health.pages[0] : null;
+  const ID = C.identity || { page: conn?.page_id ? { id: conn.page_id, name: conn.page_name } : null, pixel: conn?.pixel_id ? { id: conn.pixel_id, name: conn.pixel_name } : null, instagram: conn?.instagram_username ? { username: conn.instagram_username } : null }; const pixel = ID.pixel || null; const page = ID.page || null; const ig = ID.instagram || null;
+  const EV = { PURCHASE: 'Purchase', INITIATED_CHECKOUT: 'InitiateCheckout', ADD_TO_CART: 'AddToCart', CONTENT_VIEW: 'ViewContent', LEAD: 'Lead', NONE: 'none' };
+  const SYNC = build?.meta_sync || null;
+  const STAGES = [['local_draft', 'Local draft'], ['created_paused', 'Created in Meta (paused)'], ['approved', 'Approved by Meta'], ['active', 'Active'], ['delivering', 'Delivering']];
   const editable = item.status === 'proposed' && !build;
   const STEP = { pending: 'pending', done: 'delivered', failed: 'cancelled', unknown: 'pending' };
 %>
 <% if (notice === 'built') { %><div class="notice" role="status" data-built>Built in Meta and verified: every campaign, ad set and ad was read back as <strong>PAUSED</strong>. Nothing is spending.</div><% } %>
 <% if (notice === 'build_failed') { %><div class="error" role="alert">The build stopped: <%= build?.error %>. Completed steps are kept; Retry resumes without creating duplicates.</div><% } %>
 <% if (notice === 'launched') { const c = (build?.launch_result?.after || []).find((x) => x.key === 'campaign'); %><div class="notice" role="status" data-launched>Launch sent to Meta. Meta now reports the campaign as <strong><%= c?.effective_status || c?.status %></strong><%= c?.effective_status === 'ACTIVE' ? '' : ' (not delivering yet: Meta usually reviews new ads first)' %>.</div><% } %>
+<% if (notice === 'synced') { %><div class="notice" role="status" data-synced>Status read back from Meta (nothing was changed).</div><% } %>
 <% if (notice === 'launch_failed') { %><div class="error" role="alert">Meta did not accept the whole launch: <%= build?.error %>. Check the statuses below.</div><% } %>
 
 <div class="card" data-plan-summary><h2>Campaign plan</h2>
   <dl class="kv">
     <dt>Ad account</dt><dd><strong>act_<%= item.ad_account_id %></strong><%= conn?.ad_account_name ? ` (${conn.ad_account_name})` : '' %></dd>
-    <dt>Campaign</dt><dd><%= P.name %> · objective <strong><%= P.objective.replace('OUTCOME_', '') %></strong> · conversion event <strong><%= P.conversion_event %></strong><%= pixel ? ` · pixel ${pixel.id}` : '' %></dd>
+    <dt>Campaign</dt><dd><%= P.name %> · objective <strong><%= P.objective.replace('OUTCOME_', '') %></strong> · optimises for <strong data-plan-event><%= EV[P.conversion_event] || P.conversion_event %></strong><%= pixel && P.conversion_event !== 'NONE' ? ` · pixel ${pixel.name ? `${pixel.name} ` : ''}(${pixel.id})` : '' %></dd>
     <dt>Destination</dt><dd><%= P.destination_url %></dd>
     <dt>Daily budget (total)</dt><dd><strong data-plan-daily><%= money(total) %></strong> · test of <%= P.duration_days %> days ≈ <%= money(total * P.duration_days) %> planned</dd>
-    <dt>Facebook Page</dt><dd><%= page ? `${page.name}${page.instagram ? ` · Instagram @${page.instagram.username}` : ''}` : 'none found' %></dd>
+    <dt>Identity</dt><dd data-plan-identity>Facebook Page <strong><%= page ? page.name : 'none found' %></strong> · Instagram <strong><%= ig ? `@${ig.username || ig.id}` : 'not used' %></strong> <span class="muted">(chosen in Advertising Settings)</span></dd>
+    <dt>Placements</dt><dd>Automatic (Advantage+ placements)</dd>
     <dt>Why this plan</dt><dd style="white-space:pre-wrap"><%= P.rationale %>
 <%= P.why_this_structure %></dd>
     <dt>Testing</dt><dd><%= P.testing_strategy %></dd><dt>Optimisation</dt><dd><%= P.optimization_strategy %></dd>
@@ -72,13 +77,22 @@
     <% build.steps.forEach((s) => { %><tr data-step="<%= s.key %>"><td><%= s.label %></td><td><span class="pill <%= STEP[s.status] %>"><%= s.status %></span><%= s.reconciled ? ' (found after a lost reply)' : '' %></td><td><%= s.meta_id || '—' %></td><td class="muted"><%= s.error || '' %></td></tr><% }) %>
     </tbody></table></div>
     <% if (L.verify) { %><p class="muted" style="font-size:13px" data-verified>Read back from Meta: <%= L.verify.map((v) => `${v.key} ${v.status}`).join(' · ') %></p><% } %>
+    <% if (SYNC) { const st = SYNC.stage; const active = ['approved', 'delivering'].includes(st); const reached = (k) => ({ local_draft: true, created_paused: st !== 'local_draft', approved: ['approved', 'delivering'].includes(st), active, delivering: st === 'delivering' })[k]; %>
+      <div data-stage="<%= st %>" style="margin:8px 0"><strong>Where it is in Meta now:</strong> <% STAGES.forEach(([k, l]) => { %><span class="pill <%= reached(k) ? 'delivered' : '' %>" style="margin-right:4px"><%= l %></span><% }) %>
+        <% if (['in_review', 'rejected', 'paused'].includes(st)) { %><span class="pill <%= st === 'rejected' ? 'cancelled' : 'pending' %>" data-stage-extra><%= ({ in_review: 'In Meta review', rejected: 'Rejected / has issues', paused: 'Paused after launch' })[st] %></span><% } %>
+        <p class="muted" style="font-size:13px;margin:4px 0">Read from Meta <%= formatDate(SYNC.read_at) %> · campaign <%= SYNC.campaign?.status %>/<%= SYNC.campaign?.effective_status %> · ads: <%= SYNC.ads.map((a) => a.effective_status || a.error).join(', ') %> · impressions today <%= SYNC.impressions_today ?? '—' %>, spend today <%= SYNC.spend_today ?? '—' %> <%= cur %> (Meta-reported)</p>
+        <% SYNC.ads.filter((a) => a.review_feedback).forEach((a) => { %><div class="error" data-review-feedback>Ad <%= a.id %>: <%= a.review_feedback %></div><% }) %></div>
+    <% } %>
+    <% if (['built', 'launching', 'launched', 'launch_failed'].includes(build.status)) { %><form method="post" action="<%= mbBase %>/builds/<%= build.id %>/sync"><%- include('csrf') %><button class="btn secondary" type="submit" data-sync>Check status in Meta (read only)</button></form><% } %>
     <% if (L.after) { %><p class="muted" style="font-size:13px" data-launch-status>Meta after launch: <%= L.after.map((v) => `${v.key} ${v.status}/${v.effective_status}`).join(' · ') %></p><% } %>
     <% if (['failed', 'building'].includes(build.status)) { %><form method="post" action="<%= mbBase %>/builds/<%= build.id %>/retry"><%- include('csrf') %><button class="btn secondary" type="submit" data-retry>Retry (resumes; nothing is created twice)</button></form><% } %>
   </div>
   <% if (['built', 'launch_failed'].includes(build.status)) { %>
     <div class="card" data-launch-panel><h2>Launch: authorise spending</h2>
       <dl class="kv"><dt>Account</dt><dd>act_<%= item.ad_account_id %><%= conn?.ad_account_name ? ` (${conn.ad_account_name})` : '' %></dd>
-        <dt>Objective / event</dt><dd><%= P.objective.replace('OUTCOME_', '') %> / <%= P.conversion_event %></dd>
+        <dt>Objective / event</dt><dd><%= P.objective.replace('OUTCOME_', '') %> / <%= EV[P.conversion_event] || P.conversion_event %><%= pixel && P.conversion_event !== 'NONE' ? ` · pixel ${pixel.id}` : '' %></dd>
+        <dt>Identity</dt><dd><%= page ? page.name : '—' %><%= ig ? ` · Instagram @${ig.username || ig.id}` : '' %></dd>
+        <dt>Audience</dt><dd><%= P.ad_sets.map((s) => `${s.country}${s.cities.length ? ` (${s.cities.join(', ')})` : ''}, ${s.advantage_audience ? 'Advantage+ audience' : `ages ${s.age_min}-${s.age_max}, ${s.gender}`}`).join(' · ') %></dd>
         <dt>Structure</dt><dd>1 campaign · <%= P.ad_sets.length %> ad set(s) · <%= P.ad_sets.reduce((n, s) => n + s.ads.length, 0) %> ad(s)</dd>
         <dt>Daily budget</dt><dd><strong><%= money(Number(build.daily_budget_minor) / 100) %></strong> a day until you pause it</dd>
         <dt>Planned test spend</dt><dd><%= money((Number(build.daily_budget_minor) / 100) * P.duration_days) %> over <%= P.duration_days %> days</dd>
