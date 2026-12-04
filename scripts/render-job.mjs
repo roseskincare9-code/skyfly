@@ -1,0 +1,57 @@
+// Runs ONE allowed Skyfly script as a Render one-off job on the Skyfly service (same build, database and
+// server keys as the live app; nothing is exposed outside Render), waits for it and prints its output.
+// Only scripts in ALLOWED can run, with only the listed settings (digits / fixed words), so a workflow input
+// can never become a shell command.   RENDER_API_KEY=… JOB=validate-media-buyer node scripts/render-job.mjs
+const API = 'https://api.render.com/v1';
+const SERVICE_ID = 'srv-db8dgdhsrm7s73e959qg';
+const ALLOWED = {
+  'validate-media-buyer': { script: 'scripts/validate-media-buyer.mjs', vars: { BUSINESS_ID: /^\d+$/, AD_ACCOUNT: /^\d{5,20}$/, PAGE_ID: /^\d{5,30}$/, INSTAGRAM_ID: /^(\d{5,30}|none)$/, PIXEL_ID: /^\d{5,30}$/, DESTINATION_SLUG: /^[a-z0-9-]{1,60}$/, STEPS: /^(check|identity|plan|build|sync)(,(check|identity|plan|build|sync))*$/ } },
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function render(path, { method = 'GET', body } = {}) {
+  const res = await fetch(`${API}${path}`, {
+    method, headers: { Authorization: `Bearer ${process.env.RENDER_API_KEY}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Render API ${method} ${path} → HTTP ${res.status} ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : null;
+}
+if (!process.env.RENDER_API_KEY) throw new Error('RENDER_API_KEY is not set');
+const job = ALLOWED[process.env.JOB];
+if (!job) throw new Error(`JOB must be one of ${Object.keys(ALLOWED).join(', ')}`);
+const assigns = [];
+for (const [k, re] of Object.entries(job.vars)) {
+  const v = String(process.env[k] ?? '').trim();
+  if (!v) continue;
+  if (!re.test(v)) throw new Error(`${k} has an invalid value`);
+  assigns.push(`${k}=${v}`);
+}
+const svc = await render(`/services/${SERVICE_ID}`);
+if ((svc.name ?? svc.service?.name) !== 'skyfly') throw new Error('Not the Skyfly service');
+const startCommand = `${assigns.join(' ')} node ${job.script}`;
+console.log(`Starting a one-off job on skyfly: ${startCommand}`);
+const started = await render(`/services/${SERVICE_ID}/jobs`, { method: 'POST', body: { startCommand } });
+const id = started.id ?? started.job?.id;
+let j = started;
+for (let i = 0; i < 120 && !['succeeded', 'failed', 'canceled'].includes(j.status); i += 1) { await sleep(10000); j = await render(`/services/${SERVICE_ID}/jobs/${id}`); }
+console.log(`Job ${id}: ${j.status} (started ${j.startedAt ?? '?'}, finished ${j.finishedAt ?? '?'})`);
+// The job's own output, from Render's log store (it can take a few seconds to arrive).
+const ownerId = svc.ownerId ?? svc.service?.ownerId;
+let lines = [];
+for (let i = 0; i < 12 && !lines.length; i += 1) {
+  await sleep(5000);
+  const start = new Date(new Date(j.createdAt ?? Date.now() - 3600000).getTime() - 60000).toISOString();
+  const r = await render(`/logs?ownerId=${encodeURIComponent(ownerId)}&resource=${id}&limit=500&direction=forward&startTime=${encodeURIComponent(start)}`).catch((e) => ({ error: e.message }));
+  if (r.error) console.log(`Job logs not readable: ${r.error}`);
+  lines = (r.logs ?? []).map((l) => l.message);
+  // Fallback: the same lines in the service's own log stream (each carries the marker "mbv").
+  if (!lines.length) {
+    const s2 = await render(`/logs?ownerId=${encodeURIComponent(ownerId)}&resource=${SERVICE_ID}&text=mbv&limit=500&direction=forward&startTime=${encodeURIComponent(start)}`).catch(() => ({}));
+    lines = (s2.logs ?? []).map((l) => l.message).filter((m) => /^mbv /.test(m));
+  }
+}
+console.log('----- job output -----');
+console.log(lines.length ? lines.join('\n') : '(no output found in Render logs)');
+console.log('----------------------');
+process.exit(j.status === 'succeeded' ? 0 : 1);

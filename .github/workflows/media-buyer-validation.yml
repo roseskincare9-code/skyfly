@@ -1,0 +1,66 @@
+# Phase 1 production validation of the AI Media Buyer (manual only).
+#   keys        : where are OPENAI / ANTHROPIC / META app keys? (Render workspaces + GitHub secrets; names,
+#                 lengths and provider answers only). Changes nothing.
+#   keys-apply  : the same, then a key its provider ACCEPTS that is not on the Skyfly service is set there
+#                 under the name Skyfly reads, and Skyfly is redeployed once. Nothing else changes.
+#   validate    : runs scripts/validate-media-buyer.mjs inside the Skyfly service (Render one-off job) for the
+#                 business / ad account / Page / Instagram / pixel below, with the chosen steps
+#                 (check, identity, plan, build, sync). The build is PAUSED only; there is no launch step.
+name: Media Buyer production validation
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [keys, keys-apply, validate]
+        default: keys
+      steps:
+        description: validate only — comma-separated, in order (check,identity,plan,build,sync)
+        default: check
+      business:
+        default: '2'
+      ad_account:
+        default: '1748876806431046'
+      page:
+        default: '102496176129132'
+      instagram:
+        default: '17841454387855472'
+      pixel:
+        default: '1395209215400304'
+      destination:
+        description: slug of the business's own landing page used as the destination
+        default: larose-uk
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Where are the keys? (names, lengths and provider answers only)
+        if: inputs.action != 'validate'
+        run: node scripts/find-provider-keys.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          APPLY: ${{ inputs.action == 'keys-apply' && '1' || '' }}
+          GH_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GH_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_META_APP_ID: ${{ secrets.META_APP_ID }}
+          GH_META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+      - name: Validation steps inside the Skyfly service (Render one-off job)
+        if: inputs.action == 'validate'
+        run: node scripts/render-job.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          JOB: validate-media-buyer
+          STEPS: ${{ inputs.steps }}
+          BUSINESS_ID: ${{ inputs.business }}
+          AD_ACCOUNT: ${{ inputs.ad_account }}
+          PAGE_ID: ${{ inputs.page }}
+          INSTAGRAM_ID: ${{ inputs.instagram }}
+          PIXEL_ID: ${{ inputs.pixel }}
+          DESTINATION_SLUG: ${{ inputs.destination }}
