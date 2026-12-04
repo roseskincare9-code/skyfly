@@ -36,6 +36,25 @@
     </div>
   </div>
 
+  <div class="card" data-funnel><h2>Funnel (Meta-reported)</h2>
+    <div class="grid">
+      <div class="stat"><div class="n"><%= num(t.landing_page_views, 0) %></div><div class="l">Landing page views · cost per view <%= money(t.cost_per_landing_page_view) %></div></div>
+      <div class="stat"><div class="n"><%= num(t.add_to_cart, 0) %></div><div class="l">Add to cart · cost each <%= money(t.cost_per_add_to_cart) %></div></div>
+      <div class="stat"><div class="n"><%= num(t.initiate_checkout, 0) %></div><div class="l">Initiate checkout · cost each <%= money(t.cost_per_initiate_checkout) %></div></div>
+      <div class="stat"><div class="n"><%= money(t.purchase_value) %></div><div class="l">Purchase value reported by Meta (not Skyfly orders)</div></div>
+    </div>
+    <% if (d.business?.skyfly_orders) { const so = d.business.skyfly_orders; %><p class="muted" style="font-size:13px" data-skyfly-orders>Skyfly's own records for the same dates (separate from Meta): <%= so.orders ?? '—' %> orders<%= (so.revenue_by_currency || []).length ? ` · revenue ${so.revenue_by_currency.map((r) => `${r.currency} ${Number(r.revenue).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`).join(' + ')}` : '' %>. Not attributed to ads.</p><% } %>
+  </div>
+  <% const BK = d.breakdowns || null; if (BK) { const rows = (list, key) => (list || []).slice(0, 10); %>
+  <div class="card" data-breakdowns><h2>Audience and location breakdown</h2>
+    <p class="muted" style="font-size:13px">Meta's numbers for <%= d.window?.since %> → <%= d.window?.until %>, highest spend first.<%= Object.values(BK).some((x) => x === null) ? ' Some breakdowns were not available from Meta for this account.' : '' %></p>
+    <% [['age_gender', 'Age and gender', (r) => `${r.age} · ${r.gender}`], ['country', 'Country', (r) => r.country], ['region', 'Region', (r) => r.region]].forEach(([k, title, lab]) => { if (!(BK[k] || []).length) return; %>
+      <h3><%= title %></h3><div class="table-wrap"><table data-breakdown="<%= k %>"><thead><tr><th><%= title %></th><th>Spend</th><th>Impressions</th><th>CTR</th><th>Purchases</th><th>Cost / purchase</th><th>ROAS</th></tr></thead><tbody>
+      <% rows(BK[k]).forEach((r) => { const m = r.metrics; %><tr><td><%= lab(r) %></td><td><%= money(m.spend) %></td><td><%= num(m.impressions, 0) %></td><td><%= num(m.link_ctr) %>%</td><td><%= num(m.purchases, 0) %></td><td><%= money(m.cpa) %></td><td><%= m.roas == null ? '—' : num(m.roas) + '×' %></td></tr><% }) %>
+      </tbody></table></div>
+    <% }) %></div>
+  <% } %>
+
   <% if (a.status === 'ok' && !cmp) { %>
     <%- include('partials/analysis-result', { r: res, engine: a.engine, a, done, mbBase, keyOf: (n) => String(n) }) %>
   <% } %>

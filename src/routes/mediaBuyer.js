@@ -11,8 +11,8 @@ import { ask, generate, reviewCreative, cloudyReady, cloudyProvider, cloudyHandl
 import { analyze, analystReady, AnalystError, META_CHANGING, ENGINES, recommendationsOf } from '../services/analyst.js';
 import { prepareAction, executeAction, ActionError } from '../services/actions.js';
 import { runWhatsAppAudit, importLeads, leadLogSummary } from '../services/whatsapp.js';
-import { connectionHealth } from '../services/metaAds.js';
-import { generatePlan, updatePlan, buildPlan, launchBuild, BuildError, planContext } from '../services/builder.js';
+import { connectionHealth, setIdentity } from '../services/metaAds.js';
+import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext } from '../services/builder.js';
 import { startLogin, pendingGrant, connectFromGrant, cancelGrant, refreshDiscovery, metaLoginReady, metaLoginMissing, redirectUri } from '../services/metaLogin.js';
 import { onboardingState, onboardingTurn, completeOnboarding, startAutoWorkflow, engineFor, FIELDS as ONBOARDING_FIELDS } from '../services/mbOnboarding.js';
 
@@ -408,6 +408,16 @@ export function mediaBuyerRoutes({ pool, config }) {
     res.redirect(`${base(req)}?tab=settings&done=health`);
   }));
 
+  // Which Facebook Page, Instagram account and pixel this ad account's campaigns use (checked live with Meta).
+  router.post('/accounts/:accountId/identity', asyncHandler(async (req, res) => {
+    if (!/^\d{5,20}$/.test(req.params.accountId)) return res.status(404).render('error', { message: 'Not found.' });
+    try {
+      const r = await setIdentity(pool, config, req.business.id, req.params.accountId, { pageId: req.body.page_id, pixelId: req.body.pixel_id || null, instagramId: req.body.instagram_id ?? '' });
+      await audit(pool, req, { action: 'media_buyer.identity_chosen', businessId: req.business.id, details: { adAccount: req.params.accountId, page: r.page.id, pixel: r.pixel?.id ?? null, instagram: r.instagram?.id ?? null } });
+    } catch (err) { if (!known(err)) throw err; return res.status(err.status === 404 ? 404 : 400).render('error', { message: err.message }); }
+    res.redirect(`${base(req)}?tab=settings&done=identity`);
+  }));
+
   // ---------- Campaign plans: generate, edit, build in Meta (PAUSED), launch (explicit authorisation)
   router.post('/plan', asyncHandler(async (req, res) => {
     try {
@@ -431,6 +441,13 @@ export function mediaBuyerRoutes({ pool, config }) {
     try { await buildPlan(pool, config, { businessId: req.business.id, userId: req.session.userId, itemId: b.ad_item_id }); } catch (err) { if (!known(err)) throw err; return res.status(err.status).render('error', { message: err.message }); }
     await audit(pool, req, { action: 'media_buyer.build_retried', businessId: req.business.id, entityType: 'ad_build', entityId: b.id });
     res.redirect(`${base(req)}/items/${b.ad_item_id}`);
+  }));
+  // Reads the campaign's real state back from Meta (review, delivery). Read only.
+  router.post('/builds/:buildId/sync', asyncHandler(async (req, res) => {
+    const b = await loadBuild(req);
+    if (!b) return res.status(404).render('error', { message: 'Not found.' });
+    try { await syncBuild(pool, config, { businessId: req.business.id, buildId: b.id }); } catch (err) { if (!known(err)) throw err; return res.status(err.status).render('error', { message: err.message }); }
+    res.redirect(`${base(req)}/items/${b.ad_item_id}?done=synced`);
   }));
   router.post('/builds/:buildId/launch', asyncHandler(async (req, res) => {
     const b = await loadBuild(req);

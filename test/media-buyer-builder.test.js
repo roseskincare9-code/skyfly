@@ -182,7 +182,7 @@ describe('plan → build (PAUSED) → launch', () => {
     const r = await post(ownerA, `${mb(A)}/plan`);
     planId = idOf(r);
     const page = await ownerA.get(`${mb(A)}/items/${planId}`).expect(200);
-    for (const s of ['Campaign plan', 'OUTCOME_SALES'.replace('OUTCOME_', ''), 'PURCHASE', 'https://glow.test/serum', 'Lagos women', 'Glow in 7 days', 'data-plan-errors', 'choose an image from the Creative Library']) assert.ok(page.text.includes(s), s);
+    for (const s of ['Campaign plan', 'OUTCOME_SALES'.replace('OUTCOME_', ''), 'Purchase', 'https://glow.test/serum', 'Lagos women', 'Glow in 7 days', 'data-plan-errors', 'choose an image from the Creative Library']) assert.ok(page.text.includes(s), s);
     assert.match(page.text, /data-approve disabled/);
     const refused = await post(ownerA, `${mb(A)}/items/${planId}/approve`);
     assert.equal(refused.status, 400); assert.equal(posts('campaigns').length, 0);

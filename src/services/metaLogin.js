@@ -13,7 +13,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { encrypt, decrypt } from '../lib/secrets.js';
 import { MetaError, connectAccount } from './metaAds.js';
 
-export const LOGIN_SCOPES = ['ads_management', 'ads_read', 'business_management', 'pages_show_list', 'pages_read_engagement', 'pages_manage_ads'];
+// The minimum Skyfly needs: read results (ads_read), build paused drafts / launch / pause / set budgets
+// (ads_management), see ad accounts owned by a Business Manager (business_management), and list and use the
+// business's Pages as the ad identity (pages_show_list, pages_read_engagement). Nothing posts to a Page.
+export const LOGIN_SCOPES = ['ads_management', 'ads_read', 'business_management', 'pages_show_list', 'pages_read_engagement'];
 const STATE_MINUTES = 10;
 const GRANT_MINUTES = 30;
 const MAX_ACCOUNTS = 500;

@@ -50,8 +50,12 @@ export async function connectAccount(pool, config, { businessId, userId, token, 
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'verified', now(), NULL, $12, now(),
              NOT EXISTS (SELECT 1 FROM ad_connections WHERE business_id = $1 AND selected))
      ON CONFLICT (business_id, ad_account_id) DO UPDATE SET ad_account_name = EXCLUDED.ad_account_name, currency = EXCLUDED.currency,
-       account_status = EXCLUDED.account_status, page_id = EXCLUDED.page_id, page_name = EXCLUDED.page_name, pixel_id = EXCLUDED.pixel_id,
-       pixel_name = EXCLUDED.pixel_name, token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, status = 'verified', verified_at = now(),
+       account_status = EXCLUDED.account_status,
+       -- A Page / pixel the business chose is kept on reconnection (re-checked at every build).
+       page_id = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.page_id ELSE ad_connections.page_id END,
+       page_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.page_name ELSE ad_connections.page_name END,
+       pixel_id = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_id ELSE ad_connections.pixel_id END,
+       pixel_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_name ELSE ad_connections.pixel_name END, token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, status = 'verified', verified_at = now(),
        last_error = NULL, connected_by = EXCLUDED.connected_by, updated_at = now()`,
     [businessId, act, account.name ?? null, account.currency ?? null, account.account_status ?? null, page?.id ?? null, page?.name ?? null,
       pixel?.id ?? null, pixel?.name ?? null, enc, `…${token.slice(-4)}`, userId]);
@@ -62,7 +66,8 @@ export async function connectAccount(pool, config, { businessId, userId, token, 
 export async function listConnections(pool, businessId) {
   const { rows } = await pool.query(
     `SELECT id, business_id, ad_account_id, ad_account_name, currency, account_status, page_id, page_name, pixel_id, pixel_name, token_hint,
-            status, verified_at, last_error, selected, created_at, health, health_checked_at, connected_via, token_expires_at FROM ad_connections WHERE business_id = $1 ORDER BY selected DESC, created_at`, [businessId]);
+            status, verified_at, last_error, selected, created_at, health, health_checked_at, connected_via, token_expires_at,
+            instagram_id, instagram_username, identity_chosen_at FROM ad_connections WHERE business_id = $1 ORDER BY selected DESC, created_at`, [businessId]);
   return rows;
 }
 
@@ -185,13 +190,16 @@ export function metricsOf(row = {}) {
   const value = pick(row.action_values, PURCHASE);
   const leads = pick(row.actions, LEAD);
   const lpv = pick(row.actions, ['landing_page_view', 'omni_landing_page_view']);
+  const atc = pick(row.actions, ['add_to_cart', 'offsite_conversion.fb_pixel_add_to_cart', 'omni_add_to_cart']);
+  const ic = pick(row.actions, ['initiate_checkout', 'offsite_conversion.fb_pixel_initiate_checkout', 'omni_initiated_checkout']);
   return {
     spend: round(spend), impressions, reach: Number(row.reach ?? 0), frequency: round(Number(row.frequency ?? 0)),
     clicks: Number(row.clicks ?? 0), link_clicks: linkClicks,
     ctr: round(Number(row.ctr ?? 0)), link_ctr: impressions ? round((linkClicks / impressions) * 100) : null,
     cpc: round(Number(row.cpc ?? 0)), cpm: round(Number(row.cpm ?? 0)),
-    landing_page_views: lpv, add_to_cart: pick(row.actions, ['add_to_cart', 'offsite_conversion.fb_pixel_add_to_cart', 'omni_add_to_cart']),
-    initiate_checkout: pick(row.actions, ['initiate_checkout', 'offsite_conversion.fb_pixel_initiate_checkout', 'omni_initiated_checkout']),
+    landing_page_views: lpv, cost_per_landing_page_view: lpv ? round(spend / lpv) : null,
+    add_to_cart: atc, cost_per_add_to_cart: atc ? round(spend / atc) : null,
+    initiate_checkout: ic, cost_per_initiate_checkout: ic ? round(spend / ic) : null,
     purchases, purchase_value: round(value), leads,
     cpa: purchases ? round(spend / purchases) : null, cost_per_lead: leads ? round(spend / leads) : null,
     roas: spend && value ? round(value / spend) : null,
@@ -234,7 +242,7 @@ function targetingSummary(t) {
   };
 }
 // Everything the analysis needs from ONE of this business's ad accounts, for one window (+ the one before).
-export async function analysisData(pool, config, businessId, adAccountId, { period = 'last_7d', since = null, until = null, campaignId = null } = {}) {
+export async function analysisData(pool, config, businessId, adAccountId, { period = 'last_7d', since = null, until = null, campaignId = null, withBreakdowns = true } = {}) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
@@ -254,6 +262,13 @@ export async function analysisData(pool, config, businessId, adAccountId, { peri
     ins('campaign', w.current), ins('campaign', w.previous), ins('adset', w.current), ins('ad', w.current), ins(null, w.current), ins(null, w.previous),
   ]);
   const pixel = c.pixel_id ? await graph(config, token, c.pixel_id, { params: { fields: 'last_fired_time,is_unavailable' } }).catch(() => null) : null;
+  // Audience and location breakdowns for the current window (Meta's own numbers; null when Meta refuses).
+  const bfields = 'spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions,action_values';
+  const brk = (breakdowns) => graph(config, token, `${act}/insights`, { params: { time_range: { since: w.current.since, until: w.current.until }, breakdowns, fields: bfields, limit: '200', ...(filtering ? { filtering } : {}) } })
+    .then((r) => (r.data ?? []).map((row) => ({ ...Object.fromEntries(breakdowns.split(',').map((k) => [k, row[k] ?? null])), metrics: metricsOf(row) }))
+      .sort((a, b) => b.metrics.spend - a.metrics.spend).slice(0, 40))
+    .catch(() => null);
+  const [ageGender, country, region] = withBreakdowns ? await Promise.all([brk('age,gender'), brk('country'), brk('region')]) : [null, null, null];
   const budget = (v) => (v ? Number(v) / 100 : null);
   const by = (res, key) => Object.fromEntries((res.data ?? []).map((r) => [r[key], metricsOf(r)]));
   const [cm, cp, sm, am] = [by(cNow, 'campaign_id'), by(cPrev, 'campaign_id'), by(sNow, 'adset_id'), by(aNow, 'ad_id')];
@@ -272,6 +287,7 @@ export async function analysisData(pool, config, businessId, adAccountId, { peri
     ads: (ads.data ?? []).map((a) => ({ id: a.id, name: a.name, adset_id: a.adset_id, campaign_id: a.campaign_id, status: a.effective_status ?? null,
       creative: a.creative ? { title: a.creative.title ?? null, body: a.creative.body ? String(a.creative.body).slice(0, 400) : null, format: a.creative.object_type ?? null, cta: a.creative.call_to_action_type ?? null } : null,
       metrics: am[a.id] ?? null })),
+    breakdowns: { age_gender: ageGender, country, region },
     pixel: c.pixel_id ? { id: c.pixel_id, last_fired_time: pixel?.last_fired_time ?? null, unavailable: pixel?.is_unavailable ?? null } : null,
     truncated,
   };
@@ -385,4 +401,59 @@ export async function buildAccess(pool, config, businessId, adAccountId) {
       return (r.data ?? []).find((x) => x.type === 'city' && (!country || x.country_code === country)) ?? null;
     },
   };
+}
+
+// ---------- Ad identity: which Facebook Page, Instagram account and pixel (dataset) of an ad account Skyfly's
+// campaigns use. Chosen by the business, checked live against what Meta says THIS account can use.
+// The identity a build would use, from the stored choice and the latest health. Errors when a choice made
+// earlier is no longer available in the account (never silently falls back to another Page or pixel).
+export function resolveIdentity(c, health) {
+  const errors = []; const warnings = [];
+  const pages = Array.isArray(health?.pages) ? health.pages : [];
+  const pixels = Array.isArray(health?.pixels) ? health.pixels : [];
+  let page = null;
+  if (c?.page_id) {
+    page = pages.find((p) => String(p.id) === String(c.page_id)) ?? null;
+    if (!page && pages.length) errors.push(`The chosen Facebook Page (${c.page_name || c.page_id}) is no longer available to this ad account: choose another Page in Advertising Settings.`);
+  } else if (pages.length) {
+    page = pages[0];
+    if (pages.length > 1) warnings.push(`No Facebook Page chosen: Skyfly would use ${page.name}. Choose the Page in Advertising Settings.`);
+  }
+  let pixel = null;
+  if (c?.pixel_id) {
+    pixel = pixels.find((p) => String(p.id) === String(c.pixel_id)) ?? null;
+    if (!pixel && pixels.length) errors.push(`The chosen pixel (${c.pixel_name || c.pixel_id}) is no longer available to this ad account: choose another pixel in Advertising Settings.`);
+  } else if (pixels.length) {
+    pixel = pixels[0];
+    if (pixels.length > 1) warnings.push(`No pixel chosen: Skyfly would use ${pixel.name || pixel.id}. Choose the pixel in Advertising Settings.`);
+  }
+  let instagram = null;
+  if (c?.instagram_id === 'none') instagram = null;
+  else if (c?.instagram_id) {
+    instagram = page?.instagram && String(page.instagram.id) === String(c.instagram_id) ? page.instagram : null;
+    if (!instagram && page) errors.push(`The chosen Instagram account (${c.instagram_username ? `@${c.instagram_username}` : c.instagram_id}) is not linked to the chosen Page: choose again in Advertising Settings.`);
+  } else instagram = page?.instagram ?? null;
+  return { page, pixel, instagram, errors, warnings };
+}
+
+// Saves the business's choice after checking it with Meta (live). Values: an ID Meta lists for this ad account;
+// instagramId may also be 'none' (Facebook placements only) or '' (the Page's own Instagram account).
+export async function setIdentity(pool, config, businessId, adAccountId, { pageId, pixelId, instagramId }) {
+  const c = await connectionFor(pool, businessId, adAccountId);
+  if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
+  const health = await connectionHealth(pool, config, businessId, c.ad_account_id);
+  if (!health.ok) throw new MetaError(`Meta did not answer: ${health.error}`, 409);
+  const pages = Array.isArray(health.pages) ? health.pages : [];
+  const pixels = Array.isArray(health.pixels) ? health.pixels : [];
+  const page = pages.find((p) => String(p.id) === String(pageId ?? ''));
+  if (!page) throw new MetaError('Choose one of the Facebook Pages Meta lists for this ad account.', 400);
+  const pixel = pixelId ? pixels.find((p) => String(p.id) === String(pixelId)) : null;
+  if (pixelId && !pixel) throw new MetaError('Choose one of the pixels (datasets) Meta lists for this ad account.', 400);
+  const ig = String(instagramId ?? '');
+  if (ig && ig !== 'none' && String(page.instagram?.id ?? '') !== ig) throw new MetaError('That Instagram account is not linked to the chosen Facebook Page.', 400);
+  await pool.query(
+    `UPDATE ad_connections SET page_id = $3, page_name = $4, pixel_id = $5, pixel_name = $6, instagram_id = $7, instagram_username = $8, identity_chosen_at = now(), updated_at = now()
+      WHERE business_id = $1 AND ad_account_id = $2`,
+    [businessId, c.ad_account_id, page.id, page.name ?? null, pixel?.id ?? null, pixel?.name ?? null, ig || null, ig && ig !== 'none' ? page.instagram?.username ?? null : null]);
+  return { page, pixel, instagram: ig === 'none' ? null : page.instagram ?? null };
 }
