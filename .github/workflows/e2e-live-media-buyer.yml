@@ -1,0 +1,54 @@
+# Live Media Buyer isolation check after a real ad account is connected: the restricted live-test accounts
+# (owners of the test businesses, and a Staff member of the target business) try to open and act on the
+# target business's ad account, plan and build, and must be refused every time. Sends only refused requests:
+# nothing is connected, created, launched, disconnected or changed in Meta. Manual only.
+name: Live Media Buyer isolation
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Verified Skyfly service address
+        required: true
+        default: https://getskyfly.com
+      business:
+        description: Target business ID (the one the real ad account is connected to)
+        required: true
+      ad_account:
+        description: Connected ad account ID (digits, without act_)
+        required: true
+      item:
+        description: Campaign plan item ID (optional)
+        required: false
+      build:
+        description: Campaign build ID (optional)
+        required: false
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Another business cannot reach this business's ad account, plan, build or results
+        run: node test/e2e/live-media-buyer-isolation.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+          TARGET_BUSINESS: ${{ inputs.business }}
+          AD_ACCOUNT: ${{ inputs.ad_account }}
+          ITEM_ID: ${{ inputs.item }}
+          BUILD_ID: ${{ inputs.build }}
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
