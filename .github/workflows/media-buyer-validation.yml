@@ -3,6 +3,10 @@
 #                 lengths and provider answers only). Changes nothing.
 #   keys-apply  : the same, then a key its provider ACCEPTS that is not on the Skyfly service is set there
 #                 under the name Skyfly reads, and Skyfly is redeployed once. Nothing else changes.
+#   openai-apply: OPENAI_API_KEY from the GitHub Actions secret → the Render "skyfly" service, only if OpenAI accepts
+#                 it (that one variable; every other setting kept), redeploy, then ai-check.
+#   ai-check    : inside the deployed Skyfly service: key present, configured model available, ONE tiny request
+#                 through the Media Buyer's engine call (shows auth / quota / billing errors).
 #   validate    : runs scripts/validate-media-buyer.mjs inside the Skyfly service (Render one-off job) for the
 #                 business / ad account / Page / Instagram / pixel below, with the chosen steps
 #                 (check, identity, plan, build, sync). The build is PAUSED only; there is no launch step.
@@ -12,7 +16,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [keys, keys-apply, validate]
+        options: [keys, keys-apply, openai-apply, ai-check, validate]
         default: keys
       steps:
         description: validate only — comma-separated, in order (check,identity,plan,build,sync)
@@ -42,7 +46,7 @@ jobs:
         with:
           node-version: 22
       - name: Where are the keys? (names, lengths and provider answers only)
-        if: inputs.action != 'validate'
+        if: inputs.action == 'keys' || inputs.action == 'keys-apply'
         run: node scripts/find-provider-keys.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
@@ -64,3 +68,16 @@ jobs:
           INSTAGRAM_ID: ${{ inputs.instagram }}
           PIXEL_ID: ${{ inputs.pixel }}
           DESTINATION_SLUG: ${{ inputs.destination }}
+      - name: OPENAI_API_KEY → Render "skyfly" (only if OpenAI accepts it; one variable; redeploy and wait until live)
+        if: inputs.action == 'openai-apply'
+        run: node scripts/set-render-secret.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SECRET_NAME: OPENAI_API_KEY
+          SECRET_VALUE: ${{ secrets.OPENAI_API_KEY }}
+      - name: OpenAI check inside the deployed Skyfly service (one tiny request)
+        if: inputs.action == 'openai-apply' || inputs.action == 'ai-check'
+        run: node scripts/render-job.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          JOB: ai-check

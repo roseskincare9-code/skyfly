@@ -5,7 +5,8 @@
 const API = 'https://api.render.com/v1';
 const SERVICE_ID = 'srv-db8dgdhsrm7s73e959qg';
 const ALLOWED = {
-  'validate-media-buyer': { script: 'scripts/validate-media-buyer.mjs', vars: { BUSINESS_ID: /^\d+$/, AD_ACCOUNT: /^\d{5,20}$/, PAGE_ID: /^\d{5,30}$/, INSTAGRAM_ID: /^(\d{5,30}|none)$/, PIXEL_ID: /^\d{5,30}$/, DESTINATION_SLUG: /^[a-z0-9-]{1,60}$/, STEPS: /^(check|identity|plan|build|sync)(,(check|identity|plan|build|sync))*$/ } },
+  'ai-check': { script: 'scripts/ai-check.mjs', vars: {}, marker: 'aic' },
+  'validate-media-buyer': { script: 'scripts/validate-media-buyer.mjs', vars: { BUSINESS_ID: /^\d+$/, AD_ACCOUNT: /^\d{5,20}$/, PAGE_ID: /^\d{5,30}$/, INSTAGRAM_ID: /^(\d{5,30}|none)$/, PIXEL_ID: /^\d{5,30}$/, DESTINATION_SLUG: /^[a-z0-9-]{1,60}$/, STEPS: /^(check|identity|plan|build|sync)(,(check|identity|plan|build|sync))*$/ }, marker: 'mbv' },
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function render(path, { method = 'GET', body } = {}) {
@@ -29,7 +30,7 @@ for (const [k, re] of Object.entries(job.vars)) {
 }
 const svc = await render(`/services/${SERVICE_ID}`);
 if ((svc.name ?? svc.service?.name) !== 'skyfly') throw new Error('Not the Skyfly service');
-const startCommand = `${assigns.join(' ')} node ${job.script}`;
+const startCommand = `${assigns.length ? `${assigns.join(' ')} ` : ''}node ${job.script}`;
 console.log(`Starting a one-off job on skyfly: ${startCommand}`);
 const started = await render(`/services/${SERVICE_ID}/jobs`, { method: 'POST', body: { startCommand } });
 const id = started.id ?? started.job?.id;
@@ -45,10 +46,10 @@ for (let i = 0; i < 12 && !lines.length; i += 1) {
   const r = await render(`/logs?ownerId=${encodeURIComponent(ownerId)}&resource=${id}&limit=500&direction=forward&startTime=${encodeURIComponent(start)}`).catch((e) => ({ error: e.message }));
   if (r.error) console.log(`Job logs not readable: ${r.error}`);
   lines = (r.logs ?? []).map((l) => l.message);
-  // Fallback: the same lines in the service's own log stream (each carries the marker "mbv").
+  // Fallback: the same lines in the service's own log stream (each carries the job's marker).
   if (!lines.length) {
-    const s2 = await render(`/logs?ownerId=${encodeURIComponent(ownerId)}&resource=${SERVICE_ID}&text=mbv&limit=500&direction=forward&startTime=${encodeURIComponent(start)}`).catch(() => ({}));
-    lines = (s2.logs ?? []).map((l) => l.message).filter((m) => /^mbv /.test(m));
+    const s2 = await render(`/logs?ownerId=${encodeURIComponent(ownerId)}&resource=${SERVICE_ID}&text=${job.marker}&limit=500&direction=forward&startTime=${encodeURIComponent(start)}`).catch(() => ({}));
+    lines = (s2.logs ?? []).map((l) => l.message).filter((m) => m.startsWith(`${job.marker} `));
   }
 }
 console.log('----- job output -----');
