@@ -78,7 +78,7 @@ const mb = (biz) => `/businesses/${biz}/media-buyer`;
 const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
 const planOf = (over = {}) => ({
   name: 'UK serum test', objective: 'OUTCOME_SALES', conversion_event: 'PURCHASE', rationale: 'r', why_this_structure: 'w', destination_url: 'https://shop.test/serum', duration_days: 7, testing_strategy: 't', optimization_strategy: 'o',
-  ad_sets: [{ name: 'UK women', audience_hypothesis: 'h', daily_budget: 10, country: 'GB', cities: [], age_min: 25, age_max: 45, gender: 'women', advantage_audience: false,
+  ad_sets: [{ name: 'UK women', audience_hypothesis: 'h', daily_budget: 10, country: 'GB', cities: [], age_min: 25, age_max: 45, gender: 'women', advantage_audience: false, audience_names: [], exclusion_names: [],
     ads: [{ name: 'Ad one', angle: 'a', creative_id: '', creative_brief: '', primary_text: 'Serum £30', headline: 'Glow', description: 'UK delivery', call_to_action: 'SHOP_NOW' }] }],
   ...over,
 });

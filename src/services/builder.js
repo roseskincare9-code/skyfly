@@ -15,6 +15,7 @@ import { AnalystError, SECURITY_RULES, ENGINES, runEngines, wrapData, selectedAc
 import { URL_TAGS, buyerQuality, buyerQualityForAI, daysAgo } from './buyerQuality.js';
 import { approvedResearch } from './research.js';
 import { approvedAudiencePlan } from './audiences.js';
+import { approvedStrategy } from './strategist.js';
 
 export class BuildError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -36,7 +37,7 @@ export const PLAN_SCHEMA = obj({
   rationale: str, why_this_structure: str, destination_url: str, duration_days: int, testing_strategy: str, optimization_strategy: str,
   ad_sets: arr(obj({
     name: str, audience_hypothesis: str, daily_budget: { type: 'number' }, country: str, cities: arr(str), age_min: int, age_max: int,
-    gender: { type: 'string', enum: ['all', 'women', 'men'] }, advantage_audience: bool,
+    gender: { type: 'string', enum: ['all', 'women', 'men'] }, advantage_audience: bool, audience_names: arr(str), exclusion_names: arr(str),
     ads: arr(obj({ name: str, angle: str, creative_id: str, creative_brief: str, primary_text: str, headline: str, description: str, call_to_action: { type: 'string', enum: CTAS } })),
   })),
 });
@@ -55,7 +56,48 @@ ${SECURITY_RULES}
 Buyer quality: the data includes buyer_quality (real Skyfly orders tied to campaigns, ad sets and ads by their tags). Prefer what produces DELIVERED customers at a good cost per delivered customer, a high delivery rate and repeat customers over cheap clicks, leads or unconfirmed orders. Orders that are not tied to an ad must not be credited to any ad; if most orders are untagged, say the evidence is limited.
 
 Approved buyer research: when the data includes approved_buyer_research, build on its buyer profiles, audience strategy and acquisition angles, keeping each item's evidence_type (hypotheses and estimates are to be tested, not facts); prefer the Meta interest names it lists as checked in Meta.
-Approved audience plan: when the data includes approved_audience_plan, use its audiences, exclusions and test structure; use the Meta IDs it gives only for audiences whose meta_status says they were checked in Meta, and keep hypotheses as hypotheses (to be tested, not facts). Never create custom audiences or upload customer data without the owner's approval.`;
+Approved audience plan: when the data includes approved_audience_plan, use its audiences, exclusions and test structure; use the Meta IDs it gives only for audiences whose meta_status says they were checked in Meta, and keep hypotheses as hypotheses (to be tested, not facts). Never create custom audiences or upload customer data without the owner's approval.
+Targeting from the audience plan: audience_names lists the EXACT names of approved_audience_plan audiences this ad set targets, and exclusion_names the exact names of its exclusions; Skyfly applies only the Meta options it verified for them (interests, behaviours, demographics, existing custom/lookalike audiences) and shows the rest as not applied. Use [] when there is no approved audience plan or for a broad ad set.
+Approved campaign strategy (Claudia): when the data includes approved_campaign_strategy, follow it: its objective, campaign roles, audiences, budget shares, angles, landing pages and KPIs (judged by delivered customers). Explain any deviation in rationale.`;
+
+// Applies an APPROVED audience plan's Meta-verified options to a campaign plan's ad sets (by audience name).
+// Only options Skyfly verified in Meta (or audiences that exist in the account) are used; anything else is
+// listed as not applied, never guessed.
+const APPLIED = ['verified_in_meta', 'partly_in_meta', 'available_in_account'];
+export function resolveTargeting(plan, ap) {
+  if (!ap) return null;
+  const norm = (x) => String(x).trim().toLowerCase();
+  const byName = new Map((ap.audiences ?? []).map((a) => [norm(a.name), a]));
+  const exByName = new Map((ap.exclusions ?? []).map((e) => [norm(e.name), e]));
+  return (plan.ad_sets ?? []).map((x) => {
+    const t = { audience_plan_id: ap.plan_id, audience_plan_version: ap.version, interests: [], behaviors: [], demographics: [], custom_audiences: [], excluded_custom_audiences: [], applied: [], not_applied: [] };
+    const add = (list, o) => { if (!list.some((y) => y.id === o.id)) list.push(o); };
+    for (const name of x.audience_names ?? []) {
+      const a = byName.get(norm(name));
+      if (!a) { t.not_applied.push({ name, reason: 'not in the approved audience plan' }); continue; }
+      if (!APPLIED.includes(a.meta_status)) { t.not_applied.push({ name: a.name, reason: a.meta_status === 'no_meta_terms' ? 'broad (no targeting needed)' : `not checked in Meta (${a.meta_status})` }); continue; }
+      for (const m of a.meta_options ?? []) add(t[{ interest: 'interests', behavior: 'behaviors', demographic: 'demographics' }[m.kind] ?? 'interests'], { id: String(m.id), name: m.name });
+      if (a.existing_audience_id) add(t.custom_audiences, { id: String(a.existing_audience_id) });
+      t.applied.push(a.name);
+    }
+    for (const name of x.exclusion_names ?? []) {
+      const e = exByName.get(norm(name));
+      if (e?.existing_audience_id) { add(t.excluded_custom_audiences, { id: String(e.existing_audience_id) }); t.applied.push(`exclude ${e.name}`); }
+      else t.not_applied.push({ name, reason: e ? 'exclusion audience does not exist in the ad account yet' : 'not in the approved audience plan' });
+    }
+    return t;
+  });
+}
+// Meta targeting fields for one ad set from its resolved targeting.
+export function targetingFields(t) {
+  if (!t) return {};
+  const flex = { ...(t.interests.length ? { interests: t.interests } : {}), ...(t.behaviors.length ? { behaviors: t.behaviors } : {}), ...(t.demographics.length ? { demographics: t.demographics } : {}) };
+  return {
+    ...(Object.keys(flex).length ? { flexible_spec: [flex] } : {}),
+    ...(t.custom_audiences.length ? { custom_audiences: t.custom_audiences } : {}),
+    ...(t.excluded_custom_audiences.length ? { excluded_custom_audiences: t.excluded_custom_audiences } : {}),
+  };
+}
 
 function conforms(v, s) {
   if (s.enum && !s.enum.includes(v)) return false;
@@ -78,8 +120,9 @@ export async function planContext(pool, businessId) {
   ]);
   return { images, profile: p ?? {}, pages };
 }
-export function validatePlan(plan, { images, profile, pages, health, publicBaseUrl, connection = null }) {
+export function validatePlan(plan, { images, profile, pages, health, publicBaseUrl, connection = null, targeting = null }) {
   const errors = []; const warnings = [];
+  (targeting ?? []).forEach((t, i) => { for (const n of t?.not_applied ?? []) warnings.push(`Ad set ${i + 1}: audience "${n.name}" is not applied (${n.reason}).`); });
   const identity = resolveIdentity(connection, health);
   const { pixel } = identity;
   errors.push(...identity.errors); warnings.push(...identity.warnings);
@@ -137,6 +180,7 @@ export async function generatePlan(pool, config, { businessId, userId, adAccount
     latestAnalysis(pool, businessId, acct.ad_account_id),
   ]);
   const p = ctx.profile;
+  const ap = await approvedAudiencePlan(pool, businessId);
   const data = {
     account: { id: acct.ad_account_id, currency: health.account?.currency, timezone: health.account?.timezone, min_daily_budget_per_ad_set: health.account?.min_daily_budget ?? null },
     connection: (() => { const id = resolveIdentity(acct, health); return { pixel: id.pixel ? { id: id.pixel.id, name: id.pixel.name, last_fired_time: id.pixel.last_fired_time ?? null } : null, page: id.page ? id.page.name : null, instagram: Boolean(id.instagram), problems: health.problems }; })(),
@@ -149,7 +193,8 @@ export async function generatePlan(pool, config, { businessId, userId, adAccount
     last_30_days: perf.connected && !perf.error ? { totals: perf.totals, campaigns: perf.campaigns.slice(0, 20).map((c) => ({ name: c.name, status: c.status, objective: c.objective, stats: c.stats ?? null })) } : null,
     latest_analysis: latest ? { summary: latest.result.summary, priority_actions: latest.result.priority_actions } : null,
     approved_buyer_research: await approvedResearch(pool, businessId),
-    approved_audience_plan: await approvedAudiencePlan(pool, businessId),
+    approved_audience_plan: ap,
+    approved_campaign_strategy: await approvedStrategy(pool, businessId),
     buyer_quality_last_60_days: buyerQualityForAI(await buyerQuality(pool, businessId, { since: daysAgo(60), until: daysAgo(0) }), 10),
     owner_note: String(note ?? '').slice(0, 500) || null,
   };
@@ -157,8 +202,9 @@ export async function generatePlan(pool, config, { businessId, userId, adAccount
   const x = answers[e];
   if (x.status !== 'ok') throw new AnalystError(x.error, x.httpStatus);
   const plan = x.json;
-  const check = validatePlan(plan, { ...ctx, health, publicBaseUrl: config.publicBaseUrl, connection: await connectionFor(pool, businessId, acct.ad_account_id) });
-  const body = { format: 'plan', plan, check, engine: e, model: x.model, usage: x.usage ?? null };
+  const targeting = resolveTargeting(plan, ap);
+  const check = validatePlan(plan, { ...ctx, health, publicBaseUrl: config.publicBaseUrl, connection: await connectionFor(pool, businessId, acct.ad_account_id), targeting });
+  const body = { format: 'plan', plan, check, targeting, engine: e, model: x.model, usage: x.usage ?? null };
   const { rows: [item] } = await pool.query(
     "INSERT INTO ad_items (business_id, kind, title, body, status, data_basis, created_by, ad_account_id) VALUES ($1, 'campaign_draft', $2, $3, 'proposed', $4, $5, $6) RETURNING id",
     [businessId, `Campaign plan: ${String(plan.name).slice(0, 150)}`, JSON.stringify(body), `${ENGINES[e].label} plan from Meta data read ${health.checked_at}`, userId ?? null, acct.ad_account_id]);
@@ -182,7 +228,7 @@ export async function updatePlan(pool, config, { businessId, itemId, changes }) 
     });
   });
   const connection = await connectionFor(pool, businessId, item.ad_account_id);
-  const check = validatePlan(plan, { ...(await planContext(pool, businessId)), health: connection?.health ?? null, publicBaseUrl: config.publicBaseUrl, connection });
+  const check = validatePlan(plan, { ...(await planContext(pool, businessId)), health: connection?.health ?? null, publicBaseUrl: config.publicBaseUrl, connection, targeting: item.body.targeting ?? null });
   await pool.query('UPDATE ad_items SET body = $3 WHERE id = $1 AND business_id = $2', [itemId, businessId, JSON.stringify({ ...item.body, plan, check, edited_at: new Date().toISOString() })]);
   return check;
 }
@@ -224,7 +270,7 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
   let acc;
   try { acc = await buildAccess(pool, config, businessId, item.ad_account_id); } catch (err) { throw new BuildError(err.message, err.status === 404 ? 404 : 409); }
   const health = await connectionHealth(pool, config, businessId, item.ad_account_id);
-  const check = validatePlan(plan, { ...ctx, health, publicBaseUrl: config.publicBaseUrl, connection: acc.connection });
+  const check = validatePlan(plan, { ...ctx, health, publicBaseUrl: config.publicBaseUrl, connection: acc.connection, targeting: item.body.targeting ?? null });
   if (check.errors.length) throw new BuildError(`Fix the plan first: ${check.errors.join(' ')}`, 400);
   // One build per plan. Created (or resumed) under a lock so two clicks cannot run it twice.
   const tag = `sky${item.id}`;
@@ -296,6 +342,7 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
           geo_locations: cities.length ? { cities } : { countries: [x.country] },
           ...(x.advantage_audience ? { age_min: Math.min(x.age_min, 25) } : { age_min: x.age_min, age_max: x.age_max, ...(x.gender === 'all' ? {} : { genders: [x.gender === 'men' ? 1 : 2] }) }),
           targeting_automation: { advantage_audience: x.advantage_audience ? 1 : 0 },
+          ...targetingFields(item.body.targeting?.[i]), // the approved audience plan's Meta-verified options
         },
       })).id);
       for (const [j, a] of x.ads.entries()) {

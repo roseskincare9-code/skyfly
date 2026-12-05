@@ -1,0 +1,66 @@
+<%- include('partials/head', { title: `Strategy #${st.id}`, refreshSeconds: st.status === 'running' ? 8 : 0 }) %>
+<%- include('partials/nav') %>
+<%
+  const x = st.result || {}; const insp = st.inspection || {};
+  const EV = { buyer_quality: 'Your buyers', audience_verified_in_meta: 'Checked in Meta', research_verified: 'Research (verified)', research_unverified: 'Research (not verified)', own_data: 'Your data', estimate: 'Estimate', hypothesis: 'Hypothesis' };
+  const PILL = { buyer_quality: 'delivered', audience_verified_in_meta: 'delivered', research_verified: 'delivered', own_data: 'delivered', research_unverified: 'pending', estimate: 'pending', hypothesis: 'cancelled' };
+  const ST = { ok: 'delivered', warning: 'pending', needs_connection: 'pending', missing: 'cancelled' };
+  const READY = { ready: 'Ready', ready_with_fixes: 'Ready, with fixes', not_ready: 'Fix these first' };
+  const badge = (t) => `<span class="pill ${PILL[t] || 'pending'}" data-evidence="${t}" title="${(evidence[t] || '').replace(/"/g, '&quot;')}">${EV[t] || t}</span>`;
+%>
+<main data-strategy="<%= st.id %>" data-status="<%= st.status %>">
+  <p><a href="<%= mbBase %>?tab=strategy">← Claudia · Strategy</a></p>
+  <div class="page-head"><div><h1>Campaign strategy #<%= st.id %> <span class="muted" style="font-size:16px">version <%= st.version %></span></h1>
+    <p class="muted">By Claudia (<%= st.engine === 'claude' ? 'Claude' : 'ChatGPT' %><%= st.model ? ` · ${st.model}` : '' %>) · <%= st.focus || 'Whole business' %><%= st.product ? ` · product: ${st.product}` : '' %> · updated <%= formatDate(st.updated_at) %></p></div></div>
+  <% if (notice === 'approved') { %><div class="notice" data-approved-notice>Approved. Cloudy and the campaign plan writer now follow this strategy. Nothing was created or launched in Meta.</div><% } %>
+  <% if (error) { %><div class="error" role="alert" data-strategy-error><%= error %></div><% } %>
+  <% if (st.status === 'running') { %><div class="notice" data-running>Claudia is writing the strategy (usually 1–3 minutes). This page refreshes by itself.</div>
+  <% } else if (st.status === 'failed') { %><div class="error" role="alert" data-failed>This strategy did not complete: <%= st.error %></div><% } %>
+
+  <% if (st.status === 'ok') { %>
+    <div class="card" data-summary><h2>Summary</h2><p><%= x.summary %></p>
+      <p><span class="pill <%= x.readiness === 'ready' ? 'delivered' : x.readiness === 'not_ready' ? 'cancelled' : 'pending' %>" data-readiness="<%= x.readiness %>"><%= READY[x.readiness] %></span> <span class="muted" style="font-size:13px">Readiness comes from Skyfly's inspection, not from the AI.</span></p>
+      <% if ((x.blockers || []).length) { %><p><strong>Fix first:</strong></p><ul data-blockers><% x.blockers.forEach((b) => { %><li><%= b %></li><% }) %></ul><% } %>
+      <% if ((x.check_notes || []).length) { %><ul data-check-notes><% x.check_notes.forEach((n) => { %><li class="muted"><%= n %></li><% }) %></ul><% } %>
+      <% if ((x.relabelled || []).length) { %><p class="muted" style="font-size:13px" data-relabelled><%= x.relabelled.length %> item(s) claimed stronger evidence than Skyfly could confirm and were relabelled.</p><% } %>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <% if (!st.approved_at) { %><form method="post" action="<%= mbBase %>/strategy/<%= st.id %>/approve"><%- include('partials/csrf') %><button class="btn" type="submit" data-approve>Approve this strategy</button></form>
+        <% } else { %><span class="pill delivered" data-approved>Approved <%= formatDate(st.approved_at) %></span>
+          <form method="post" action="<%= mbBase %>/strategy/<%= st.id %>/briefs"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-to-briefs>Save the creative briefs</button></form>
+          <form method="post" action="<%= mbBase %>/strategy/<%= st.id %>/plan"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-to-plan>Create the campaign plan (draft; built paused)</button></form><% } %>
+        <form method="post" action="<%= mbBase %>/strategy/<%= st.id %>/update"><%- include('partials/csrf') %><input type="hidden" name="focus" value="<%= st.focus || '' %>"><button class="btn secondary" type="submit" data-update>Update this strategy (new version)</button></form>
+      </div>
+    </div>
+    <% if (changes && (changes.added.length || changes.removed.length || changes.objective)) { %><div class="card" data-changes><h2>What changed since version <%= st.previous[0].version %></h2>
+      <% if (changes.objective) { %><p>Objective: <%= changes.objective.from %> → <%= changes.objective.to %></p><% } %>
+      <% if (changes.added.length) { %><p><strong>New campaigns:</strong> <%= changes.added.join(', ') %></p><% } %>
+      <% if (changes.removed.length) { %><p><strong>Dropped:</strong> <%= changes.removed.join(', ') %></p><% } %></div><% } %>
+
+    <div class="card" data-understanding><h2>Business understanding</h2>
+      <% const u = x.business_understanding || {}; %><p><strong>Offer:</strong> <%= u.offer %></p><p><strong>Customer:</strong> <%= u.customer %></p><p><strong>Differentiators:</strong> <%= u.differentiators %></p><p><strong>Constraints:</strong> <%= u.constraints %></p>
+      <p><strong>Objective:</strong> <%= x.objective?.recommended %> · optimise for <%= x.objective?.conversion_event %> — <%= x.objective?.why %></p></div>
+
+    <div class="card" data-segments><h2>Target segments</h2><table><thead><tr><th>Segment</th><th>Audience plan</th><th>Why</th><th>Evidence</th></tr></thead><tbody>
+      <% (x.target_segments || []).forEach((s) => { %><tr><td><%= s.name %></td><td><%= s.audience_plan_audience || '—' %><%= s.audience_note ? ` (${s.audience_note})` : '' %></td><td><%= s.why %></td><td><%- badge(s.evidence_type) %><br><span class="muted" style="font-size:12px"><%= s.confidence %> · <%= s.evidence_basis %></span></td></tr><% }) %>
+    </tbody></table></div>
+
+    <div class="card" data-campaigns><h2>Campaign structure</h2><div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Objective</th><th>Audiences</th><th>Budget share</th><th>Landing page</th><th>Why</th></tr></thead><tbody>
+      <% (x.campaigns || []).forEach((c) => { %><tr data-campaign-role="<%= c.role %>"><td><strong><%= c.name %></strong><br><span class="muted"><%= c.role %></span></td><td><%= c.objective %> · <%= c.conversion_event %></td>
+        <td><% (c.audience_status || []).forEach((a) => { %><span data-audience-in-plan="<%= a.in_plan %>"><%= a.name %><%= a.checked_in_meta ? ' ✓ Meta' : a.in_plan ? ' (not checked in Meta)' : ' (not in your audience plan)' %></span><br><% }) %></td>
+        <td><%= c.budget_share_percent %>%</td><td data-landing-ok="<%= c.landing_page_ok %>"><%= c.landing_page %><%= c.landing_page_ok === false ? ' — not one of your pages' : c.landing_page_ok === null ? ' — not checked (no page of yours to compare)' : '' %></td><td><%= c.why %><br><%- badge(c.evidence_type) %> <span class="muted" style="font-size:12px"><%= c.evidence_basis %></span><br><span class="muted" style="font-size:12px">Angles: <%= (c.creative_angles || []).join(' · ') %></span></td></tr><% }) %>
+    </tbody></table></div></div>
+
+    <div class="card" data-briefs><h2>Creative briefs</h2><% (x.creative_briefs || []).forEach((b) => { %><div style="margin-bottom:10px" data-brief><strong><%= b.title %></strong> (<%= b.format %>) <%- badge(b.evidence_type) %><br><span class="muted">For <%= b.segment %> · angle: <%= b.angle %></span><br>Hook: <%= b.hook %><br>Headline: <%= b.headline %> · CTA: <%= b.cta %><br><span class="muted"><%= b.primary_text %></span></div><% }) %></div>
+
+    <div class="card" data-kpis><h2>KPIs, test plan and monitoring</h2>
+      <p><strong>Primary:</strong> <%= x.kpis?.primary %></p><p>Target cost per delivered customer: <%= x.kpis?.target_cost_per_delivered_customer %> · Delivery rate: <%= x.kpis?.delivery_rate_target %> · Repeat purchases: <%= x.kpis?.repeat_purchase_goal %></p>
+      <p>Test for <%= x.test_plan?.duration_days %> day(s). Decide: <%= x.test_plan?.decision_rule %> · Scale: <%= x.test_plan?.scale_rule %> · Stop: <%= x.test_plan?.stop_rule %></p>
+      <% if ((x.monitoring || []).length) { %><ul><% x.monitoring.forEach((m) => { %><li><%= m %></li><% }) %></ul><% } %>
+      <p class="muted" style="font-size:13px">Monitoring alerts (Performance Analysis) flag ad sets that spend without delivered customers, low delivery rates, winners by cost per delivered customer and repeat buyers. Budget changes and pauses always go through Approvals.</p></div>
+    <% if ((x.risks || []).length || (x.open_questions || []).length) { %><div class="card" data-risks><h2>Risks and open questions</h2><ul><% (x.risks || []).forEach((r) => { %><li><%= r.risk %> — <span class="muted"><%= r.mitigation %></span></li><% }) %><% (x.open_questions || []).forEach((q) => { %><li class="muted">Question: <%= q %></li><% }) %></ul></div><% } %>
+  <% } %>
+  <% if ((insp.checks || []).length) { %><div class="card" data-inspection><h2>Inspection used (<%= insp.checked_at ? formatDate(insp.checked_at) : '' %>)</h2><table><tbody>
+    <% insp.checks.forEach((c) => { %><tr data-check="<%= c.area %>" data-check-status="<%= c.status %>"><td><%= c.area.replace('_', ' ') %></td><td><span class="pill <%= ST[c.status] %>"><%= c.status.replace('_', ' ') %></span></td><td><%= c.message %></td></tr><% }) %></tbody></table></div><% } %>
+  <% if ((st.previous || []).length) { %><div class="card" data-versions><h2>Earlier versions</h2><ul><% st.previous.forEach((p) => { %><li>Version <%= p.version %> · <%= p.finished_at ? formatDate(p.finished_at) : '' %> · <%= (p.result?.campaigns || []).length %> campaign(s)</li><% }) %></ul></div><% } %>
+</main>
+</body></html>

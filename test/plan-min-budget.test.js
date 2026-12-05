@@ -6,7 +6,7 @@ import { validatePlan } from '../src/services/builder.js';
 
 const health = { pixels: [{ id: '1', last_fired_time: '2026-11-01' }], pages: [{ id: 'p', name: 'Page' }], account: { status_code: 1, currency: 'NGN', min_daily_budget: 1361 } };
 const plan = (daily) => ({ objective: 'OUTCOME_SALES', conversion_event: 'PURCHASE', destination_url: 'https://getskyfly.com/p/shop/', ad_sets: [{
-  name: 'Lagos', daily_budget: daily, country: 'NG', cities: [], age_min: 18, age_max: 65, gender: 'all', advantage_audience: true,
+  name: 'Lagos', daily_budget: daily, country: 'NG', cities: [], age_min: 18, age_max: 65, gender: 'all', advantage_audience: true, audience_names: [], exclusion_names: [],
   ads: [{ name: 'A', creative_id: '7', primary_text: 'Text', headline: 'Head', description: '', call_to_action: 'SHOP_NOW' }] }] });
 const ctx = { images: [{ id: 7 }], profile: {}, pages: [{ slug: 'shop' }], health, publicBaseUrl: 'https://getskyfly.com' };
 

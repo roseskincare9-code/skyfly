@@ -63,7 +63,7 @@ const analysisAnswer = { summary: 'New account: not enough data yet.', data_qual
 const planOf = (d) => ({
   name: 'Glow serum first test', objective: 'OUTCOME_SALES', conversion_event: 'PURCHASE', rationale: `Sells ${d.products[0]?.name ?? 'the serum'} in Lagos`, why_this_structure: 'One ad set: small budget',
   destination_url: 'https://glow.test/serum', duration_days: 7, testing_strategy: 'Two angles', optimization_strategy: 'Keep the cheaper angle',
-  ad_sets: [{ name: 'Lagos women', audience_hypothesis: 'Women who buy skincare online', daily_budget: 8000, country: 'NG', cities: ['Lagos'], age_min: 25, age_max: 45, gender: 'women', advantage_audience: false,
+  ad_sets: [{ name: 'Lagos women', audience_hypothesis: 'Women who buy skincare online', daily_budget: 8000, country: 'NG', cities: ['Lagos'], age_min: 25, age_max: 45, gender: 'women', advantage_audience: false, audience_names: ai.audienceNames ?? [], exclusion_names: ai.exclusionNames ?? [],
     ads: [{ name: 'Before/after', angle: 'Results', creative_id: ai.planCreative ?? (d.creative_library[0]?.id ?? ''), creative_brief: 'Serum bottle on a vanity', primary_text: 'Glow serum ₦15,000. Lagos delivery.', headline: 'Glow in 7 days', description: 'Pay on delivery', call_to_action: 'SHOP_NOW' }] }],
 });
 const openaiServer = createServer(async (req, res) => {
@@ -301,5 +301,39 @@ describe('continuous media buying', () => {
     await runAdMonitoring(pool, config);
     assert.equal(ai.requests.length, n + 1, 'not due again');
     assert.equal(meta.calls.filter((x) => x.method === 'POST').length, writes, 'no change made in Meta');
+  });
+});
+
+describe('approved audience plan → paused build targeting', () => {
+  test("only the approved audience plan's Meta-verified options are applied; the build stays PAUSED", async () => {
+    const result = { summary: 's', audiences: [
+      { key: 'skin', name: 'Skincare interest', kind: 'interest', tier: 'niche', meta_status: 'verified_in_meta', terms: [{ term: 'Skin care', status: 'verified_in_meta', match: { kind: 'interest', id: '6003107902433', name: 'Skin care' } }], countries: ['NG'], age_min: 25, age_max: 45, gender: 'women', why: 'w', buying_intent: 'medium', evidence_type: 'hypothesis' },
+      { key: 'shop', name: 'Engaged shoppers', kind: 'behavior', tier: 'high_intent', meta_status: 'verified_in_meta', terms: [{ term: 'Engaged Shoppers', status: 'verified_in_meta', match: { kind: 'behavior', id: '6071631541183', name: 'Engaged Shoppers' } }], countries: ['NG'], age_min: 25, age_max: 45, gender: 'all', why: 'w', buying_intent: 'high', evidence_type: 'hypothesis' },
+      { key: 'idea', name: 'Unchecked idea', kind: 'interest', tier: 'niche', meta_status: 'needs_meta_connection', terms: [], countries: ['NG'], age_min: 18, age_max: 65, gender: 'all', why: 'w', buying_intent: 'broad', evidence_type: 'hypothesis' },
+    ], exclusions: [{ name: 'Existing customers', kind: 'existing_customers', existing_audience_id: '23800000000001', why: 'w', meta_status: 'available_in_account' }], test_structure: { ad_sets: [] }, first_party: [] };
+    await pool.query("INSERT INTO audience_plans (business_id, status, result, approved_at) VALUES ($1, 'ok', $2, now())", [A, JSON.stringify(result)]);
+    ai.audienceNames = ['Skincare interest', 'Engaged shoppers', 'Unchecked idea', 'Invented audience']; ai.exclusionNames = ['Existing customers'];
+    const { rows: [img] } = await pool.query('SELECT id FROM ad_creatives WHERE business_id = $1', [A]);
+    ai.planCreative = String(img.id);
+    await pool.query("UPDATE ad_analyses SET created_at = created_at - interval '2 minutes'");
+    const planId = idOf(await post(ownerA, `${mb(A)}/plan`));
+    const { rows: [it] } = await pool.query('SELECT body FROM ad_items WHERE id = $1', [planId]);
+    const t = it.body.targeting[0];
+    assert.deepEqual(t.interests, [{ id: '6003107902433', name: 'Skin care' }]);
+    assert.deepEqual(t.behaviors, [{ id: '6071631541183', name: 'Engaged Shoppers' }]);
+    assert.deepEqual(t.excluded_custom_audiences, [{ id: '23800000000001' }]);
+    assert.deepEqual(t.not_applied.map((n) => n.name), ['Unchecked idea', 'Invented audience']);
+    assert.ok(it.body.check.warnings.some((w) => /Unchecked idea/.test(w)));
+    const page = await ownerA.get(`${mb(A)}/items/${planId}`).expect(200);
+    assert.match(page.text, /data-plan-targeting="0"/); assert.match(page.text, /Not applied: Unchecked idea/);
+    const before = posts('adsets').length; const callsBefore = meta.calls.length;
+    await post(ownerA, `${mb(A)}/items/${planId}/approve`);
+    const s = posts('adsets').slice(before)[0];
+    assert.ok(s, 'ad set created');
+    assert.equal(s.body.status, 'PAUSED');
+    assert.deepEqual(s.body.targeting.flexible_spec, [{ interests: [{ id: '6003107902433', name: 'Skin care' }], behaviors: [{ id: '6071631541183', name: 'Engaged Shoppers' }] }]);
+    assert.deepEqual(s.body.targeting.excluded_custom_audiences, [{ id: '23800000000001' }]);
+    assert.ok(meta.calls.slice(callsBefore).every((x) => x.method !== 'POST' || !x.body?.status || x.body.status === 'PAUSED'), 'nothing activated');
+    ai.audienceNames = null; ai.exclusionNames = null;
   });
 });

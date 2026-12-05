@@ -1,7 +1,7 @@
 <%- include('partials/head', { title: 'AI Media Buyer' }) %>
 <%- include('partials/nav') %>
 <%
-  const TAB_LABELS = { overview: 'AI Media Buyer', research: 'Buyer Research', audiences: 'Audience Intelligence', analysis: 'Performance Analysis', whatsapp: 'WhatsApp Conversion Audit', campaigns: 'Campaigns', creatives: 'Creative Library', recommendations: 'AI Recommendations', briefs: 'Video Briefs', approvals: 'Approvals', reports: 'Reports', settings: 'Advertising Settings' };
+  const TAB_LABELS = { overview: 'AI Media Buyer', strategy: 'Claudia · Strategy', research: 'Buyer Research', audiences: 'Audience Intelligence', analysis: 'Performance Analysis', whatsapp: 'WhatsApp Conversion Audit', campaigns: 'Campaigns', creatives: 'Creative Library', recommendations: 'AI Recommendations', briefs: 'Video Briefs', approvals: 'Approvals', reports: 'Reports', settings: 'Advertising Settings' };
   const NOTICES = { profile: 'Business profile saved.', connected: 'Meta ad account connected and verified with Meta.', disconnected: 'Ad account disconnected; its token was deleted. Nothing was changed in Meta.', selected: 'Ad account switched.', uploaded: 'Added to the creative library.', reviewed: 'Cloudy reviewed the creative.', deleted: 'Creative deleted.', monitoring: 'Monitoring settings saved.', dismissed: 'Alert dismissed.', leads: 'WhatsApp lead log imported.', onboarding: 'Saved.', onboarded: 'Your profile is complete. Skyfly is now analysing the business and preparing a campaign plan.', auto: 'Skyfly started the analysis and campaign plan.', health: 'Connection re-checked with Meta.', identity: 'Ad identity saved and checked with Meta: new campaign builds use this Page, Instagram account and pixel.', fb_cancelled: 'Facebook Login was cancelled; nothing was connected.', fb_pick: 'Signed in with Facebook. Choose which ad accounts to connect to this business.' };
   const cur = connection?.currency || business.currency;
   const money = (v) => v == null ? '—' : `${cur} ${Number(v).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
@@ -139,6 +139,32 @@
       <% if (!R.runs.length) { %><p class="muted">No research yet.</p><% } else { %>
       <table><thead><tr><th>Research</th><th>Question</th><th>Status</th><th>Searches</th></tr></thead><tbody>
       <% R.runs.forEach((x) => { %><tr data-research-row="<%= x.id %>"><td><a href="<%= mbBase %>/research/<%= x.id %>">#<%= x.id %></a> · <%= formatDate(x.created_at) %><%= x.parent_id ? ` · updates #${x.parent_id}` : '' %></td><td><%= x.question %><%= x.product ? ` · ${x.product}` : '' %><%= x.markets ? ` · ${x.markets}` : '' %></td><td><%= x.status === 'ok' ? (x.approved_at ? 'Approved' : 'Ready for review') : x.status === 'running' ? 'Working…' : 'Failed' %></td><td><%= x.usage?.web_searches ?? '—' %></td></tr><% }) %>
+      </tbody></table><% } %>
+    </div>
+  <% } %>
+
+  <% if (tab === 'strategy') { const S = strategy; const ST = { ok: 'delivered', warning: 'pending', needs_connection: 'pending', missing: 'cancelled' }; %>
+    <div class="card" data-strategy-form><h2>Claudia · Campaign strategy</h2>
+      <p class="muted">Claudia is the strategist inside Cloudy. She inspects your business (products, offer, landing pages, tracking, ad accounts, campaigns and results), uses your approved Buyer Research, Audience Intelligence plan and buyer quality, and writes a campaign strategy judged by delivered and repeat customers. After you approve it, the Media Buyer turns it into creative briefs and a campaign plan that is built <strong>paused</strong>. Nothing launches or spends until you approve the exact daily budget and type LAUNCH.</p>
+      <% if (!S.ready) { %><p data-strategy-off>Claudia needs an AI connection (ANTHROPIC_API_KEY or OPENAI_API_KEY), which is not set on the server.</p><% } else { %>
+      <p class="muted" style="font-size:13px" data-claudia-engine>Claudia is running on <%= S.engine === 'claude' ? 'Claude (Anthropic)' : 'ChatGPT (OpenAI); she switches to Claude automatically if an Anthropic key is added' %>.</p>
+      <form method="post" action="<%= mbBase %>/strategy"><%- include('partials/csrf') %>
+        <div class="grid">
+          <div><label for="st-p">Product (optional)</label><select id="st-p" name="product"><option value="">The whole business</option><% S.products.forEach((p) => { %><option value="<%= p.id %>"><%= p.name %></option><% }) %></select></div>
+          <div><label for="st-f">Focus (optional)</label><input id="st-f" name="focus" maxlength="500" placeholder="e.g. First profitable campaign in Lagos"></div>
+        </div>
+        <button class="btn" type="submit" data-strategy-start>Ask Claudia for a strategy</button>
+        <a class="btn secondary" href="<%= mbBase %>?tab=strategy&inspect=1" data-inspect>Inspect my business first (no AI)</a>
+      </form><% } %>
+    </div>
+    <% if (S.inspection) { %><div class="card" data-inspection><h2>Business inspection</h2>
+      <table><thead><tr><th>Area</th><th>Status</th><th>Finding</th></tr></thead><tbody>
+      <% S.inspection.checks.forEach((c) => { %><tr data-check="<%= c.area %>" data-check-status="<%= c.status %>"><td><%= c.area.replace('_', ' ') %></td><td><span class="pill <%= ST[c.status] %>"><%= c.status.replace('_', ' ') %></span></td><td><%= c.message %></td></tr><% }) %>
+      </tbody></table></div><% } %>
+    <div class="card" data-strategy-list><h2>Strategies</h2>
+      <% if (!S.list.length) { %><p class="muted">No strategy yet.</p><% } else { %>
+      <table><thead><tr><th>Strategy</th><th>Focus</th><th>Readiness</th><th>Status</th></tr></thead><tbody>
+      <% S.list.forEach((x) => { %><tr data-strategy-row="<%= x.id %>"><td><a href="<%= mbBase %>/strategy/<%= x.id %>">#<%= x.id %></a> · version <%= x.version %> · <%= formatDate(x.updated_at) %></td><td><%= x.focus || 'Whole business' %><%= x.product ? ` · ${x.product}` : '' %></td><td><%= { ready: 'Ready', ready_with_fixes: 'Ready, with fixes', not_ready: 'Fix first' }[x.readiness] || '—' %></td><td><%= x.status === 'ok' ? (x.approved_at ? 'Approved' : 'Ready for review') : x.status === 'running' ? 'Working…' : 'Failed' %></td></tr><% }) %>
       </tbody></table><% } %>
     </div>
   <% } %>

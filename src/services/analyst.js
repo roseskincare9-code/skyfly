@@ -12,8 +12,8 @@
 // each figure it quotes is checked against the data. Nothing here changes Meta: recommendations that would
 // change a campaign go to Skyfly's approval workflow, and an approved recommendation is not executed by
 // Skyfly. Monitoring is rule-based (no AI cost) and only creates alerts.
-import { analysisData, listConnections, MetaError } from './metaAds.js';
-import { buyerQuality, buyerQualityForAI } from './buyerQuality.js';
+import { analysisData, listConnections, spendByAd, MetaError } from './metaAds.js';
+import { buyerQuality, buyerQualityForAI, daysAgo } from './buyerQuality.js';
 
 export class AnalystError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -120,6 +120,45 @@ export function signals(d, th = DEFAULT_THRESHOLDS) {
     if (diff != null && Math.abs(diff) >= 50) {
       add({ kind: 'tracking', severity: 'low', level: 'account', id: d.account.id, name: d.account.name, message: `Meta reports ${t.purchases ?? 0} purchase(s); Skyfly recorded ${so.orders} real order(s) in the same dates.`,
         suggestion: 'Some difference is normal (attribution, other channels, cash-on-delivery); a large gap can mean missing or duplicated purchase events.', metrics: { meta_purchases: t.purchases ?? 0, skyfly_orders: so.orders }, evidence: 'observed_pattern' });
+    }
+  }
+  return out;
+}
+
+// Buyer-quality signals (deterministic): judged by DELIVERED customers from Skyfly's own orders (tied to
+// campaigns and ad sets by their ad tags), not by Meta's purchase count. `bq` is the full buyerQuality report
+// for the same dates, with Meta spend.
+export function buyerSignals(bq, accountId) {
+  const out = [];
+  if (!bq || bq.currency == null) return out;
+  const fm = bq.from_meta;
+  const avg = fm.spend && fm.delivered_customers ? fm.spend / fm.delivered_customers : null;
+  const cur = bq.currency;
+  const tagged = bq.attribution.filter((a) => ['ad', 'adset', 'campaign'].includes(a.level)).reduce((s, a) => s + a.orders, 0);
+  if (bq.totals.orders >= 5 && tagged * 2 < bq.totals.orders) {
+    out.push({ kind: 'buyer_tracking', severity: 'low', level: 'account', id: accountId, name: 'Ad tags', message: `Only ${tagged} of ${bq.totals.orders} order(s) can be tied to a specific campaign or ad set, so delivered-customer results per campaign are incomplete.`,
+      suggestion: 'Build new ads through Skyfly (they carry ad tags) or add the UTM tags to existing ads.', metrics: { tagged, orders: bq.totals.orders }, evidence: 'observed_pattern' });
+  }
+  for (const r of [...bq.campaigns, ...bq.adsets]) {
+    if (r.spend == null || !(r.spend > 0)) continue;
+    const label = r.name ?? `${r.level} ${r.id}`;
+    const base = { level: r.level, id: r.id, name: label };
+    const closed = r.delivered + r.cancelled + r.returned;
+    if (avg && r.spend >= avg * 2 && !r.delivered_customers) {
+      out.push({ ...base, kind: 'spend_no_delivered_customers', severity: 'high', message: `${label} spent ${r.spend} ${cur} with no delivered customer (your average is ${Math.round(avg * 100) / 100} ${cur} per delivered customer).`,
+        suggestion: 'Review its audience, creative and offer; consider pausing it or reducing its budget (needs your approval).', metrics: { spend: r.spend, delivered_customers: 0, orders: r.orders, average_cost_per_delivered_customer: Math.round(avg * 100) / 100 }, evidence: 'observed_pattern' });
+    }
+    if (closed >= 5 && r.delivery_rate != null && r.delivery_rate < 0.6) {
+      out.push({ ...base, kind: 'low_delivery_rate', severity: 'medium', message: `${label}: only ${Math.round(r.delivery_rate * 100)}% of its finished orders were delivered (${r.delivered} of ${closed}); the rest were cancelled or returned.`,
+        suggestion: 'These buyers may be low intent: check the audience and the promise in the ad, and confirm orders before dispatch.', metrics: { delivered: r.delivered, cancelled: r.cancelled, returned: r.returned, delivery_rate: r.delivery_rate }, evidence: closed >= 10 ? 'statistical' : 'observed_pattern' });
+    }
+    if (avg && r.delivered_customers >= 3 && r.cost_per_delivered_customer != null && r.cost_per_delivered_customer <= avg * 0.7) {
+      out.push({ ...base, kind: 'delivered_customer_winner', severity: 'opportunity', message: `${label}: ${r.delivered_customers} delivered customers at ${r.cost_per_delivered_customer} ${cur} each, below your average of ${Math.round(avg * 100) / 100}.`,
+        suggestion: 'A candidate for a gradual budget increase (needs your approval); watch the cost per delivered customer as spend grows.', metrics: { delivered_customers: r.delivered_customers, cost_per_delivered_customer: r.cost_per_delivered_customer, average: Math.round(avg * 100) / 100 }, evidence: 'observed_pattern' });
+    }
+    if (r.repeat_customers >= 2) {
+      out.push({ ...base, kind: 'repeat_customers', severity: 'opportunity', message: `${label} brought ${r.repeat_customers} customers who bought again.`,
+        suggestion: 'Keep this audience and angle; consider a retention offer for these buyers (no customer data is uploaded without your approval).', metrics: { repeat_customers: r.repeat_customers, delivered_customers: r.delivered_customers }, evidence: 'observed_pattern' });
     }
   }
   return out;
@@ -434,9 +473,10 @@ export async function analyze(pool, config, { businessId, userId, engine = 'chat
     data = await analysisData(pool, config, businessId, acct.ad_account_id, { period, since, until, campaignId });
   } catch (err) { if (err instanceof MetaError) throw new AnalystError(err.message, err.status === 404 ? 404 : 409); throw err; }
   data.business = await businessContext(pool, businessId, data.window, productId);
-  data.buyer_quality = buyerQualityForAI(await buyerQuality(pool, businessId, { since: data.window.since, until: data.window.until, meta: data }));
+  const bq = await buyerQuality(pool, businessId, { since: data.window.since, until: data.window.until, meta: data });
+  data.buyer_quality = buyerQualityForAI(bq);
   const { rows: [m] } = await pool.query('SELECT * FROM ad_monitor_settings WHERE business_id = $1', [businessId]);
-  data.signals = signals(data, thresholdsOf(m));
+  data.signals = [...signals(data, thresholdsOf(m)), ...buyerSignals(bq, acct.ad_account_id)];
   const scope = { period: data.period, since: data.window.since, until: data.window.until, campaign_id: data.campaign_filter, product_id: productId ? String(productId) : null };
   // Very large accounts: keep the highest-spend ads and ad sets so the data stays complete JSON.
   for (const [k, n] of [['ads', 100], ['adsets', 100], ['ads', 40], ['adsets', 40]]) {
@@ -497,7 +537,10 @@ export async function monitorBusiness(pool, config, businessId, { now = new Date
   const data = await analysisData(pool, config, businessId, acct.ad_account_id, { period: 'last_7d', withBreakdowns: false }); // scheduled: fewer Meta calls
   const day = now.toISOString().slice(0, 10);
   let made = 0;
-  for (const s of signals(data, thresholdsOf(m))) {
+  // Meta's numbers and, from Skyfly's own orders, delivered / repeat customers per campaign and ad set (30 days,
+  // so a weekly-cycle cash-on-delivery business has finished orders to judge).
+  const bq = await buyerQuality(pool, businessId, { since: daysAgo(30), until: daysAgo(0), meta: await spendByAd(pool, config, businessId, acct.ad_account_id, { since: daysAgo(30), until: daysAgo(0) }).catch(() => null) });
+  for (const s of [...signals(data, thresholdsOf(m)), ...buyerSignals(bq, acct.ad_account_id)]) {
     if (s.kind === 'insufficient_data') continue;
     const { rowCount } = await pool.query(
       `INSERT INTO ad_alerts (business_id, ad_account_id, kind, severity, entity_level, entity_id, entity_name, message, suggestion, metrics, dedupe_key)
