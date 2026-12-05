@@ -24,7 +24,8 @@ async function signUp(server, { name, email, password = 'correct-horse-battery' 
   return agent;
 }
 const routesDir = new URL('../src/routes/', import.meta.url);
-const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy'];
+const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy',
+  'AlphaSecretStore', 'AlphaSecretStoreProduct', 'alphasecretbot', 'AlphaSecretChatName', 'AlphaSecretTelegramText', 'AlphaSecretTask'];
 let admin; let ownerA; let ownerB;
 const A = {}; const B = {};
 
@@ -44,8 +45,13 @@ function workspaceRoutes() {
     ['orders.js', '/orders'], ['checkouts.js', '/checkouts'], ['googleSheets.js', '/google-sheets'], ['products.js', '/products'],
     ['insights.js', ''], ['pageEditor.js', '/landing-pages'], ['landingPages.js', '/landing-pages'], ['settings.js', '/settings'],
     ['apiKeys.js', '/api-keys'], ['pixels.js', '/pixels'], ['team.js', '/team'], ['mediaBuyer.js', '/media-buyer'],
+    ['director.js', '/cloudy'], ['wordpress.js', '/wordpress'],
   ];
   const list = groups.flatMap(([f, prefix]) => routesOf(f).map(([m, p]) => [m, prefix + (p === '/' ? '' : p), prefix]));
+  // Files that also hold routes mounted elsewhere: only the workspace part is swept here.
+  const part = (file, marker) => { const src = readFileSync(new URL(file, routesDir), 'utf8'); return src.indexOf(marker); };
+  list.push(...routesOf('payments.js', { to: part('payments.js', 'export function paymentCallbackRoutes') }).map(([m, p]) => [m, `/payments${p === '/' ? '' : p}`, '/payments']));
+  list.push(...routesOf('telegram.js', { from: part('telegram.js', 'export function telegramRoutes') }).map(([m, p]) => [m, `/telegram${p === '/' ? '' : p}`, '/telegram']));
   list.push(...routesOf('email.js', { to: split }).map(([m, p]) => [m, `/email${p === '/' ? '' : p}`, '/email']));
   list.push(...routesOf('email.js', { from: split }).map(([m, p]) => [m, `/email-contacts${p === '/' ? '' : p}`, '/email-contacts']));
   list.push(['get', '', ''], ['get', '/activity', ''], ['get', '/subscription', ''], ['get', '/integrations', ''], ['get', '/sheet-backup', '']);
@@ -54,7 +60,9 @@ function workspaceRoutes() {
 // Fills a route's parameters with Business A's record IDs (":id" depends on the section).
 function fill(path, prefix, ids = A) {
   const byId = { '/checkouts': ids.checkout, '/google-sheets': ids.sheet, '/pixels': ids.pixel };
-  return path.replace(/:(\w+)/g, (_, name) => {
+  // ":action(apply|reject)": a fixed choice of words takes the first one.
+  return path.replace(/:(\w+)(?:\(([^)]*)\))?/g, (_, name, choices) => {
+    if (choices && /^[\w|-]+$/.test(choices)) return choices.split('|')[0];
     const v = name === 'id' ? byId[prefix] : ids[name];
     assert.ok(v !== undefined, `no Business A record for :${name} in ${prefix}${path}`);
     return String(v);
@@ -135,6 +143,18 @@ async function seed(ids, business, tag) {
   // Each business's connected ad account reports its own pixel (Tracking & Pixels can add it to that business only).
   ids.connectionId = await q("INSERT INTO ad_connections (business_id, ad_account_id, ad_account_name, token_enc, status, pixel_id, pixel_name) VALUES ($1, $2, $3, 'enc', 'verified', $4, $5) RETURNING id",
     [business, tag === 'Alpha' ? '111222333' : '444555666', `${tag}SecretAdAccount`, tag === 'Alpha' ? '777000111222333' : '888000444555666', `${tag}SecretPixel`]);
+  // Cloudy task, WordPress / WooCommerce store and prepared change, Telegram bot, chat and message batch.
+  ids.taskId = await q("INSERT INTO cloudy_tasks (business_id, title) VALUES ($1, $2) RETURNING id", [business, `${tag}SecretTask`]);
+  await pool.query("INSERT INTO wordpress_connections (business_id, site_url, auth_kind, login_enc, secret_enc, secret_hint, site_name, has_woocommerce, verified_at) VALUES ($1, $2, 'woocommerce_key', 'enc', 'enc', '…abcd', $3, true, now())",
+    [business, `https://${tag.toLowerCase()}-store.example.com`, `${tag}SecretStore`]);
+  ids.changeId = await q("INSERT INTO wordpress_changes (business_id, kind, target_type, target_id, target_name, before_value, after_value) VALUES ($1, 'regular_price', 'product', 11, $2, '10.00', '12.00') RETURNING id",
+    [business, `${tag}SecretStoreProduct`]);
+  await pool.query("INSERT INTO telegram_connections (business_id, token_enc, token_hint, bot_id, bot_username, hook_path, hook_secret_hash, webhook_status, verified_at) VALUES ($1, 'enc', '…wxyz', $2, $3, $4, 'hash', 'set', now())",
+    [business, tag === 'Alpha' ? 9001 : 9002, `${tag.toLowerCase()}secretbot`, `${tag}-hook-path-0123456789abcdef`]);
+  ids.chatId = await q("INSERT INTO telegram_chats (business_id, chat_id, kind, first_name) VALUES ($1, $2, 'customer', $3) RETURNING id", [business, tag === 'Alpha' ? 5001 : 5002, `${tag}SecretChatName`]);
+  ids.batch = `batch-${tag.toLowerCase()}-0123456789`;
+  await pool.query("INSERT INTO telegram_messages (business_id, chat_ref, kind, batch_id, text, status, source) VALUES ($1, $2, 'customer', $3, $4, 'proposed', 'owner')",
+    [business, ids.chatId, ids.batch, `${tag}SecretTelegramText`]);
   ids.userId = await q("INSERT INTO users (email, password_hash, name) VALUES ($1, 'x', 'Staff') RETURNING id", [`${tag.toLowerCase()}-staff@secret.test`]);
   await pool.query("INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, 'staff')", [business, ids.userId]);
 }
@@ -215,7 +235,7 @@ describe('every workspace route', () => {
   });
 
   test("A's own records open for A (the sweep is not passing because the routes are broken)", async () => {
-    for (const path of ['/orders/:orderId', '/products', '/landing-pages/:pageId', '/pixels', '/email-contacts', '/checkouts/:id']) {
+    for (const path of ['/orders/:orderId', '/products', '/landing-pages/:pageId', '/pixels', '/email-contacts', '/checkouts/:id', '/cloudy', '/wordpress', '/telegram']) {
       const prefix = `/${path.split('/')[1]}`;
       const res = await ownerA.get(`/businesses/${A.business}${fill(path, prefix)}`).expect(200);
       assert.ok(leaks(res.text).length > 0, `${path} shows A's data to A`);
