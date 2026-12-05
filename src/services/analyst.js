@@ -13,6 +13,7 @@
 // change a campaign go to Skyfly's approval workflow, and an approved recommendation is not executed by
 // Skyfly. Monitoring is rule-based (no AI cost) and only creates alerts.
 import { analysisData, listConnections, MetaError } from './metaAds.js';
+import { buyerQuality, buyerQualityForAI } from './buyerQuality.js';
 
 export class AnalystError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -178,7 +179,9 @@ Rules:
 - Product: Meta does not attribute purchases to products. skyfly_orders shows Skyfly's own orders by product for the same dates (real orders only); use it for product context only, never as ad attribution.
 - If partial_day is true, today's data is incomplete. If truncated is true, the account is very large: only the highest-spend ads and ad sets are included.
 - Plain, practical language for a busy business owner. 3 to 10 recommendations, most important first. priority_actions: 3 to 6 short imperative lines in order.
-${SECURITY_RULES}`;
+${SECURITY_RULES}
+
+Buyer quality: the data includes buyer_quality (real Skyfly orders tied to campaigns, ad sets and ads by their tags). Prefer what produces DELIVERED customers at a good cost per delivered customer, a high delivery rate and repeat customers over cheap clicks, leads or unconfirmed orders. Orders that are not tied to an ad must not be credited to any ad; if most orders are untagged, say the evidence is limited.`;
 
 // The business's own context (no customer data): profile, products, real-order totals by product.
 async function businessContext(pool, businessId, w, productId) {
@@ -431,6 +434,7 @@ export async function analyze(pool, config, { businessId, userId, engine = 'chat
     data = await analysisData(pool, config, businessId, acct.ad_account_id, { period, since, until, campaignId });
   } catch (err) { if (err instanceof MetaError) throw new AnalystError(err.message, err.status === 404 ? 404 : 409); throw err; }
   data.business = await businessContext(pool, businessId, data.window, productId);
+  data.buyer_quality = buyerQualityForAI(await buyerQuality(pool, businessId, { since: data.window.since, until: data.window.until, meta: data }));
   const { rows: [m] } = await pool.query('SELECT * FROM ad_monitor_settings WHERE business_id = $1', [businessId]);
   data.signals = signals(data, thresholdsOf(m));
   const scope = { period: data.period, since: data.window.since, until: data.window.until, campaign_id: data.campaign_filter, product_id: productId ? String(productId) : null };

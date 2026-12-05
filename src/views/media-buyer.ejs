@@ -120,6 +120,7 @@
   <% } %>
 
   <% if (tab === 'analysis') { const A = analysis; const mon = A.monitor || {}; const PL = { today: 'Today (so far)', yesterday: 'Yesterday', last_7d: 'Last 7 days', last_14d: 'Last 14 days', last_30d: 'Last 30 days' }; %>
+    <div class="notice" data-buyer-quality-link><strong>Buyer quality:</strong> which campaigns, ad sets and ads bring delivered, repeat customers and what each delivered customer costs. <a href="<%= mbBase %>/buyers">Open Buyer quality</a></div>
     <div class="card" data-analysis-form><h2>Analyze my campaigns</h2>
       <p class="muted">ChatGPT analyses the selected ad account's real Meta numbers (fetched fresh from Meta each time) and recommends what to keep, change or test, with the figures behind each point. It never changes anything in Meta: actions that would change a campaign go to Approvals.</p>
       <% if (!connection) { %><p>No Meta ad account connected yet. <a href="<%= mbBase %>?tab=settings">Connect one</a> first.</p>

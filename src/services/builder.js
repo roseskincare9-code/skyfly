@@ -12,6 +12,7 @@
 //      PENDING_REVIEW). The authorised amount becomes the business's approved daily spending limit.
 import { buildAccess, connectionHealth, connectionFor, performance, resolveIdentity, MetaError } from './metaAds.js';
 import { AnalystError, SECURITY_RULES, ENGINES, runEngines, wrapData, selectedAccount, latestAnalysis } from './analyst.js';
+import { URL_TAGS, buyerQuality, buyerQualityForAI, daysAgo } from './buyerQuality.js';
 
 export class BuildError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -47,7 +48,9 @@ export const PLAN_INSTRUCTIONS = `You are the media buyer inside Skyfly, buildin
 - Copy: primary_text (under 600 characters), headline (under 40), description (under 30), using real products and prices from the data. No invented testimonials, guarantees, discounts or medical claims; cosmetic products only claim appearance.
 - duration_days: the test length before deciding (usually 7). testing_strategy: what is tested and how a winner is chosen. optimization_strategy: what to change after the test, with numbers.
 - This is a plan: nothing is created until the owner approves the build, and nothing spends until the owner authorises the launch.
-${SECURITY_RULES}`;
+${SECURITY_RULES}
+
+Buyer quality: the data includes buyer_quality (real Skyfly orders tied to campaigns, ad sets and ads by their tags). Prefer what produces DELIVERED customers at a good cost per delivered customer, a high delivery rate and repeat customers over cheap clicks, leads or unconfirmed orders. Orders that are not tied to an ad must not be credited to any ad; if most orders are untagged, say the evidence is limited.`;
 
 function conforms(v, s) {
   if (s.enum && !s.enum.includes(v)) return false;
@@ -140,6 +143,7 @@ export async function generatePlan(pool, config, { businessId, userId, adAccount
     creative_library: ctx.images.map((i) => ({ id: String(i.id), kind: i.kind, name: i.name, notes: i.notes, review: i.ai_review?.slice(0, 300) ?? null })),
     last_30_days: perf.connected && !perf.error ? { totals: perf.totals, campaigns: perf.campaigns.slice(0, 20).map((c) => ({ name: c.name, status: c.status, objective: c.objective, stats: c.stats ?? null })) } : null,
     latest_analysis: latest ? { summary: latest.result.summary, priority_actions: latest.result.priority_actions } : null,
+    buyer_quality_last_60_days: buyerQualityForAI(await buyerQuality(pool, businessId, { since: daysAgo(60), until: daysAgo(0) }), 10),
     owner_note: String(note ?? '').slice(0, 500) || null,
   };
   const answers = await runEngines(config, [e], { instructions: PLAN_INSTRUCTIONS, input: wrapData('Write the campaign plan for this business.', data), schema: PLAN_SCHEMA, name: 'campaign_plan' }, validPlanShape);
@@ -290,7 +294,7 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
       for (const [j, a] of x.ads.entries()) {
         const aName = `${a.name} · ${tag}-a${i}-${j}`;
         const creative = await run(steps.find((st) => st.key === `creative:${i}:${j}`), 'adcreatives', aName, async () => (await acc.create('adcreatives', {
-          name: aName,
+          name: aName, url_tags: URL_TAGS, // orders from this ad carry its campaign / ad set / ad IDs (Buyer quality)
           object_story_spec: {
             page_id: page.id, ...(instagram ? { instagram_user_id: instagram.id } : {}),
             link_data: { image_hash: id(`image:${a.creative_id}`), link: plan.destination_url, message: a.primary_text, name: a.headline, description: a.description, call_to_action: { type: a.call_to_action, value: { link: plan.destination_url } } },

@@ -46,7 +46,7 @@ for (const [email, who] of USERS) {
   const staffOfTarget = own === T;
   const target = `${SKYFLY}/businesses/${T}/media-buyer`;
   await step(`${who}: cannot open the target business's Media Buyer, plan, build or account pages`, async () => {
-    const urls = [target, `${target}?tab=settings`, `${target}?tab=approvals`, ...(ITEM ? [`${target}/items/${ITEM}`] : []), `${target}/analysis`];
+    const urls = [target, `${target}?tab=settings`, `${target}?tab=approvals`, ...(ITEM ? [`${target}/items/${ITEM}`] : []), `${target}/analysis`, `${target}/buyers`];
     const res = [];
     for (const u of urls) {
       const r = await p.request.get(u, { maxRedirects: 0 });
@@ -87,7 +87,10 @@ for (const [email, who] of USERS) {
         ok(!body.includes(ACCT), `tab ${tab} shows act_${ACCT}`);
         if (ITEM) ok(!body.includes(`/items/${ITEM}"`), `tab ${tab} links plan #${ITEM}`);
       }
-      return `4 tabs of business #${own}: no act_${ACCT}${ITEM ? `, no plan #${ITEM}` : ''}`;
+      const bq = await p.request.get(`${SKYFLY}/businesses/${own}/media-buyer/buyers`, { maxRedirects: 0 });
+      ok(bq.status() === 200 && (await bq.text()).includes('data-buyer-quality'), `own Buyer quality page → HTTP ${bq.status()}`);
+      ok(!(await bq.text()).includes(ACCT), 'own Buyer quality page shows the target account');
+      return `4 tabs and Buyer quality of business #${own}: no act_${ACCT}${ITEM ? `, no plan #${ITEM}` : ''}`;
     });
   }
   await p.context().close();
