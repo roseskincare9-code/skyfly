@@ -640,3 +640,13 @@ describe('customer lifecycle journeys', () => {
     await other.get(`${base(B.one)}/customers`).expect((r) => assert.ok([403, 404].includes(r.status)));
   });
 });
+
+test('staff see customer segments but not the revenue report', async () => {
+  const staff = await signUp(app, { name: 'Shop Staff', email: 'staff@shop.test' });
+  const { rows: [u] } = await pool.query("SELECT id FROM users WHERE email = 'staff@shop.test'");
+  await pool.query("INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, 'staff') ON CONFLICT (business_id, user_id) DO UPDATE SET role = 'staff'", [B.one.id, u.id]);
+  const page = await staff.get(`${base(B.one)}/customers`).expect(200);
+  assert.match(page.text, /data-segments/);
+  assert.doesNotMatch(page.text, /data-retention/);
+  await staff.get(`${base(B.one)}/email`).expect(403);
+});

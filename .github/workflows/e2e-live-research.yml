@@ -13,10 +13,10 @@ on:
         description: Markets (optional)
         default: ''
       check:
-        description: Which live check (research = one Buyer Research run; audiences = one Audience Intelligence plan; strategy = one Claudia strategy)
+        description: Which live check (research = one Buyer Research run; audiences = one Audience Intelligence plan; strategy = one Claudia strategy; lifecycle = journeys as drafts, segments, reporting, subscription, roles — no AI)
         default: research
         type: choice
-        options: [research, audiences, strategy]
+        options: [research, audiences, strategy, lifecycle]
 permissions:
   contents: read
 jobs:
@@ -49,6 +49,11 @@ jobs:
       - name: One Claudia strategy on the demo test business (+ isolation)
         if: inputs.check == 'strategy'
         run: node test/e2e/live-strategy.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+      - name: Lifecycle journeys (drafts), segments, reporting, subscription and roles (no AI, nothing sent)
+        if: inputs.check == 'lifecycle'
+        run: node test/e2e/live-lifecycle.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Disable the live-test sign-in again

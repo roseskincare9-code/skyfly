@@ -36,7 +36,8 @@ export function insightRoutes({ pool }) {
           LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`, params),
       pool.query(`SELECT count(DISTINCT o.phone)::int AS n, count(DISTINCT o.phone) FILTER (WHERE o.phone IN (SELECT phone FROM orders WHERE business_id = $1 AND NOT is_test GROUP BY phone HAVING count(*) > 1))::int AS repeat FROM orders o WHERE ${where}`, params),
     ]);
-    const [segments, retention] = await Promise.all([segmentCounts(pool, req.business.id), retentionReport(pool, req.business.id)]);
+    // Revenue reporting follows the Analytics permission (owners and managers); staff see segments only.
+    const [segments, retention] = await Promise.all([segmentCounts(pool, req.business.id), res.locals.can('catalog') ? retentionReport(pool, req.business.id) : null]);
     res.render('customers', { active: 'customers', customers, total: count.n, repeat: count.repeat, q, page, pages: Math.max(1, Math.ceil(count.n / PAGE_SIZE)), segment, segments, SEGMENTS, retention });
   }));
 
