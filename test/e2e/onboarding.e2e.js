@@ -17,6 +17,7 @@ import { chromium, devices } from 'playwright-core';
 import { createPool } from '../../src/db.js';
 import { resetDatabase, testDatabaseUrl } from '../helpers.js';
 import { superAdminSignIn } from './admin-signin.js';
+import { signUpInBrowser } from './signup.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const shots = path.join(root, 'test/e2e/screenshots/onboarding');
@@ -38,7 +39,7 @@ const server = spawn('node', ['src/server.js'], {
   cwd: root,
   env: {
     ...process.env, PORT: '3104', NODE_ENV: 'development', DATABASE_URL: testDatabaseUrl(), SESSION_SECRET: 'e2e-secret',
-    ALLOW_SIGNUP: 'first', ALLOWED_ORIGINS: '', PUBLIC_BASE_URL: DASH, PAGES_BASE_URL: PAGES,
+    ALLOW_SIGNUP: 'first', AUTO_SETUP_LAROSE: 'false', ALLOWED_ORIGINS: '', PUBLIC_BASE_URL: DASH, PAGES_BASE_URL: PAGES,
     SKYFLY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   },
   stdio: ['ignore', 'inherit', 'inherit'],
@@ -60,9 +61,7 @@ try {
   const invites = {};
 
   await step('the platform admin signs up and creates two businesses, each with an invitation for its owner', async () => {
-    await admin.goto(`${DASH}/signup`);
-    await admin.fill('#name', 'Platform Owner'); await admin.fill('#email', 'platform@skyfly.test'); await admin.fill('#password', 'a-very-long-password');
-    await Promise.all([admin.waitForLoadState('load'), admin.click('button[type=submit]')]);
+    await signUpInBrowser(admin, DASH, { name: 'Platform Owner', email: 'platform@skyfly.test', password: 'a-very-long-password' });
     await superAdminSignIn(admin, DASH, 'platform@skyfly.test', 'a-very-long-password');
     for (const [key, name, email] of [['a', 'Glow Test Shop', 'owner-a@glow.test'], ['b', 'Second Test Shop', 'owner-b@second.test']]) {
       await admin.goto(`${DASH}/admin/businesses/new`);
