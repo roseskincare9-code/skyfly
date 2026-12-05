@@ -438,7 +438,9 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
   const replies = [];
   p3.on('requestfailed', (r) => { if (r.url().includes('/api/public/orders')) replies.push(`${r.method()} failed: ${r.failure()?.errorText}`); });
   p3.on('response', (r) => { if (r.url().includes('/api/public/orders')) replies.push(`${r.request().method()} ${r.status()}`); });
-  await p3.route(/\/api\/public\/orders(\?.*)?$/, (route) => (mode === 'fail'
+  await p3.route(/\/api\/public\/orders(\?.*)?$/, (route) => (route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': '*' } })
+    : mode === 'fail'
     ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'SERVER_ERROR', message: 'We could not save your order. Please try again in a moment.' }) })
     : route.fulfill({ status: 201, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': HOSTED ? '*' : 'https://roseskincare9-code.github.io' },
       body: JSON.stringify({ ok: true, saved: true, reference: ref, business: 'larose-nigeria', purchaseEventId: `purchase_${ref}`, total: 58000, currency: 'NGN', confirmationUrl: `${SKYFLY}/o/${ref}?t=simulated`, replayed: mode === 'replayed', test: false }) })));
