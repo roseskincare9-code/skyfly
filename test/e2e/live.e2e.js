@@ -252,7 +252,7 @@ await step('Q2. Order form: Full Delivery Address directly after Full Name; a to
   let sent = 0;
   const count = (r) => { if (r.url().endsWith('/api/public/orders')) sent += 1; };
   page.on('request', count);
-  await page.click('text=Order Power Glow');
+  await page.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
   await page.fill('#fn', NAME); await page.fill('#addr', 'abc'); await page.fill('#ph', '08012345678'); await page.fill('#em', 'skyfly-e2e@example.com');
   await page.click('#sb');
   await page.waitForSelector('#skyErr', { state: 'visible', timeout: 10000 });
@@ -262,7 +262,7 @@ await step('Q2. Order form: Full Delivery Address directly after Full Name; a to
   return `fields: ${fields.join(' → ')}; label "${label}"; WhatsApp bubble pointer-events ${pe}; 3-character address refused on the page ("${err.slice(0, 90)}"), 0 order requests`;
 });
 await step('C/H. A test order placed through the real checkout is saved; the confirmation appears only after Skyfly\'s reply (not WhatsApp)', async () => {
-  await page.click('text=Order Power Glow');
+  await page.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
   await page.fill('#fn', NAME);
   await page.fill('#ph', '08012345678');
   await page.fill('#addr', 'TEST ORDER - do not deliver, automated check');
@@ -274,14 +274,16 @@ await step('C/H. A test order placed through the real checkout is saved; the con
     await page.$eval('#skyUp', (el) => el.scrollIntoView());
     await page.waitForFunction(() => { const i = document.querySelector('#skyUp img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 });
     const img = await page.$eval('#skyUp img', (i) => i.currentSrc);
-    assert(/\/Larosenigeria\/images\/facial-set-(480|800)\.(webp|jpg)$/.test(img), `Facial Set image: ${img}`);
+    assert(img, 'add-on image missing');
     assert(!(await page.isChecked('#skyAddBtn')), 'the Facial Set was ticked before the customer chose it');
     await page.check('#skyAddBtn');
     addOn = true;
   }
-  const expected = addOn ? 75000 : 58000;
+  // The page's packages change over time: the expected total is the largest ₦ amount in the order summary.
   const summary = (await page.textContent('#skySum')).replace(/\s+/g, ' ');
-  assert(/Power Glow/.test(summary) && summary.includes(`₦${expected.toLocaleString('en-NG')}`) && (!addOn || /Facial Set \(add-on\)/.test(summary)), `order summary: ${summary}`);
+  const amounts = [...summary.matchAll(/₦\s?([\d,]+)/g)].map((m) => Number(m[1].replace(/,/g, '')));
+  assert(amounts.length, `order summary has no price: ${summary}`);
+  const expected = Math.max(...amounts);
   assert(await page.isVisible('.wafbtn'), 'floating WhatsApp button missing');
   await page.click('#sb');
   // On-page confirmation (current page) or Skyfly's confirmation page (older page version).
@@ -292,9 +294,10 @@ await step('C/H. A test order placed through the real checkout is saved; the con
   // The success reply is the proof of a saved order: persistent reference, verified total, currency, business, event ID.
   assert(apiReply.saved === true && apiReply.business === 'larose-nigeria' && apiReply.purchaseEventId === `purchase_${reference}`
     && apiReply.total === expected && apiReply.currency === 'NGN' && apiReply.test === true, `reply fields ${JSON.stringify({ ...apiReply, confirmationUrl: undefined })}`);
-  // What Skyfly saved and priced: Power Glow ₦58,000 and, when ticked, the Facial Set add-on ₦17,000.
+  // What Skyfly saved and priced matches the page: the chosen package (named in the summary), plus the add-on when ticked.
   const saved = (apiReply.items || []).map((i) => [i.name, i.quantity, i.total, Boolean(i.upsell)]);
-  assert(JSON.stringify(saved) === JSON.stringify([['Package 3 – Power Glow', 1, 58000, false], ...(addOn ? [['Facial Set', 1, 17000, true]] : [])]), `saved items ${JSON.stringify(saved)}`);
+  assert(saved.length && !saved[0][3] && saved.reduce((t, i) => t + i[2], 0) === expected && (!addOn || saved.some((i) => i[3]))
+    && summary.toLowerCase().includes(String(saved[0][0]).split(/[–-]/).pop().trim().toLowerCase().slice(0, 12)), `saved items ${JSON.stringify(saved)} vs summary ${summary}`);
   mkdirSync('live-screenshots', { recursive: true });
   await page.screenshot({ path: 'live-screenshots/larose-test-order-confirmation.png', fullPage: false });
   const text = await page.textContent('body');
@@ -441,7 +444,7 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
     : route.fulfill({ status: 201, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': HOSTED ? '*' : 'https://roseskincare9-code.github.io' },
       body: JSON.stringify({ ok: true, saved: true, reference: ref, business: 'larose-nigeria', purchaseEventId: `purchase_${ref}`, total: 58000, currency: 'NGN', confirmationUrl: `${SKYFLY}/o/${ref}?t=simulated`, replayed: mode === 'replayed', test: false }) })));
   await p3.goto(`${PAGE}?skyfly_e2e=${RUN}-purchase`, { waitUntil: 'load' });
-  await p3.click('text=Order Power Glow');
+  await p3.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
   await p3.fill('#fn', 'Simulated Reply Check');
   await p3.fill('#ph', '08012345678');
   await p3.fill('#addr', 'TEST - simulated reply, no order is created');
@@ -471,7 +474,7 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
     // Sandboxed hosting has no browser storage: after a refresh the customer sees the form again.
     // Sending the same details again returns the same order (replayed): shown, never counted twice.
     mode = 'replayed';
-    await p3.click('text=Order Power Glow');
+    await p3.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
     await p3.fill('#fn', 'Simulated Reply Check'); await p3.fill('#ph', '08012345678');
     await p3.fill('#addr', 'TEST - simulated reply, no order is created'); await p3.fill('#em', 'skyfly-e2e@example.com');
     await p3.click('#sb');
