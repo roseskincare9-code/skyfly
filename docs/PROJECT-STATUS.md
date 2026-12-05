@@ -46,7 +46,7 @@ Full report: `docs/readiness-followup-2026-12-05.md`.
 |----|--------|--------|
 | #124 | `/healthz` reports migrations; Verify deployment fails on any pending one | Merged `93cd959`; **live: 78 applied, latest `079_wordpress_telegram.sql`, 0 pending** |
 | #125 | Isolation sweep covers Cloudy, payments, WordPress and Telegram routes | Merged `6d383cc`; live 24 / 24 |
-| #126 | Browser end-to-end suites run in CI (9 / 9); two test-only fixes | See the PR |
+| #126 | Browser end-to-end suites run in CI on every PR; two test-only fixes | Merged `705268c`; CI 9 / 9 e2e and 819 / 819 unit tests |
 
 Live production checks on `6d383cc`:
 - onboarding readiness, run 47569855277: tenancy, three-business isolation, staff limits, Cloudy and media all pass. The checks needing email, Meta or owner secrets are blocked; one false failure was a test pattern, now fixed;
