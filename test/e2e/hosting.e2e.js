@@ -109,7 +109,10 @@ try {
   });
 
   await step('import a ZIP landing page from the dashboard', async () => {
-    await dash.goto(`${DASH}/businesses/1/landing-pages`);
+    const r = await dash.goto(`${DASH}/businesses/1/landing-pages`);
+    // If this ever fails again (seen once on CI), say where the browser actually was.
+    assert.ok(r.status() === 200 && await dash.locator('#imp-name').count() === 1,
+      `landing pages: HTTP ${r.status()} at ${dash.url()} — ${(await dash.title().catch(() => ''))}`);
     await dash.fill('#imp-name', 'Glow Promo');
     await dash.setInputFiles('#imp-file', zipPath);
     await dash.click('button:has-text("Upload")');
