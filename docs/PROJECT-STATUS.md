@@ -1,0 +1,63 @@
+# Skyfly — project status
+
+Last updated: 2026-12-05. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Every line below states what was checked and how. "Verified in production" means it was checked on the live
+server, not only in tests or by reading code.
+
+## Deployment recovery (2026-12-05)
+
+| # | Step | Status | Evidence |
+|---|------|--------|----------|
+| 0 | GitHub access | Done | Repository attached to the session; both branches pushed with no error |
+| 0 | Recover both branches | Done | `audit/platform-2026-12-05` and `feat/wordpress-telegram-connectors` matched the recovery bundle; no overlapping files; migration number 079 unused on `main`; test merge clean |
+| 1 | Publish audit branch, open PR | Done | PR #121 |
+| 2 | Checks and review for PR #121 | Passed | Tests workflow run 47560826457: 795 / 795 passed |
+| 3 | Merge PR #121 | Done | Squash-merged as `836dfab`, pinned to the tested commit |
+| 4 | Publish connectors branch, open PR | Done | PR #122 (rebased on `836dfab`) |
+| 5 | Checks and review for PR #122 | Passed | Tests workflow run 47561219698: 818 / 818 passed; local run 818 / 818; security review of credential storage, webhook authentication, SSRF guard, tenant isolation, staff permissions and approvals |
+| 6 | Merge PR #122 | Done | Squash-merged as `88c18ef`, pinned to the tested commit |
+| 7 | Deploy through the existing Render service | Done | Render auto-deploy (trigger `new_commit`) of `88c18ef` is **live** (Verify deployment run 47561627838). No new service or repository was created |
+| 8 | Production health | Verified in production | Re-checked after the live test's redeploy (Verify deployment run 47562121281): still `88c18ef`, all checks PASS; `GET /healthz` HTTP 200 `status ok` (app up, database connected); database `skyfly-db` available (basic_1gb, Frankfurt); all security checks of the verification script passed |
+| 8 | Database migrations | Applied (indirect evidence) | Render runs `npm run migrate` as the pre-deploy step and puts a deploy live only if it succeeds; `src/migrate.js` stops at the first failed migration. The `88c18ef` deploy went live, and the live WordPress and Telegram pages, which read the new tables, answer HTTP 200, and the minute background job reports its Telegram step (`"telegram":{"planned":0,"sent":0,...}`, last OK 2026-12-05 19:52 UTC), which queries the new tables. The read-only Database status workflow (run 47561852646) cannot list `schema_migrations` because the database refuses outside connections (IP allow list, by design) |
+| 9 | WordPress and Telegram, safe live test | Verified in production (8 / 8) | Live Buyer Research workflow, check `connectors`, run 47561890262 — see below |
+| 10 | This status file | Done | This file |
+
+### Live connector test (run 47561890262, https://getskyfly.com)
+
+Only the restricted live-test accounts and the labelled demo TEST business (#3) were used. Nothing was connected or
+saved, no message was sent to anyone, no store, product or order was touched, no AI was used, no money was spent.
+
+| Check | Result |
+|-------|--------|
+| Integrations page shows the WordPress / WooCommerce and Telegram cards | PASS |
+| Cloudy Command Center lists both connectors from their real state (`not_connected`), not as "planned" | PASS |
+| WordPress: private address `https://10.0.0.1` refused before any request ("That address is not a public website.") | PASS |
+| WordPress: public non-WordPress site (`https://example.com`) reached and refused ("Not found on the site."); nothing saved | PASS |
+| Telegram: an invented, well-formed bot token refused by Telegram itself — proves the server reaches api.telegram.org; nothing saved | PASS |
+| Telegram webhook: unknown address and missing secret both refused with HTTP 401 | PASS |
+| Both pages fit a 390 px phone screen (no sideways scrolling) | PASS |
+| Larose staff (orders only) get 403 on both pages; another business owner gets 404 on the demo business's pages | PASS |
+
+## What is live and what still needs the owner
+
+- **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
+  site is connected yet. Reading products, stock, orders and customers, and applying store changes, can be
+  verified in production only once a business connects its own site (owner action: create a WooCommerce REST key
+  — Read for reading only, Read/Write to apply approved changes — or a WordPress Application Password, and enter it
+  on the WordPress page).
+- **Telegram connector: deployed and verified in production up to the connection step.** No real bot is connected
+  yet. Linking an alerts chat, alerts and approved customer messages can be verified in production only once a
+  business connects its own bot (owner action: create a bot with @BotFather and enter its token on the Telegram
+  page; then link the team chat with the one-time code).
+- No customer message is ever sent without the owner's approval; store changes are applied only by the owner
+  (or, for low-impact order statuses, by Cloudy when the owner set WordPress to "Execute").
+
+## Known issues (not caused by this work)
+
+- The `packages` end-to-end pixel comparison fails on `main` before and after these changes (pre-existing).
+- Older open pull requests #83, #76 and #2 were left untouched.
+
+## Next
+
+Per the connector roadmap (docs/connectors.md): WhatsApp → Facebook Pages / Instagram → Shopify → Google Drive →
+HubSpot → TikTok → Google Ads → YouTube. Gmail stays deferred. No new connector is started until the owner asks.
