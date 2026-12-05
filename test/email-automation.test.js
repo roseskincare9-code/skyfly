@@ -600,6 +600,9 @@ describe('customer lifecycle journeys', () => {
 
   test('abandoned checkout: consenting customers get one email with a link back; it stops when they order; no consent or test checkouts get nothing', async () => {
     const id = ids['Abandoned checkout recovery'];
+    const view = await owner.get(`${base(B.one)}/email/automations/${id}`).expect(200);
+    assert.match(view.text, /data-purpose="marketing"/);
+    assert.doesNotMatch(view.text, /data-purpose="operational"/);
     await post(owner, B.one, `/email/automations/${id}/status`, { action: 'activate' });
     const yes = await abandon(B.one, 'Left@Customer.test', { phone: '+2348011112222' });
     const no = await abandon(B.one, 'noconsent-cart@customer.test', { consent: false, phone: '+2348011113333' });
