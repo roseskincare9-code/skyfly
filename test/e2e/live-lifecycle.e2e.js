@@ -49,7 +49,7 @@ await step('an abandoned-checkout journey requires marketing consent and has the
   const href = await p.locator('a', { hasText: 'Abandoned checkout recovery' }).first().getAttribute('href');
   await p.goto(`${SKYFLY}${href}`);
   const text = await p.locator('main').innerText();
-  ok(/Draft/.test(text), 'not a draft');
+  ok(/\bdraft\b/i.test(text) && /Activate/.test(text), 'not a draft');
   ok(/marketing/i.test(text), 'not marked as marketing');
   return 'draft · marketing (consent only)';
 });
