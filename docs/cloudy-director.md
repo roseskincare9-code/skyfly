@@ -142,4 +142,4 @@ The live check `test/e2e/live-director.e2e.js` is run by the workflow "Live Buye
 5. revokes the key;
 6. checks staff and other-business access.
 
-It makes no AI call, executes nothing and sends nothing.
+It makes one short AI request, a read-only instruction that proves the real model's tool loop. It executes nothing and sends nothing.
