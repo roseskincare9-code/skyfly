@@ -1,4 +1,4 @@
-# One live Buyer Research run on the demo TEST business (real OpenAI web search; a few searches). Manual only.
+# One live Buyer Research run or Audience Intelligence plan on the demo TEST business. Manual only.
 name: Live Buyer Research
 on:
   workflow_dispatch:
@@ -12,6 +12,11 @@ on:
       markets:
         description: Markets (optional)
         default: ''
+      check:
+        description: Which live check (research = one Buyer Research run; audiences = one Audience Intelligence plan)
+        default: research
+        type: choice
+        options: [research, audiences]
 permissions:
   contents: read
 jobs:
@@ -30,11 +35,17 @@ jobs:
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: One research run on the demo test business
+        if: inputs.check != 'audiences'
         run: node test/e2e/live-research.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
           QUESTION: ${{ inputs.question }}
           MARKETS: ${{ inputs.markets }}
+      - name: One audience plan on the demo test business (+ isolation)
+        if: inputs.check == 'audiences'
+        run: node test/e2e/live-audiences.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
       - name: Disable the live-test sign-in again
         if: always()
         run: node scripts/e2e-login.mjs disable
