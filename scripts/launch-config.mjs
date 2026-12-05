@@ -28,6 +28,21 @@ for (let cursor = null, i = 0; i < 20; i += 1) {
   cursor = page.length === 100 ? page.at(-1).cursor : null;
   if (!cursor) break;
 }
+// Settings can also come from environment groups linked to the service, and from secret files.
+const get = async (path) => {
+  const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${process.env.RENDER_API_KEY}`, Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  return res.ok ? res.json() : [];
+};
+for (const o of (await get('/owners?limit=20')).map((x) => x.owner ?? x)) {
+  for (const g of (await get(`/env-groups?ownerId=${encodeURIComponent(o.id)}&limit=100`)).map((x) => x.envGroup ?? x)) {
+    if (!(g.serviceLinks || []).some((l) => (l.id ?? l.serviceId) === SERVICE_ID)) continue;
+    const full = await get(`/env-groups/${g.id}`);
+    for (const e of (full.envVars || [])) if (e.key && String(e.value ?? '').trim()) names.add(e.key);
+    for (const f of (full.secretFiles || [])) if (f.name) names.add(f.name);
+  }
+}
+for (const f of (await get(`/services/${SERVICE_ID}/secret-files?limit=100`)).map((x) => x.secretFile ?? x)) if (f.name) names.add(f.name);
+console.log(`CONFIG  (service settings, linked environment groups and secret files: ${names.size} names found; values never read out)`);
 for (const [group, keys] of Object.entries(GROUPS)) {
   const set = keys.filter((k) => names.has(k));
   const status = set.length === keys.length ? 'READY' : set.length ? 'PARTIAL' : 'NOT SET';

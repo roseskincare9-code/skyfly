@@ -45,7 +45,14 @@ if (mode === 'disable') {
   console.log(`::add-mask::${password}`);
   await render(`/services/${svc.id}/env-vars/${KEY}`, { method: 'PUT', body: { value: await hashPassword(password) } });
   const deploy = await render(`/services/${svc.id}/deploys`, { method: 'POST', body: { clearCache: 'do_not_clear' } });
-  const id = (deploy.deploy ?? deploy).id;
+  // Render answers with no body when a deploy is already running (e.g. right after a merge): follow that one.
+  let id = deploy ? (deploy.deploy ?? deploy).id : null;
+  for (let i = 0; !id && i < 6; i += 1) {
+    const [latest] = await render(`/services/${svc.id}/deploys?limit=1`);
+    id = (latest?.deploy ?? latest)?.id ?? null;
+    if (!id) await sleep(5000);
+  }
+  if (!id) throw new Error('No deploy found to wait for');
   console.log(`Redeploying so the new setting is used (deploy ${id})…`);
   let status = '';
   for (let i = 0; i < 90 && !['live', 'build_failed', 'update_failed', 'canceled', 'deactivated'].includes(status); i += 1) {

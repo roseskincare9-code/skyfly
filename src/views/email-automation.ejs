@@ -38,7 +38,7 @@
     <form class="card" method="post" action="<%= base %>/email/automations/<%= a.id %>/steps/<%= s.id %>">
       <%- include('partials/csrf') %>
       <div class="row" style="justify-content:space-between"><strong>Day <%= s.delay_days %> at <%= String(s.send_hour).padStart(2, '0') %>:00 (<%= business.timezone %>)</strong>
-        <span class="muted"><%= s.sent %> sent · <%= s.queued %> queued</span></div>
+        <span class="muted"><span class="pill <%= s.purpose === 'marketing' ? 'pending' : '' %>" data-purpose="<%= s.purpose %>"><%= s.purpose === 'marketing' ? 'Marketing — only customers who agreed' : 'Service email' %></span> · <%= s.sent %> sent · <%= s.queued %> queued</span></div>
       <p style="margin:6px 0"><a href="<%= base %>/email/templates/<%= s.template_id %>"><%= s.template_name %></a> — <span class="muted"><%= s.subject %></span></p>
       <div class="row">
         <label>Day <input name="delay_days" type="number" min="0" max="365" value="<%= s.delay_days %>" style="width:90px"></label>
