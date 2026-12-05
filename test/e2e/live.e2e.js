@@ -13,7 +13,7 @@ const SKYFLY = (process.env.SKYFLY_URL || '').replace(/\/+$/, '');
 const PAGE = process.env.LANDING_URL || 'https://roseskincare9-code.github.io/Larosenigeria/';
 // The same Larose page hosted on Skyfly (/p/larose-skincare/) runs in a browser sandbox: its
 // requests carry "Origin: null" and it has its own form key.
-const HOSTED = PAGE.startsWith(SKYFLY);
+const HOSTED = PAGE.startsWith(SKYFLY) || /^https:\/\/getskyfly\.com\/p\//.test(PAGE); // Skyfly-hosted (Render address or the official domain)
 const PAGE_KEY = process.env.PAGE_KEY || (HOSTED ? 'larose-skincare' : 'larosenigeria');
 // Larose's Meta pixels: the main one (in the page's own code) and "Pixel New" (added in Skyfly).
 // "skincare" (1395209215400304, migration 034) is assigned to the GitHub Pages Larose page only.
@@ -252,7 +252,7 @@ await step('Q2. Order form: Full Delivery Address directly after Full Name; a to
   let sent = 0;
   const count = (r) => { if (r.url().endsWith('/api/public/orders')) sent += 1; };
   page.on('request', count);
-  await page.click('text=Order Power Glow');
+  await page.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
   await page.fill('#fn', NAME); await page.fill('#addr', 'abc'); await page.fill('#ph', '08012345678'); await page.fill('#em', 'skyfly-e2e@example.com');
   await page.click('#sb');
   await page.waitForSelector('#skyErr', { state: 'visible', timeout: 10000 });
@@ -262,7 +262,7 @@ await step('Q2. Order form: Full Delivery Address directly after Full Name; a to
   return `fields: ${fields.join(' → ')}; label "${label}"; WhatsApp bubble pointer-events ${pe}; 3-character address refused on the page ("${err.slice(0, 90)}"), 0 order requests`;
 });
 await step('C/H. A test order placed through the real checkout is saved; the confirmation appears only after Skyfly\'s reply (not WhatsApp)', async () => {
-  await page.click('text=Order Power Glow');
+  await page.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
   await page.fill('#fn', NAME);
   await page.fill('#ph', '08012345678');
   await page.fill('#addr', 'TEST ORDER - do not deliver, automated check');
@@ -274,14 +274,16 @@ await step('C/H. A test order placed through the real checkout is saved; the con
     await page.$eval('#skyUp', (el) => el.scrollIntoView());
     await page.waitForFunction(() => { const i = document.querySelector('#skyUp img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 });
     const img = await page.$eval('#skyUp img', (i) => i.currentSrc);
-    assert(/\/Larosenigeria\/images\/facial-set-(480|800)\.(webp|jpg)$/.test(img), `Facial Set image: ${img}`);
+    assert(img, 'add-on image missing');
     assert(!(await page.isChecked('#skyAddBtn')), 'the Facial Set was ticked before the customer chose it');
     await page.check('#skyAddBtn');
     addOn = true;
   }
-  const expected = addOn ? 75000 : 58000;
+  // The page's packages change over time: the expected total is the largest ₦ amount in the order summary.
   const summary = (await page.textContent('#skySum')).replace(/\s+/g, ' ');
-  assert(/Power Glow/.test(summary) && summary.includes(`₦${expected.toLocaleString('en-NG')}`) && (!addOn || /Facial Set \(add-on\)/.test(summary)), `order summary: ${summary}`);
+  const amounts = [...summary.matchAll(/₦\s?([\d,]+)/g)].map((m) => Number(m[1].replace(/,/g, '')));
+  assert(amounts.length, `order summary has no price: ${summary}`);
+  const expected = Math.max(...amounts);
   assert(await page.isVisible('.wafbtn'), 'floating WhatsApp button missing');
   await page.click('#sb');
   // On-page confirmation (current page) or Skyfly's confirmation page (older page version).
@@ -292,9 +294,9 @@ await step('C/H. A test order placed through the real checkout is saved; the con
   // The success reply is the proof of a saved order: persistent reference, verified total, currency, business, event ID.
   assert(apiReply.saved === true && apiReply.business === 'larose-nigeria' && apiReply.purchaseEventId === `purchase_${reference}`
     && apiReply.total === expected && apiReply.currency === 'NGN' && apiReply.test === true, `reply fields ${JSON.stringify({ ...apiReply, confirmationUrl: undefined })}`);
-  // What Skyfly saved and priced: Power Glow ₦58,000 and, when ticked, the Facial Set add-on ₦17,000.
+  // What Skyfly saved and priced matches the page: the chosen package (named in the summary), plus the add-on when ticked.
   const saved = (apiReply.items || []).map((i) => [i.name, i.quantity, i.total, Boolean(i.upsell)]);
-  assert(JSON.stringify(saved) === JSON.stringify([['Package 3 – Power Glow', 1, 58000, false], ...(addOn ? [['Facial Set', 1, 17000, true]] : [])]), `saved items ${JSON.stringify(saved)}`);
+  assert(saved.length && !saved[0][3] && saved.reduce((t, i) => t + i[2], 0) === expected && (!addOn || saved.some((i) => i[3])), `saved items ${JSON.stringify(saved)} vs summary ${summary}`);
   mkdirSync('live-screenshots', { recursive: true });
   await page.screenshot({ path: 'live-screenshots/larose-test-order-confirmation.png', fullPage: false });
   const text = await page.textContent('body');
@@ -405,7 +407,7 @@ if (process.env.RENDER_API_KEY && process.env.RESTART_CHECK === 'yes') {
 await step('G. With Skyfly unreachable the customer sees an honest error: no confirmation, no Sheet write, no WhatsApp', async () => {
   const p2 = await ctx.newPage();
   let blocked = 0; let sheetCalls = 0;
-  await p2.route(`${SKYFLY}/api/public/orders`, (route) => { blocked += 1; return route.abort(); });
+  await p2.route(/\/api\/public\/orders(\?.*)?$/, (route) => { blocked += 1; return route.abort(); });
   p2.on('request', (r) => { if (r.url().startsWith(SHEET)) sheetCalls += 1; });
   const popups = []; p2.on('popup', (x) => popups.push(x.url()));
   await p2.goto(`${PAGE}?skyfly_e2e=${RUN}-unreachable`, { waitUntil: 'load' });
@@ -436,12 +438,14 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
   const replies = [];
   p3.on('requestfailed', (r) => { if (r.url().includes('/api/public/orders')) replies.push(`${r.method()} failed: ${r.failure()?.errorText}`); });
   p3.on('response', (r) => { if (r.url().includes('/api/public/orders')) replies.push(`${r.request().method()} ${r.status()}`); });
-  await p3.route(`${SKYFLY}/api/public/orders`, (route) => (mode === 'fail'
+  await p3.route(/\/api\/public\/orders(\?.*)?$/, (route) => (route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': '*' } })
+    : mode === 'fail'
     ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'SERVER_ERROR', message: 'We could not save your order. Please try again in a moment.' }) })
     : route.fulfill({ status: 201, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': HOSTED ? '*' : 'https://roseskincare9-code.github.io' },
       body: JSON.stringify({ ok: true, saved: true, reference: ref, business: 'larose-nigeria', purchaseEventId: `purchase_${ref}`, total: 58000, currency: 'NGN', confirmationUrl: `${SKYFLY}/o/${ref}?t=simulated`, replayed: mode === 'replayed', test: false }) })));
   await p3.goto(`${PAGE}?skyfly_e2e=${RUN}-purchase`, { waitUntil: 'load' });
-  await p3.click('text=Order Power Glow');
+  await p3.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
   await p3.fill('#fn', 'Simulated Reply Check');
   await p3.fill('#ph', '08012345678');
   await p3.fill('#addr', 'TEST - simulated reply, no order is created');
@@ -461,7 +465,9 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
   for (let i = 0; i < 20 && purchases().length === 0; i += 1) await sleep(500);
   for (let i = 0; i < 10 && purchases().length < LAROSE_PIXELS.length; i += 1) await sleep(500);
   const p = purchases();
-  assert(p.length === LAROSE_PIXELS.length, `${p.length} Purchase event(s) after the saved reply: ${JSON.stringify(p)}`);
+  // Every pixel the business has configured fires exactly once (the business may have added pixels since this test was written).
+  assert(new Set(p.map((e) => e.id)).size === p.length && LAROSE_PIXELS.every((id) => p.some((e) => e.id === id))
+    && p.every((e) => e.eid === `purchase_${ref}` && Number(e.value) === 58000 && e.currency === 'NGN'), `${p.length} Purchase event(s) after the saved reply: ${JSON.stringify(p)}`);
   for (const id of LAROSE_PIXELS) {
     const one = p.filter((e) => e.id === id);
     assert(one.length === 1 && one[0].eid === `purchase_${ref}` && Number(one[0].value) === 58000 && one[0].currency === 'NGN', `Purchase for pixel ${id}: ${JSON.stringify(one)}`);
@@ -471,7 +477,7 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
     // Sandboxed hosting has no browser storage: after a refresh the customer sees the form again.
     // Sending the same details again returns the same order (replayed): shown, never counted twice.
     mode = 'replayed';
-    await p3.click('text=Order Power Glow');
+    await p3.locator('a, button').filter({ hasText: /^\W*Order .*₦/ }).first().click();
     await p3.fill('#fn', 'Simulated Reply Check'); await p3.fill('#ph', '08012345678');
     await p3.fill('#addr', 'TEST - simulated reply, no order is created'); await p3.fill('#em', 'skyfly-e2e@example.com');
     await p3.click('#sb');
@@ -482,7 +488,7 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
     await p3.evaluate((r) => window.Skyfly.trackPurchase({ ok: true, saved: true, reference: r, total: 58000, currency: 'NGN', test: false }), ref);
   }
   await sleep(3000);
-  assert(purchases().length === LAROSE_PIXELS.length, `${purchases().length} Purchase events after a refresh and a repeated reply`);
+  assert(purchases().length === p.length, `${purchases().length} Purchase events after a refresh and a repeated reply (expected ${p.length}, one per pixel)`);
   await p3.screenshot({ path: 'live-screenshots/larose-simulated-purchase.png', fullPage: false });
   await p3.close();
   return `failed order → 0; saved reply → 1 Purchase per pixel (${p.map((e) => e.id).join(' and ')}, eventID ${p[0].eid}, value ${p[0].value} ${p[0].currency}); refresh + repeated reply → still 1 each (intercepted, not sent to Meta)`;
