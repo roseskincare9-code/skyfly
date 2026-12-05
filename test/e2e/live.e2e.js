@@ -488,7 +488,7 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
     await p3.evaluate((r) => window.Skyfly.trackPurchase({ ok: true, saved: true, reference: r, total: 58000, currency: 'NGN', test: false }), ref);
   }
   await sleep(3000);
-  assert(purchases().length === LAROSE_PIXELS.length, `${purchases().length} Purchase events after a refresh and a repeated reply`);
+  assert(purchases().length === p.length, `${purchases().length} Purchase events after a refresh and a repeated reply (expected ${p.length}, one per pixel)`);
   await p3.screenshot({ path: 'live-screenshots/larose-simulated-purchase.png', fullPage: false });
   await p3.close();
   return `failed order → 0; saved reply → 1 Purchase per pixel (${p.map((e) => e.id).join(' and ')}, eventID ${p[0].eid}, value ${p[0].value} ${p[0].currency}); refresh + repeated reply → still 1 each (intercepted, not sent to Meta)`;
