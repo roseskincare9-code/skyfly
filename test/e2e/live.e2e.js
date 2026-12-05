@@ -13,7 +13,7 @@ const SKYFLY = (process.env.SKYFLY_URL || '').replace(/\/+$/, '');
 const PAGE = process.env.LANDING_URL || 'https://roseskincare9-code.github.io/Larosenigeria/';
 // The same Larose page hosted on Skyfly (/p/larose-skincare/) runs in a browser sandbox: its
 // requests carry "Origin: null" and it has its own form key.
-const HOSTED = PAGE.startsWith(SKYFLY);
+const HOSTED = PAGE.startsWith(SKYFLY) || /^https:\/\/getskyfly\.com\/p\//.test(PAGE); // Skyfly-hosted (Render address or the official domain)
 const PAGE_KEY = process.env.PAGE_KEY || (HOSTED ? 'larose-skincare' : 'larosenigeria');
 // Larose's Meta pixels: the main one (in the page's own code) and "Pixel New" (added in Skyfly).
 // "skincare" (1395209215400304, migration 034) is assigned to the GitHub Pages Larose page only.
