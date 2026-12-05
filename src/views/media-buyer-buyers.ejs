@@ -1,0 +1,64 @@
+<%- include('partials/head', { title: 'Buyer quality' }) %>
+<%- include('partials/nav') %>
+<%
+  const r = report; const t = r.totals; const fm = r.from_meta; const cur = r.currency;
+  const num = (v, dg = 2) => v == null ? '—' : Number(v).toLocaleString('en-NG', { maximumFractionDigits: dg });
+  const money = (v) => v == null ? '—' : `${cur} ${num(v)}`;
+  const perCur = (m) => { const e = Object.entries(m || {}); return e.length ? e.map(([c, v]) => `${c} ${num(v)}`).join(' + ') : '—'; };
+  const pct = (v) => v == null ? '—' : `${Math.round(v * 100)}%`;
+  const label = (x) => x.name ? `${x.name}` : `ID ${x.id}`;
+  const table = (title, list, key) => ({ title, list, key });
+%>
+<main data-buyer-quality>
+  <p><a href="<%= mbBase %>?tab=analysis">← Media Buyer</a></p>
+  <div class="page-head"><div><h1>Buyer quality</h1>
+    <p class="muted">Which campaigns, ad sets and ads bring <strong>real buyers</strong>: delivered orders, repeat customers and the cost of each delivered customer, not just clicks or leads.</p></div></div>
+
+  <form method="get" action="<%= mbBase %>/buyers" class="card" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+    <label>From <input type="date" name="since" value="<%= r.window.since %>"></label>
+    <label>To <input type="date" name="until" value="<%= r.window.until %>"></label>
+    <% if (accounts.length > 1) { %><label>Spend from <select name="account"><% accounts.forEach((a) => { %><option value="<%= a.ad_account_id %>" <%= account && a.ad_account_id === account.ad_account_id ? 'selected' : '' %>>act_<%= a.ad_account_id %><%= a.ad_account_name ? ` · ${a.ad_account_name}` : '' %></option><% }) %></select></label><% } %>
+    <button class="btn secondary" type="submit">Show</button>
+  </form>
+
+  <% if (!account) { %><div class="notice" data-no-account>No Meta ad account is connected, so spend and costs are not shown. Orders are still counted below.</div><% } %>
+
+  <div class="card" data-totals><h2>All orders · <%= r.window.since %> → <%= r.window.until %></h2>
+    <div class="grid">
+      <div class="stat"><div class="n" data-orders><%= t.orders %></div><div class="l">Orders (all channels)</div></div>
+      <div class="stat"><div class="n" data-delivered><%= t.delivered %></div><div class="l">Delivered · delivery rate <%= pct(t.delivery_rate) %></div></div>
+      <div class="stat"><div class="n" data-cancelled><%= t.cancelled %> / <%= t.returned %></div><div class="l">Cancelled / returned · <%= t.open %> still open</div></div>
+      <div class="stat"><div class="n" data-revenue><%= perCur(t.revenue) %></div><div class="l">Revenue (delivered orders only)</div></div>
+      <div class="stat"><div class="n" data-customers><%= t.delivered_customers %></div><div class="l">Delivered customers · <%= t.repeat_customers %> repeat</div></div>
+    </div>
+  </div>
+
+  <div class="card" data-from-meta><h2>From Facebook / Instagram</h2>
+    <div class="grid">
+      <div class="stat"><div class="n"><%= money(fm.spend) %></div><div class="l">Meta spend</div></div>
+      <div class="stat"><div class="n"><%= fm.orders %> → <%= fm.delivered %></div><div class="l">Orders → delivered</div></div>
+      <div class="stat"><div class="n" data-cpdc><%= money(fm.cost_per_delivered_customer) %></div><div class="l">Cost per delivered customer</div></div>
+      <div class="stat"><div class="n"><%= fm.delivered_roas == null ? '—' : `${num(fm.delivered_roas)}×` %></div><div class="l">Delivered revenue ÷ spend</div></div>
+    </div>
+    <p class="muted" style="font-size:13px">Orders with any Facebook/Instagram evidence, tagged to an ad or not, against all Meta spend for these dates.</p>
+  </div>
+
+  <div class="card" data-attribution><h2>How sure is the link to an ad?</h2>
+    <table><thead><tr><th>Evidence</th><th>Orders</th></tr></thead><tbody>
+    <% r.attribution.forEach((a) => { %><tr data-level="<%= a.level %>"><td><%= a.label %></td><td><%= a.orders %></td></tr><% }) %>
+    </tbody></table>
+  </div>
+
+  <% [table('Campaigns', r.campaigns, 'campaign'), table('Ad sets', r.adsets, 'adset'), table('Ads', r.ads, 'ad')].forEach((g) => { %>
+  <div class="card" data-table="<%= g.key %>"><h2><%= g.title %></h2>
+    <% if (!g.list.length) { %><p class="muted">No <%= g.title.toLowerCase() %> with spend or tagged orders in these dates.</p><% } else { %>
+    <div style="overflow-x:auto"><table><thead><tr><th><%= g.title.slice(0, -1) %></th><th>Spend</th><th>Orders</th><th>Delivered</th><th>Cancelled / returned</th><th>Delivery rate</th><th>Delivered customers</th><th>Repeat</th><th>Revenue (delivered)</th><th>Cost per delivered customer</th></tr></thead><tbody>
+      <% g.list.forEach((x) => { %><tr data-row="<%= x.id %>"><td><%= label(x) %><br><span class="muted" style="font-size:12px"><%= x.id %></span></td><td><%= money(x.spend) %></td><td><%= x.orders %></td><td><%= x.delivered %></td><td><%= x.cancelled %> / <%= x.returned %></td><td><%= pct(x.delivery_rate) %></td><td><%= x.delivered_customers %></td><td><%= x.repeat_customers %></td><td><%= perCur(x.revenue) %></td><td><%= x.spend != null && !x.delivered_customers && x.spend > 0 ? 'no delivered customers yet' : money(x.cost_per_delivered_customer) %></td></tr><% }) %>
+    </tbody></table></div><% } %>
+  </div>
+  <% }) %>
+
+  <div class="card" data-notes><h2>How this is counted</h2><ul><% r.notes.forEach((n) => { %><li><%= n %></li><% }) %></ul>
+    <p class="muted" style="font-size:13px">This page only reads orders; it never changes them. Cloudy, Performance Analysis and the campaign plan writer use the same figures.</p></div>
+</main>
+</body></html>

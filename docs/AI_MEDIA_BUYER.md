@@ -152,3 +152,20 @@ How the flow is protected:
   - Age/gender, country and region breakdowns.
   - Skyfly's own orders shown separately from Meta-reported numbers.
 - **Signals:** audiences or locations that spend 20% or more with no results, landing pages with views but no add-to-cart or checkout, and active ad sets with identical targeting. All are recommendations only, and any change needs approval.
+
+## Buyer quality (Buyer Intelligence, step 1)
+
+Media Buyer → Performance Analysis → **Buyer quality** (`/businesses/:id/media-buyer/buyers`) shows, for a date range,
+which campaigns, ad sets and ads brought real buyers: orders, delivered, cancelled/returned, delivery rate, revenue
+(delivered orders only, per currency), delivered and repeat customers, spend and **cost per delivered customer**.
+
+- **Tags.** Every ad Skyfly builds carries Meta dynamic URL tags (`URL_TAGS` in `src/services/buyerQuality.js`):
+  `utm_campaign={{campaign.id}}`, `utm_term={{adset.id}}`, `utm_content={{ad.id}}`, plus source and placement.
+  The hosted-page SDK already saves `utm_*`, the click ID and the landing address on each order.
+- **Attribution** uses the strongest evidence only: ad ID → ad set ID → campaign ID or exact campaign name →
+  "from Facebook/Instagram, ad unknown" (click ID, source or referrer) → entered manually → no evidence.
+  Nothing is guessed; older orders are read from their saved landing address when it has tags.
+- **Read only.** The report never writes to orders. Repeat customer = same phone with 2+ delivered orders.
+- **Used by the AI** with no extra Meta or AI calls: Performance Analysis (same dates, spend from the data it already
+  fetched), Cloudy (last 30 days) and the campaign plan writer (last 60 days) receive a summary without phone
+  numbers, names or order references, with instructions to favour delivered customers over cheap clicks or leads.

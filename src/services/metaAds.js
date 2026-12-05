@@ -293,6 +293,24 @@ export async function analysisData(pool, config, businessId, adAccountId, { peri
   };
 }
 
+// Spend per ad (with its ad set and campaign) for a date range: the Buyer quality page's only Meta reads (two).
+export async function spendByAd(pool, config, businessId, adAccountId, { since, until }) {
+  const c = await connectionFor(pool, businessId, adAccountId);
+  if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
+  if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
+  const token = tokenOf(config, c);
+  const act = `act_${c.ad_account_id}`;
+  const [acct, ins] = await Promise.all([
+    graph(config, token, act, { params: { fields: 'name,currency' } }),
+    graph(config, token, `${act}/insights`, { params: { level: 'ad', time_range: { since, until }, fields: 'campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend', limit: '500' } }),
+  ]);
+  return {
+    account: { id: c.ad_account_id, name: acct.name ?? c.ad_account_name, currency: acct.currency ?? c.currency },
+    ads: (ins.data ?? []).map((r) => ({ id: r.ad_id, name: r.ad_name, adset_id: r.adset_id, adset_name: r.adset_name, campaign_id: r.campaign_id, campaign_name: r.campaign_name, spend: Number(r.spend) || 0 })),
+    truncated: Boolean(ins.paging?.next),
+  };
+}
+
 // Campaign names for the analysis scope picker (one read; empty if Meta is unavailable).
 export async function listCampaigns(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);

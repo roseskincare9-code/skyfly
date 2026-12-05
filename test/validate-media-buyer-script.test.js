@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { setup, resetDatabase, csrfToken, signUp, openClientSignup } from './helpers.js';
+import { URL_TAGS } from '../src/services/buyerQuality.js';
 
 const run = promisify(execFile);
 const meta = { calls: [], objects: {}, seq: 9000 };
@@ -38,7 +39,7 @@ const metaServer = createServer(async (req, res) => {
 });
 const ai = { calls: 0 };
 const openai = createServer(async (req, res) => {
-  let raw = ''; for await (const c of req) raw += c; ai.calls += 1;
+  let raw = ''; for await (const c of req) raw += c; ai.calls += 1; ai.last = raw;
   const ad = (n) => ({ name: `Ad ${n}`, angle: 'a', creative_id: '', creative_brief: 'b', primary_text: 'Glow serum. UK delivery.', headline: 'Glow', description: 'Order now', call_to_action: 'SHOP_NOW' });
   const set = (n) => ({ name: `Set ${n}`, audience_hypothesis: 'h', daily_budget: 5000, country: 'GB', cities: [], age_min: 25, age_max: 55, gender: 'women', advantage_audience: false, ads: [ad(1), ad(2)] });
   const plan = { name: 'Laros UK test', objective: 'OUTCOME_SALES', conversion_event: 'PURCHASE', rationale: 'r', why_this_structure: 'w', destination_url: 'https://example.com/', duration_days: 7, testing_strategy: 't', optimization_strategy: 'o', ad_sets: [set(1), set(2)] };
@@ -94,6 +95,8 @@ test('check → identity → plan → build → sync: one PAUSED campaign at the
   assert.deepEqual(s.body.promoted_object, { pixel_id: '1395209215400304', custom_event_type: 'PURCHASE' });
   assert.equal(cr.body.object_story_spec.page_id, '102496176129132'); assert.equal(cr.body.object_story_spec.instagram_user_id, '17841454387855472');
   assert.equal(cr.body.object_story_spec.link_data.link, 'https://getskyfly.com/p/larose-uk/');
+  assert.equal(cr.body.url_tags, URL_TAGS, 'the ad carries the campaign / ad set / ad tags (Buyer quality)');
+  assert.match(ai.last, /buyer_quality_last_60_days/, 'the plan writer is given real buyer quality');
   assert.ok(meta.calls.every((c) => c.method !== 'POST' || !c.body?.status || c.body.status === 'PAUSED'), 'nothing activated');
   const { rows: [img] } = await pool.query('SELECT mime FROM ad_creatives WHERE business_id = $1', [biz]);
   assert.equal(img.mime, 'image/jpeg', 'WebP page image converted for Meta');

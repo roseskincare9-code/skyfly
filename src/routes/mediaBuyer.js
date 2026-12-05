@@ -11,7 +11,8 @@ import { ask, generate, reviewCreative, cloudyReady, cloudyProvider, cloudyHandl
 import { analyze, analystReady, AnalystError, META_CHANGING, ENGINES, recommendationsOf } from '../services/analyst.js';
 import { prepareAction, executeAction, ActionError } from '../services/actions.js';
 import { runWhatsAppAudit, importLeads, leadLogSummary } from '../services/whatsapp.js';
-import { connectionHealth, setIdentity } from '../services/metaAds.js';
+import { connectionHealth, setIdentity, spendByAd } from '../services/metaAds.js';
+import { buyerQuality, LEVELS as BUYER_LEVELS, daysAgo } from '../services/buyerQuality.js';
 import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext } from '../services/builder.js';
 import { startLogin, pendingGrant, connectFromGrant, cancelGrant, refreshDiscovery, metaLoginReady, metaLoginMissing, redirectUri } from '../services/metaLogin.js';
 import { onboardingState, onboardingTurn, completeOnboarding, startAutoWorkflow, engineFor, FIELDS as ONBOARDING_FIELDS } from '../services/mbOnboarding.js';
@@ -265,6 +266,24 @@ export function mediaBuyerRoutes({ pool, config }) {
     const { rows: [a] } = await pool.query('SELECT * FROM ad_analyses WHERE id = $1 AND business_id = $2', [req.params.analysisId, req.business.id]);
     return a ?? null;
   };
+  // Buyer quality: real buyers per campaign / ad set / ad for a date range (orders are only read). Spend comes
+  // from this business's own selected ad account (two Meta reads); without it the page still shows the orders.
+  router.get('/buyers', asyncHandler(async (req, res) => {
+    const day = (v, d) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : d);
+    let since = day(req.query.since, daysAgo(30)); let until = day(req.query.until, daysAgo(0));
+    if (since > until) [since, until] = [until, since];
+    if ((Date.parse(until) - Date.parse(since)) / 86400000 > 366) since = new Date(Date.parse(until) - 366 * 86400000).toISOString().slice(0, 10);
+    const accounts = await listConnections(pool, req.business.id);
+    const sel = accounts.find((a) => a.ad_account_id === String(req.query.account ?? '')) ?? accounts.find((a) => a.selected) ?? accounts[0] ?? null;
+    let meta = null; let metaError = null;
+    if (sel) {
+      try { meta = await spendByAd(pool, config, req.business.id, sel.ad_account_id, { since, until }); } catch (err) { if (!(err instanceof MetaError)) throw err; metaError = err.message; }
+    }
+    const report = await buyerQuality(pool, req.business.id, { since, until, meta, metaError });
+    res.set('Cache-Control', 'no-store');
+    res.render('media-buyer-buyers', { active: 'mediabuyer', mbBase: base(req), report, accounts, account: sel, levels: BUYER_LEVELS });
+  }));
+
   router.get('/analysis/:analysisId', asyncHandler(async (req, res) => {
     const a = await loadAnalysis(req);
     if (!a) return res.status(404).render('error', { message: 'Not found.' });
