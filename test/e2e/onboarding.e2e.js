@@ -157,7 +157,8 @@ try {
     await p.context().clearCookies();
     await p.goto(`${DASH}/login`);
     await p.fill('#email', 'owner-a@glow.test'); await p.fill('#password', 'another-long-password');
-    await Promise.all([p.waitForLoadState('load'), p.click('button[type=submit]')]);
+    // Wait until the sign-in has finished (the login page is already loaded, so 'load' would not wait).
+    await Promise.all([p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 30000 }), p.click('main button[type=submit]')]);
     await p.goto(a.pageUrl);
     assert.equal(await p.getAttribute('#live-url', 'href'), a.live);
     await Promise.all([p.waitForLoadState('load'), p.locator('a:text-is("Edit")').first().click()]);
