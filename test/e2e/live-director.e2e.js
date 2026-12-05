@@ -2,7 +2,7 @@
 // Uses only the restricted live-test accounts: the owner of the demo TEST business creates a temporary API key
 // with "Allow MCP access", calls the MCP server with it (read tools only), checks the call appears in the
 // Command Center's activity log, then revokes the key. Staff of Larose and test owner B check access rules.
-// No AI calls, nothing executed, nothing sent, nothing in Meta. The key is never printed.
+// One short AI instruction (read tool only); nothing executed, nothing sent, nothing in Meta. The key is never printed.
 //   SKYFLY_URL=… SKYFLY_OWNER_PASSWORD=… node test/e2e/live-director.e2e.js
 import { chromium } from 'playwright-core';
 
@@ -42,6 +42,18 @@ await step('sign in as the demo test business owner and open the Command Center'
   ok(await p.locator('[data-agent]').count() === 6, 'agents missing');
   ok(await p.locator('[data-director-form]').count(), 'no instruction form');
   return `business #${own} · ${statuses.join(', ')} · engine ${(await p.locator('[data-director-form]').innerText()).match(/Engine: (\w+)/)?.[1]}`;
+});
+// The one AI call of this check: a short read-only instruction, to prove the real model's tool loop works.
+await step('one short instruction: Cloudy calls a read tool on the live AI engine and answers', async () => {
+  await p.fill('[data-director-form] textarea', 'Use the sales_summary tool for the last 7 days, then answer in one short sentence.');
+  await Promise.all([p.waitForLoadState('load', { timeout: 180000 }), p.click('[data-director-form] button[type=submit]')]);
+  const err = await p.locator('[data-director-error]').count() ? (await p.locator('[data-director-error]').innerText()) : null;
+  ok(!err, `error: ${err}`);
+  const steps = await p.locator('[data-step]').evaluateAll((s) => s.map((x) => `${x.dataset.step}:${x.dataset.stepOk}`));
+  ok(steps.includes('sales_summary:true'), `steps: ${steps.join(', ') || 'none'}`);
+  const answer = (await p.locator('[data-msg="assistant"]').last().innerText()).trim();
+  ok(answer.length > 10, 'no answer');
+  return `steps ${steps.join(', ')} · answer ${answer.length} chars`;
 });
 await step('the MCP server refuses calls without a key', async () => {
   const r = await mcp(null, 'initialize', { protocolVersion: '2025-06-18' });
