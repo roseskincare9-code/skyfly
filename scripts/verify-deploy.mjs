@@ -218,6 +218,10 @@ if (!url) {
   let hj = null;
   try { hj = JSON.parse(health.text); } catch { /* not JSON */ }
   report(health.status === 200 && hj?.status === 'ok', 'GET /healthz (app up, database connected)', `HTTP ${health.status} status ${hj?.status ?? health.text.slice(0, 80)}`);
+  // Migrations: every SQL file shipped with the live version must be applied in the production database.
+  const m = hj?.migrations;
+  if (m) report(m.pending === 0 && m.applied > 0, 'Database migrations (all shipped migrations applied)', `${m.applied} applied, latest ${m.latest ?? 'none'}, ${m.pending} pending`);
+  else report(null, 'Database migrations', 'not reported by this version');
   // Background jobs (email follow-ups, Google Sheet copies) run inside the web service.
   const w = hj?.workers;
   if (w) {

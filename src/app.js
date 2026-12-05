@@ -21,7 +21,7 @@ import { senderReady } from './services/emailVerification.js';
 import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } from './routes/admin.js';
 import { csrf } from './lib/csrf.js';
 import { mcpRoutes } from './routes/mcp.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { pageServer, sandboxPreview, pathPages } from './hosting/server.js';
 import compression from 'compression';
 import { injectSkyfly } from './hosting/inject.js';
@@ -93,11 +93,23 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
     PAYMENT_LABELS,
   });
 
+  // Migration files shipped with this version (names only), compared on /healthz with what the database applied.
+  const shippedMigrations = readdirSync(new URL('../migrations', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
   app.get('/healthz', async (req, res) => {
     try {
       await pool.query('SELECT 1');
+      // Applied migrations (count, latest name, pending count). Reads schema_migrations only; no business data.
+      let migrations;
+      try {
+        const { rows } = await pool.query('SELECT name FROM schema_migrations');
+        const applied = new Set(rows.map((r) => r.name));
+        const done = shippedMigrations.filter((f) => applied.has(f));
+        migrations = { applied: applied.size, latest: done.at(-1) ?? null, pending: shippedMigrations.length - done.length };
+      } catch {
+        migrations = { applied: 0, latest: null, pending: shippedMigrations.length };
+      }
       // Background jobs' last runs (times and counts only, no business data).
-      res.json(workers ? { status: 'ok', workers } : { status: 'ok' });
+      res.json(workers ? { status: 'ok', migrations, workers } : { status: 'ok', migrations });
     } catch {
       res.status(503).json({ status: 'database_unavailable' });
     }

@@ -11,7 +11,24 @@ after(() => pool.end());
 test('health check reports database ok', async () => {
   const res = await request(app).get('/healthz');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body, { status: 'ok' });
+  assert.equal(res.body.status, 'ok');
+  // Every migration shipped with this version is applied (the test database is migrated like production).
+  const { readdirSync } = await import('node:fs');
+  const files = readdirSync(new URL('../migrations', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
+  assert.deepEqual(res.body.migrations, { applied: files.length, latest: files.at(-1), pending: 0 });
+  assert.match(res.body.migrations.latest, /^\d{3}_.+\.sql$/);
+});
+
+test('health check counts a shipped migration the database has not applied as pending', async () => {
+  const { rows: [last] } = await pool.query('SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1');
+  await pool.query('DELETE FROM schema_migrations WHERE name = $1', [last.name]);
+  try {
+    const res = await request(app).get('/healthz').expect(200);
+    assert.equal(res.body.migrations.pending, 1);
+    assert.notEqual(res.body.migrations.latest, last.name);
+  } finally {
+    await pool.query('INSERT INTO schema_migrations (name) VALUES ($1)', [last.name]);
+  }
 });
 
 test('signed out: / is the public homepage (what Skyfly does, sign in, pricing, terms); dashboard pages still need sign-in', async () => {
@@ -86,5 +103,6 @@ test('health check shows the background jobs\' last runs (times and counts only)
   const { createApp } = await import('../src/app.js');
   const workers = { email: { lastRunAt: '2026-10-17T10:00:00.000Z', lastOkAt: '2026-10-17T10:00:00.000Z', lastError: null, last: { planned: 0, cancelled: 0, sent: 0 } }, sheets: null, startedAt: '2026-10-17T09:59:00.000Z' };
   const res = await request(createApp({ pool, config: makeConfig(), workers })).get('/healthz').expect(200);
-  assert.deepEqual(res.body, { status: 'ok', workers });
+  assert.deepEqual(res.body.workers, workers);
+  assert.equal(res.body.status, 'ok');
 });
