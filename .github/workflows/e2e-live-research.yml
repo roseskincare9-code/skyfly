@@ -13,10 +13,10 @@ on:
         description: Markets (optional)
         default: ''
       check:
-        description: Which live check (research = one Buyer Research run; audiences = one Audience Intelligence plan; strategy = one Claudia strategy; lifecycle = journeys as drafts, segments, reporting, subscription, roles — no AI)
+        description: Which live check (research = one Buyer Research run; audiences = one Audience Intelligence plan; strategy = one Claudia strategy; lifecycle = journeys as drafts, segments, reporting, subscription, roles — no AI; director = Cloudy Command Center and MCP server with a temporary key — no AI)
         default: research
         type: choice
-        options: [research, audiences, strategy, lifecycle]
+        options: [research, audiences, strategy, lifecycle, director]
 permissions:
   contents: read
 jobs:
@@ -54,6 +54,11 @@ jobs:
       - name: Lifecycle journeys (drafts), segments, reporting, subscription and roles (no AI, nothing sent)
         if: inputs.check == 'lifecycle'
         run: node test/e2e/live-lifecycle.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+      - name: Cloudy Command Center and MCP server (temporary key, read tools only, no AI, nothing executed or sent)
+        if: inputs.check == 'director'
+        run: node test/e2e/live-director.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Production settings snapshot (names only, set / not set; no values)

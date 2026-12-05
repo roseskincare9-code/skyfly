@@ -8,7 +8,7 @@ export function apiKeyRoutes({ pool }) {
 
   async function render(req, res, newKey = null, status = 200) {
     const { rows } = await pool.query(
-      'SELECT id, name, key_prefix, created_at, last_used_at, revoked_at FROM api_keys WHERE business_id = $1 ORDER BY created_at DESC',
+      'SELECT id, name, key_prefix, created_at, last_used_at, revoked_at, allow_mcp FROM api_keys WHERE business_id = $1 ORDER BY created_at DESC',
       [req.business.id],
     );
     res.set('Cache-Control', 'no-store');
@@ -22,10 +22,10 @@ export function apiKeyRoutes({ pool }) {
     const name = String(req.body.name ?? '').trim().slice(0, 100) || 'API key';
     const { key, prefix, hash } = newApiKey();
     const { rows } = await pool.query(
-      'INSERT INTO api_keys (business_id, name, key_prefix, key_hash, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [req.business.id, name, prefix, hash, req.session.userId],
+      'INSERT INTO api_keys (business_id, name, key_prefix, key_hash, created_by, allow_mcp) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+      [req.business.id, name, prefix, hash, req.session.userId, req.body.allow_mcp === '1'],
     );
-    await audit(pool, req, { action: 'api_key.created', businessId: req.business.id, entityType: 'api_key', entityId: rows[0].id, details: { name, prefix } });
+    await audit(pool, req, { action: 'api_key.created', businessId: req.business.id, entityType: 'api_key', entityId: rows[0].id, details: { name, prefix, allowMcp: req.body.allow_mcp === '1' } });
     return render(req, res, key, 201);
   }));
 

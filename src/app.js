@@ -19,6 +19,7 @@ import { notifyOwnersPaid } from './services/payments.js';
 import { senderReady } from './services/emailVerification.js';
 import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } from './routes/admin.js';
 import { csrf } from './lib/csrf.js';
+import { mcpRoutes } from './routes/mcp.js';
 import { readFileSync } from 'node:fs';
 import { pageServer, sandboxPreview, pathPages } from './hosting/server.js';
 import compression from 'compression';
@@ -133,6 +134,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   app.use(paymentWebhookRoutes({ pool, config, onPaid }));
   app.use(paymentReturnRoutes({ pool, config, onPaid }));
   app.use(publicRoutes({ pool, config, onOrderSaved, load }));
+  // MCP server for outside AI clients (business API key with MCP access; no session or form).
+  app.use('/mcp', express.json({ limit: '64kb' }), mcpRoutes({ pool, config }));
   // Backup job results (server's backup key; no session or form).
   app.use(backupReportRoute({ pool, config }));
 

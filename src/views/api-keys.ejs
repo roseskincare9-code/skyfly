@@ -16,7 +16,7 @@
     <ul class="list" style="list-style:none;padding:0;margin:0">
     <% keys.forEach((k) => { %>
       <li style="padding:8px 0;border-bottom:1px solid var(--border)" class="row">
-        <div style="flex:1"><strong><%= k.name %></strong> <code><%= k.key_prefix %>…</code><br>
+        <div style="flex:1"><strong><%= k.name %></strong> <code><%= k.key_prefix %>…</code><% if (k.allow_mcp) { %> <span class="pill active" data-mcp-key>MCP</span><% } %><br>
           <span class="muted" style="font-size:13px">Created <%= formatDate(k.created_at) %> · <%= k.last_used_at ? 'last used ' + formatDate(k.last_used_at) : 'never used' %></span></div>
         <% if (k.revoked_at) { %><span class="pill cancelled">Revoked</span><% } else { %>
           <form method="post" action="<%= base %>/api-keys/<%= k.id %>/revoke"><%- include('partials/csrf') %><button class="secondary" type="submit">Revoke</button></form>
@@ -28,6 +28,7 @@
   <form class="card" method="post" action="<%= base %>/api-keys">
     <%- include('partials/csrf') %>
     <label for="name">Key name</label><input id="name" name="name" placeholder="e.g. Form provider webhook" maxlength="100">
+    <label style="color:var(--text)"><input type="checkbox" name="allow_mcp" value="1" data-allow-mcp> Allow MCP access: AI apps that support the Model Context Protocol can use this key to read your business data and prepare drafts at <code>/mcp</code> on this Skyfly address (never to execute, spend or send).</label>
     <p><button type="submit">Create key</button></p>
   </form>
 </main>
