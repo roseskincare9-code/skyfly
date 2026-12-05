@@ -15,7 +15,7 @@ December 2026. This describes what is built and tested. Anything listed as "plan
 
 ### One tool registry (`src/services/director.js`)
 
-The Command Center and outside MCP clients use the same registry. It holds 15 tools. Each tool has:
+The Command Center and outside MCP clients use the same registry. It holds 25 tools (15 at first; 10 added with the WordPress / WooCommerce and Telegram connectors). Each tool has:
 - an **agent**, one of: Cloudy, AI Media Buyer, AI Researcher, AI Sales, AI Operations, AI Financial;
 - a **connector**;
 - a **level**: read, prepare or execute;
@@ -37,6 +37,11 @@ Every call goes through `callTool`, which checks these in order and refuses at t
 | AI Sales | `customer_insights`, `abandoned_checkouts` (no contact details), `prepare_followup_journeys` (prepare: drafts only, nothing sent) |
 | AI Researcher | `research_and_strategy` (approved buyer research, audience plan, Claudia strategy) |
 | AI Media Buyer | `ad_performance`, `prepare_ad_change` (prepare: creates an approval item in Media Buyer → Approvals) |
+| AI Operations (WooCommerce) | `store_catalog`, `store_inventory`, `prepare_store_update` (prepare: the owner applies it), `apply_store_order_status` (execute: processing, on-hold, completed only) |
+| AI Financial (WooCommerce) | `store_orders` (revenue = processing + completed, minus refunds) |
+| AI Sales (WooCommerce, Telegram) | `store_customers` (first names only), `prepare_telegram_message` (prepare: the owner approves it) |
+| AI Researcher (WordPress) | `site_content` (pages and posts) |
+| AI Operations (Telegram) | `telegram_overview`, `notify_team_telegram` (execute: the business's own team chats only) |
 
 **Never available to Cloudy:**
 - spending money, launching or activating campaigns, or raising budgets;
@@ -58,6 +63,8 @@ The levels are **Off**, **Read**, **Prepare** and **Execute**. Only the owner ca
 | Email | Prepare |
 | Google Sheets | Read |
 | Payments | Read |
+| WordPress / WooCommerce | Read |
+| Telegram | Prepare |
 
 Execute is never on until the owner switches it on.
 
@@ -107,8 +114,8 @@ To connect an MCP client such as Claude Desktop or Claude Code, give it:
 | YouTube, Google Drive | Planned | Google OAuth | An OAuth client and Google verification |
 | Gmail | Planned | Google OAuth (restricted scopes) | Google's security assessment, which is a paid audit |
 | Shopify | Planned | Shopify app install | A Shopify Partner app |
-| WordPress / WooCommerce | Planned | Application Password / WooCommerce REST key | No review needed; this is the cheapest next connector |
-| Telegram | Planned | Bot token per business | No review needed |
+| WordPress / WooCommerce | **Built** (connected when the site accepted the saved credentials) | WooCommerce REST key or Application Password (encrypted) | Nothing on the server; each business creates its own key |
+| Telegram | **Built** (connected when the token and the webhook are verified) | Bot token per business (encrypted) | Nothing on the server; each business creates its own bot |
 | CRM | Planned | OAuth per CRM | A developer app per CRM |
 
 ## 4. Tests
@@ -143,3 +150,16 @@ The live check `test/e2e/live-director.e2e.js` is run by the workflow "Live Buye
 6. checks staff and other-business access.
 
 It makes one short AI request, a read-only instruction that proves the real model's tool loop. It executes nothing and sends nothing.
+
+## 5. WordPress / WooCommerce and Telegram (added December 2026)
+
+See `docs/connectors.md` for the consolidated connector matrix, the integration standards and the roadmap.
+
+The workforce test, `test/cloudy-workforce.test.js`, runs one business instruction through Cloudy's real loop with a scripted model. It checks that:
+- all six roles work: Cloudy, Financial, Operations, Sales, Researcher and Media Buyer;
+- the Meta step is refused and reported honestly, because Meta is not connected;
+- every result reaches the model;
+- store changes and customer messages wait for the owner, and only the team note (Execute) is sent;
+- nothing from another business reaches the AI.
+
+Cloudy now ends multi-specialist answers with a consolidated report: what each specialist did, what waits for approval and where, and what failed.

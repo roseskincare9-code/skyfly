@@ -17,6 +17,7 @@ import { sendEmail, renderEmail, SendError, PROVIDERS } from './emailProviders.j
 import { subscriptionState, expireSubscriptions } from './tenancy.js';
 import { classifyCheckouts } from './checkouts.js';
 import { planOrderNotifications, sendOrderNotifications } from './orderNotifications.js';
+import { runTelegramJobs } from './telegram.js';
 import { runDomainJobs } from './platformDomains.js';
 import { remindInfra, remindBackups } from './infra.js';
 import { reconcilePayments } from './payments.js';
@@ -351,6 +352,8 @@ export async function runEmailJobs(pool, config) {
   // Order notifications to the business (separate from customer emails; see orderNotifications.js).
   await planOrderNotifications(pool);
   const notified = await sendOrderNotifications(pool, config);
+  // Telegram alerts to each business's own team chats (orders, tasks, approvals) and approved customer messages.
+  const telegram = await runTelegramJobs(pool, config).catch((err) => ({ error: String(err.message).slice(0, 200) }));
   // Checkout sessions: idle ones become abandoned; the retention policy is applied.
   const checkouts = await classifyCheckouts(pool);
   // The platform's own domains: registry check (every 12 hours) and expiry reminders. A failure here
@@ -365,7 +368,7 @@ export async function runEmailJobs(pool, config) {
   // AI Media Buyer monitoring (rule-based alerts; reads Meta, never changes it). Never stops the other jobs.
   await runAdMonitoring(pool, config).catch((err) => console.error('Ad monitoring:', err.message));
   await reconcilePayments(pool, config, { onPaid: (orderId) => recordPurchase(pool, config, orderId) }).catch((err) => console.error('Payment reconciliation:', err.message));
-  return { planned, cancelled, sent, notified, abandoned: checkouts.abandoned, domainReminders: domains.reminders?.length ?? 0, infraReminders: Array.isArray(infraReminders) ? infraReminders.length : 0, ...(domains.error ? { domainError: domains.error } : {}) };
+  return { planned, cancelled, sent, notified, telegram, abandoned: checkouts.abandoned, domainReminders: domains.reminders?.length ?? 0, infraReminders: Array.isArray(infraReminders) ? infraReminders.length : 0, ...(domains.error ? { domainError: domains.error } : {}) };
 }
 
 export function startEmailWorker(pool, config, { intervalMs = 60000, log = console } = {}) {

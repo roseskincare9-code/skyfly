@@ -1,0 +1,102 @@
+<%- include('partials/head', { title: 'Telegram' }) %>
+<%- include('partials/nav', { active: 'integrations' }) %>
+<%
+  const team = chats.filter((c) => c.kind === 'alerts');
+  const subs = chats.filter((c) => c.kind === 'customer');
+  const activeSubs = subs.filter((c) => c.status === 'active');
+  const PILL = { sent: 'delivered', queued: 'pending', proposed: 'pending', failed: 'cancelled', skipped: '', rejected: '' };
+%>
+<main class="narrow" data-telegram>
+  <div class="page-head"><div><h1>Telegram</h1>
+    <p class="muted">Connect <%= business.name %>'s own Telegram bot: your team gets alerts for new orders, tasks and approvals, and customers who start your bot can receive messages you approve.</p></div></div>
+  <% if (notice) { %><div class="notice" role="status"><%= notice %></div><% } %>
+  <% if (error) { %><div class="error" role="alert" data-tg-error><%= error %></div><% } %>
+
+  <% if (conn) { %>
+  <div class="card" data-tg-connection="<%= conn.status %>" data-tg-webhook="<%= conn.webhook_status %>">
+    <h2>Bot</h2>
+    <p><span class="pill <%= conn.status === 'verified' && conn.webhook_status === 'set' ? 'delivered' : 'cancelled' %>"><%= conn.status !== 'verified' ? 'Needs attention' : conn.webhook_status === 'set' ? 'Connected ✓ verified' : 'Connected, cannot receive messages' %></span>
+      <strong>@<%= conn.bot_username %></strong> <span class="muted"><%= conn.bot_name %> · token <%= conn.token_hint %><% if (conn.verified_at) { %> · verified <%= formatDate(conn.verified_at) %><% } %></span></p>
+    <% if (conn.last_error) { %><p class="error" data-tg-last-error><%= conn.last_error %></p><% } %>
+    <% if (conn.webhook_detail) { %><p class="muted"><%= conn.webhook_detail %></p><% } %>
+    <div class="row">
+      <form method="post" action="<%= base %>/telegram/check"><%- include('partials/csrf') %><button class="secondary" type="submit">Check connection</button></form>
+      <form method="post" action="<%= base %>/telegram/disconnect"><%- include('partials/csrf') %><button class="secondary" type="submit">Disconnect</button></form>
+    </div>
+  </div>
+  <% } %>
+
+  <% if (!conn || conn.status !== 'verified') { %>
+  <form class="card" method="post" action="<%= base %>/telegram/connect" data-tg-connect autocomplete="off">
+    <%- include('partials/csrf') %>
+    <h2><%= conn ? 'Connect the bot again' : 'Connect your bot' %></h2>
+    <% if (!canSave) { %><p class="error">Saving credentials is not switched on (the server has no encryption key).</p><% } %>
+    <ol class="muted" style="font-size:14px"><li>In Telegram, open <strong>@BotFather</strong> and send <code>/newbot</code>. Choose a name and a user name for <%= business.name %>'s bot.</li><li>Copy the token BotFather gives you and paste it here. Use a separate bot for each business.</li></ol>
+    <label for="token">Bot token</label>
+    <input id="token" name="token" type="password" required maxlength="80" autocomplete="new-password" spellcheck="false">
+    <p><button type="submit" <%= canSave ? '' : 'disabled' %>>Connect and verify</button></p>
+  </form>
+  <% } %>
+
+  <% if (conn && conn.status === 'verified') { %>
+  <div class="card" data-tg-team>
+    <h2>Team alerts</h2>
+    <% if (link) { %><div class="notice" data-tg-link>Open <a href="<%= link.url %>" rel="noopener noreferrer" target="_blank"><%= link.url %></a> on the phone that should receive alerts and press <strong>Start</strong>. For a team group, add the bot to the group and send <code><%= link.command %></code> there. The code works once, for <%= link.minutes %> minutes.</div><% } %>
+    <% if (!team.length) { %><p class="muted">No team chat linked yet.</p><% } %>
+    <% team.forEach((c) => { %><div class="row" style="justify-content:space-between" data-tg-chat="<%= c.id %>"><span><%= c.first_name || 'Team chat' %> <span class="pill <%= c.status === 'active' ? 'delivered' : 'cancelled' %>"><%= c.status %></span></span>
+      <form method="post" action="<%= base %>/telegram/chats/<%= c.id %>/remove"><%- include('partials/csrf') %><button class="secondary" type="submit">Remove</button></form></div><% }) %>
+    <div class="row" style="margin-top:10px">
+      <form method="post" action="<%= base %>/telegram/link"><%- include('partials/csrf') %><button class="secondary" type="submit">Link a chat</button></form>
+      <% if (team.some((c) => c.status === 'active')) { %><form method="post" action="<%= base %>/telegram/test"><%- include('partials/csrf') %><button class="secondary" type="submit">Send a test alert</button></form><% } %>
+    </div>
+    <form method="post" action="<%= base %>/telegram/alerts" class="row" style="margin-top:10px"><%- include('partials/csrf') %>
+      <label><input type="checkbox" name="orders" <%= conn.notify_orders ? 'checked' : '' %>> New orders</label>
+      <label><input type="checkbox" name="tasks" <%= conn.notify_tasks ? 'checked' : '' %>> Cloudy tasks</label>
+      <label><input type="checkbox" name="approvals" <%= conn.notify_approvals ? 'checked' : '' %>> Waiting for approval</label>
+      <button class="secondary" type="submit">Save</button></form>
+    <p class="muted" style="font-size:13px">Alerts show the customer's first name and state only. Test orders are never alerted.</p>
+  </div>
+
+  <div class="card" data-tg-customers>
+    <h2>Customers on Telegram</h2>
+    <p class="muted" style="font-size:13px">Only people who started <strong>@<%= conn.bot_username %></strong> themselves appear here. Anyone can send /stop to stop messages. Share <a href="https://t.me/<%= conn.bot_username %>" rel="noopener noreferrer" target="_blank">t.me/<%= conn.bot_username %></a> on your pages and order confirmations.</p>
+    <p><strong><%= activeSubs.length %></strong> active subscriber(s)<%= subs.length > activeSubs.length ? `, ${subs.length - activeSubs.length} stopped or blocked` : '' %>.</p>
+    <% if (activeSubs.length) { %>
+    <form method="post" action="<%= base %>/telegram/messages" data-tg-compose><%- include('partials/csrf') %>
+      <label for="tg-text">Message (plain text)</label>
+      <textarea id="tg-text" name="text" rows="4" maxlength="<%= MAX_TEXT %>" required></textarea>
+      <label><input type="radio" name="to" value="all" checked> All <%= activeSubs.length %> active subscribers</label>
+      <label><input type="radio" name="to" value="chosen"> Only:</label>
+      <div class="row"><% activeSubs.slice(0, 200).forEach((c) => { %><label style="font-weight:normal"><input type="checkbox" name="chat" value="<%= c.id %>"> #<%= c.id %> <%= c.first_name || '' %></label><% }) %></div>
+      <p><button class="secondary" type="submit">Prepare for approval</button> <span class="muted" style="font-size:13px">Nothing is sent until the owner approves it.</span></p>
+    </form>
+    <% } %>
+  </div>
+
+  <div class="card" data-tg-batches>
+    <h2>Messages to customers</h2>
+    <% if (!batches.length) { %><p class="muted">None yet.</p><% } %>
+    <% batches.forEach((b) => { %><div style="border-top:1px solid #eee;padding:8px 0" data-tg-batch="<%= b.batch_id %>" data-tg-batch-proposed="<%= b.proposed %>">
+      <p style="margin:0;white-space:pre-wrap"><%= b.text %></p>
+      <p class="muted" style="font-size:13px;margin:4px 0">To <%= b.recipients %> · prepared by <%= b.source === 'cloudy' ? 'Cloudy' : b.source === 'mcp' ? 'an MCP client' : 'the team' %> · <%= formatDate(b.created_at) %> ·
+        <%= b.proposed ? `${b.proposed} waiting for approval · ` : '' %><%= b.sent %> sent · <%= b.failed %> failed · <%= b.skipped %> skipped<%= b.queued ? ` · ${b.queued} sending` : '' %><%= b.rejected ? ` · ${b.rejected} rejected` : '' %></p>
+      <% if (b.proposed && isOwner) { %><div class="row">
+        <form method="post" action="<%= base %>/telegram/messages/<%= b.batch_id %>/approve"><%- include('partials/csrf') %><button type="submit">Approve and send to <%= b.proposed %></button></form>
+        <form method="post" action="<%= base %>/telegram/messages/<%= b.batch_id %>/reject"><%- include('partials/csrf') %><button class="secondary" type="submit">Reject</button></form></div>
+      <% } else if (b.proposed) { %><p class="muted">Waiting for the owner.</p><% } %>
+    </div><% }) %>
+  </div>
+  <% } %>
+
+  <% if (conn) { %>
+  <div class="card" data-tg-report>
+    <h2>Delivery report (30 days)</h2>
+    <% const kinds = Object.entries(report.by_kind_and_status); %>
+    <% if (!kinds.length) { %><p class="muted">Nothing sent yet.</p><% } %>
+    <% kinds.forEach(([k, st]) => { %><p><strong><%= k === 'alert' ? 'Team alerts' : k === 'customer' ? 'Customer messages' : 'Tests' %>:</strong> <% Object.entries(st).forEach(([s, n], i) => { %><%= i ? ' · ' : '' %><span class="pill <%= PILL[s] ?? '' %>"><%= s %></span> <%= n %><% }) %></p><% }) %>
+    <% if (report.recent_failures.length) { %><h3>Recent failures</h3><ul data-tg-failures><% report.recent_failures.forEach((f) => { %><li><%= formatDate(f.at) %> · <%= f.kind %> to <%= f.to || 'a chat' %>: <%= f.error %></li><% }) %></ul><% } %>
+    <% if (alerts.length) { %><details><summary>Recent alerts</summary><ul><% alerts.forEach((a) => { %><li><span class="pill <%= PILL[a.status] ?? '' %>"><%= a.status %></span> <%= a.text.split('\n')[0] %> <span class="muted"><%= formatDate(a.sent_at || a.created_at) %><%= a.error ? ` · ${a.error}` : '' %></span></li><% }) %></ul></details><% } %>
+  </div>
+  <% } %>
+</main>
+</body></html>

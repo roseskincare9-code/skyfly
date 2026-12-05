@@ -1,0 +1,101 @@
+<%- include('partials/head', { title: 'WordPress / WooCommerce' }) %>
+<%- include('partials/nav', { active: 'integrations' }) %>
+<%
+  const PILL = { proposed: 'pending', applying: 'pending', applied: 'delivered', rejected: '', failed: 'cancelled', stale: 'cancelled' };
+  const WRITE = { yes: 'allowed (verified)', no: 'not allowed: the credentials are read-only', unknown: 'not tested yet (shown after the first applied change)' };
+%>
+<main class="narrow" data-wordpress>
+  <div class="page-head"><div><h1>WordPress / WooCommerce</h1>
+    <p class="muted">Connect <%= business.name %>'s own WordPress site so Cloudy can read products, stock, orders and customers, and prepare store changes. Nothing in your store changes until you apply it here.</p></div></div>
+  <% if (notice) { %><div class="notice" role="status"><%= notice %></div><% } %>
+  <% if (error) { %><div class="error" role="alert" data-wp-error><%= error %></div><% } %>
+
+  <% if (conn) { %>
+  <div class="card" data-wp-connection="<%= conn.status %>">
+    <h2>Connection</h2>
+    <p><span class="pill <%= conn.status === 'verified' ? 'delivered' : 'cancelled' %>"><%= conn.status === 'verified' ? 'Connected ✓ verified' : 'Needs attention' %></span>
+      <strong><%= conn.site_name || conn.site_url %></strong> <span class="muted"><%= conn.site_url %></span></p>
+    <p class="muted" style="font-size:13px"><%= AUTH_KINDS[conn.auth_kind] %> <%= conn.secret_hint %> · <%= conn.has_woocommerce ? 'WooCommerce active' : 'WordPress only (no WooCommerce)' %> · store changes: <%= WRITE[conn.can_write] %>
+      <% if (conn.verified_at) { %> · verified <%= formatDate(conn.verified_at) %><% } %><% if (conn.checked_at) { %> · last checked <%= formatDate(conn.checked_at) %><% } %></p>
+    <% if (conn.last_error) { %><p class="error" data-wp-last-error><%= conn.last_error %></p><% } %>
+    <div class="row">
+      <form method="post" action="<%= base %>/wordpress/check"><%- include('partials/csrf') %><button class="secondary" type="submit">Check connection</button></form>
+      <% if (conn.status === 'verified') { %><form method="post" action="<%= base %>/wordpress/preview"><%- include('partials/csrf') %><button class="secondary" type="submit">Show what Cloudy can see</button></form><% } %>
+      <form method="post" action="<%= base %>/wordpress/disconnect"><%- include('partials/csrf') %><button class="secondary" type="submit">Disconnect</button></form>
+    </div>
+  </div>
+  <% } %>
+
+  <% if (preview) { %>
+  <div class="card" data-wp-preview>
+    <h2>What Cloudy can see (read-only)</h2>
+    <% if (preview.kind === 'store') { %>
+      <p><strong>Orders, last 30 days:</strong> <%= preview.orders.orders %> · <% Object.entries(preview.orders.by_status).forEach(([k, v], i) => { %><%= i ? ', ' : '' %><%= k %> <%= v %><% }) %>
+        · revenue <% Object.entries(preview.orders.revenue_processing_and_completed).forEach(([cur, v]) => { %><%= cur %> <%= v.toLocaleString('en-GB') %> <% }) %></p>
+      <p><strong>Stock:</strong> <%= preview.inventory.out_of_stock.length %> out of stock · <%= preview.inventory.low_stock.length %> low · <%= preview.inventory.not_tracked %> not tracked (of <%= preview.inventory.published_products_checked %> published)</p>
+      <% if (preview.inventory.out_of_stock.length || preview.inventory.low_stock.length) { %><ul><% preview.inventory.out_of_stock.forEach((p) => { %><li><%= p.name %> (ID <%= p.id %>) — out of stock</li><% }) %><% preview.inventory.low_stock.forEach((p) => { %><li><%= p.name %> (ID <%= p.id %>) — <%= p.stock_quantity %> left</li><% }) %></ul><% } %>
+      <div class="table-wrap"><table><thead><tr><th>Order</th><th>Date</th><th>Status</th><th>Total</th><th>Items</th><th>Customer</th></tr></thead><tbody>
+        <% preview.orders.recent.forEach((o) => { %><tr><td>#<%= o.number %> <span class="muted">(ID <%= o.id %>)</span></td><td class="muted"><%= formatDate(o.date) %></td><td><%= o.status %></td><td><%= o.currency %> <%= o.total %></td><td><%= o.items %></td><td><%= o.customer || '—' %></td></tr><% }) %>
+      </tbody></table></div>
+    <% } else { %>
+      <p><%= preview.content.pages_total ?? '?' %> pages · <%= preview.content.posts_total ?? '?' %> posts</p>
+      <ul><% [...preview.content.pages, ...preview.content.posts].forEach((x) => { %><li><% if (x.link) { %><a href="<%= x.link %>" rel="noopener noreferrer" target="_blank"><%= x.title || '(no title)' %></a><% } else { %><%= x.title || '(no title)' %><% } %> <span class="muted"><%= formatDate(x.modified) %></span></li><% }) %></ul>
+    <% } %>
+    <p class="muted" style="font-size:13px">Customers are shown by first name only. E-mail addresses, phone numbers and addresses from the store are never shown to Cloudy.</p>
+  </div>
+  <% } %>
+
+  <% if (!conn || conn.status !== 'verified') { %>
+  <form class="card" method="post" action="<%= base %>/wordpress/connect" data-wp-connect autocomplete="off">
+    <%- include('partials/csrf') %>
+    <h2><%= conn ? 'Reconnect' : 'Connect your site' %></h2>
+    <% if (!canSave) { %><p class="error">Saving credentials is not switched on (the server has no encryption key).</p><% } %>
+    <label for="site_url">Site address</label>
+    <input id="site_url" name="site_url" type="url" required maxlength="300" placeholder="https://yourshop.com" value="<%= values.site_url || (conn ? conn.site_url : '') %>">
+    <label for="auth_kind">Sign-in method</label>
+    <select id="auth_kind" name="auth_kind">
+      <option value="woocommerce_key" <%= values.auth_kind !== 'application_password' ? 'selected' : '' %>>WooCommerce REST API key (recommended for stores)</option>
+      <option value="application_password" <%= values.auth_kind === 'application_password' ? 'selected' : '' %>>WordPress Application Password</option>
+    </select>
+    <label for="login">Consumer key (ck_…) or WordPress user name</label>
+    <input id="login" name="login" required maxlength="80" value="<%= values.login || '' %>" spellcheck="false">
+    <label for="secret">Consumer secret (cs_…) or Application Password</label>
+    <input id="secret" name="secret" type="password" required maxlength="100" autocomplete="new-password">
+    <details><summary>Where do I find these?</summary>
+      <p><strong>WooCommerce key:</strong> WordPress admin → WooCommerce → Settings → Advanced → REST API → Add key. Choose <em>Read</em> to let Cloudy only look, or <em>Read/Write</em> so you can apply the changes you approve here.</p>
+      <p><strong>Application Password:</strong> WordPress admin → Users → Profile → Application Passwords. Use an account with the Shop manager role for a store.</p>
+      <p>Skyfly stores them encrypted and only uses them for this business. Your site must use https.</p></details>
+    <p><button type="submit" <%= canSave ? '' : 'disabled' %>>Connect and verify</button></p>
+  </form>
+  <% } %>
+
+  <% if (conn && conn.status === 'verified' && conn.has_woocommerce) { %>
+  <form class="card" method="post" action="<%= base %>/wordpress/changes" data-wp-prepare>
+    <%- include('partials/csrf') %>
+    <h2>Prepare a store change</h2>
+    <p class="muted" style="font-size:13px">Prepared changes are checked against the store again just before they are applied, and read back afterwards. Cloudy can prepare them too.</p>
+    <div class="row">
+      <select name="kind" aria-label="What to change"><% Object.entries(CHANGE_KINDS).forEach(([k, l]) => { %><option value="<%= k %>"><%= l %></option><% }) %></select>
+      <input name="target_id" type="number" min="1" required placeholder="Product or order ID" aria-label="Product or order ID" style="width:170px">
+      <input name="value" maxlength="20" placeholder="New value" aria-label="New value" style="width:150px">
+    </div>
+    <input name="reasoning" maxlength="1500" placeholder="Why (optional)" aria-label="Why">
+    <p class="muted" style="font-size:13px">Product status: <%= PRODUCT_STATUSES.join(', ') %>. Order status: <%= ORDER_STATUSES.join(', ') %>. Leave the sale price empty to end a sale. Refunds are never made from Skyfly.</p>
+    <p><button class="secondary" type="submit">Prepare</button></p>
+  </form>
+  <% } %>
+
+  <div class="card" data-wp-changes>
+    <h2>Store changes</h2>
+    <% if (!changes.length) { %><p class="muted">None yet.</p><% } %>
+    <% changes.forEach((c) => { %><div class="row" style="justify-content:space-between;border-top:1px solid #eee;padding:8px 0" data-wp-change="<%= c.id %>" data-wp-change-status="<%= c.status %>">
+      <span><span class="pill <%= PILL[c.status] %>"><%= c.status %></span> <strong><%= c.target_name %></strong> · <%= CHANGE_KINDS[c.kind] %>: <%= c.before_value || 'empty' %> → <%= c.after_value || 'empty' %>
+        <br><span class="muted" style="font-size:13px">#<%= c.id %> · prepared by <%= c.source === 'cloudy' ? 'Cloudy' : c.source === 'mcp' ? 'an MCP client' : 'the team' %> · <%= formatDate(c.created_at) %><%= c.reasoning ? ` · ${c.reasoning}` : '' %><%= c.result ? ` · ${c.result}` : '' %></span></span>
+      <% if (c.status === 'proposed' && isOwner) { %><span class="row">
+        <form method="post" action="<%= base %>/wordpress/changes/<%= c.id %>/apply"><%- include('partials/csrf') %><button type="submit">Apply</button></form>
+        <form method="post" action="<%= base %>/wordpress/changes/<%= c.id %>/reject"><%- include('partials/csrf') %><button class="secondary" type="submit">Reject</button></form></span>
+      <% } else if (c.status === 'proposed') { %><span class="muted">Waiting for the owner</span><% } %>
+    </div><% }) %>
+  </div>
+</main>
+</body></html>

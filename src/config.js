@@ -132,6 +132,9 @@ export function loadConfig() {
       tokenUrl: process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
     },
     metaGraphBase: process.env.META_GRAPH_BASE || 'https://graph.facebook.com/v26.0',
+    // Telegram Bot API (each business brings its own bot token; nothing to configure on the server).
+    // TELEGRAM_API_BASE is a stand-in address for local tests only; production always uses Telegram itself.
+    telegram: { apiBase: isProduction ? 'https://api.telegram.org' : (process.env.TELEGRAM_API_BASE || 'https://api.telegram.org') },
     // Facebook Login for the AI Media Buyer (Skyfly's own Meta app). Without it, owners connect with a System
     // User token. META_LOGIN_CONFIG_ID is optional (a "Facebook Login for Business" configuration).
     metaLogin: process.env.META_APP_ID && process.env.META_APP_SECRET ? {

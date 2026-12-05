@@ -14,7 +14,7 @@
     <div class="stat"><div class="n"><%= summary.orders %></div><div class="l">Orders, last 7 days</div></div>
     <div class="stat"><div class="n"><%= formatMoney(summary.value, business.currency) %></div><div class="l">Order value, last 7 days</div></div>
     <div class="stat"><div class="n"><%= summary.new_customers %></div><div class="l">New customers, last 7 days</div></div>
-    <div class="stat"><div class="n" data-pending-approvals><%= pending.approvals_waiting.length + pending.draft_email_automations.length %></div><div class="l">Waiting for your approval</div></div>
+    <div class="stat"><div class="n" data-pending-approvals><%= pending.approvals_waiting.length + pending.draft_email_automations.length + pending.store_changes_waiting.length + pending.telegram_messages_waiting.length %></div><div class="l">Waiting for your approval</div></div>
   </div>
 
   <form class="card" method="post" action="<%= base %>/cloudy/ask" data-director-form>
@@ -47,9 +47,11 @@
 
   <div class="card" data-pending>
     <h2>Waiting for you</h2>
-    <% if (!pending.approvals_waiting.length && !pending.draft_email_automations.length) { %><p class="muted">Nothing waiting for approval.</p><% } %>
+    <% if (!pending.approvals_waiting.length && !pending.draft_email_automations.length && !pending.store_changes_waiting.length && !pending.telegram_messages_waiting.length) { %><p class="muted">Nothing waiting for approval.</p><% } %>
     <% if (pending.approvals_waiting.length) { %><p><strong>Advertising changes and drafts:</strong> <% pending.approvals_waiting.forEach((a, i) => { %><%= i ? ' · ' : '' %><%= a.title %><% }) %> — <a href="<%= base %>/media-buyer?tab=approvals">open Approvals</a></p><% } %>
     <% if (pending.draft_email_automations.length) { %><p><strong>Email journeys (drafts, nothing sent):</strong> <%= pending.draft_email_automations.map((d) => d.name).join(' · ') %> — <a href="<%= base %>/email">review and activate</a></p><% } %>
+    <% if (pending.store_changes_waiting.length) { %><p data-pending-store><strong>Store changes (WooCommerce, nothing changed yet):</strong> <% pending.store_changes_waiting.forEach((c, i) => { %><%= i ? ' · ' : '' %><%= c.target_name %>: <%= c.before_value || 'empty' %> → <%= c.after_value || 'empty' %><% }) %> — <a href="<%= base %>/wordpress">review and apply</a></p><% } %>
+    <% if (pending.telegram_messages_waiting.length) { %><p data-pending-telegram><strong>Telegram messages to customers (not sent):</strong> <% pending.telegram_messages_waiting.forEach((t, i) => { %><%= i ? ' · ' : '' %><%= t.recipients %> recipient(s): “<%= t.text.slice(0, 60) %>”<% }) %> — <a href="<%= base %>/telegram">approve or reject</a></p><% } %>
     <p class="muted" style="font-size:13px">Running: <%= running.email %> active email automation(s) · <%= running.research + running.strategy %> research/strategy run(s) · <%= running.campaigns %> campaign build(s) launched by you · <%= pending.pending_orders %> pending order(s).</p>
   </div>
 

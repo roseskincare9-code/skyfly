@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { directorRoutes } from './director.js';
+import { wordpressRoutes } from './wordpress.js';
+import { telegramRoutes } from './telegram.js';
 import { paymentSettingsRoutes } from './payments.js';
 import { requireAuth } from '../lib/auth.js';
 import { asyncHandler } from '../lib/http.js';
@@ -175,6 +177,8 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
   scoped.use('/payments', need('payments'), paymentSettingsRoutes({ pool, config }));
   scoped.use('/api-keys', need('integrations'), apiKeyRoutes({ pool }));
   scoped.use('/pixels', need('integrations'), pixelRoutes({ pool, config }));
+  scoped.use('/wordpress', need('integrations'), wordpressRoutes({ pool, config }));
+  scoped.use('/telegram', need('integrations'), telegramRoutes({ pool, config }));
   scoped.use('/team', need('team'), teamRoutes({ pool, config }));
   scoped.use('/email', need('marketing'), emailRoutes({ pool, config }));
   scoped.use('/media-buyer', need('marketing'), mediaBuyerRoutes({ pool, config }));
