@@ -14,12 +14,13 @@ import { runWhatsAppAudit, importLeads, leadLogSummary } from '../services/whats
 import { connectionHealth, setIdentity, spendByAd } from '../services/metaAds.js';
 import { buyerQuality, LEVELS as BUYER_LEVELS, daysAgo } from '../services/buyerQuality.js';
 import { startResearch, listResearch, getResearch, researchReady, ResearchError, EVIDENCE, PRESETS } from '../services/research.js';
+import { startStrategy, listStrategies, getStrategy, strategyBriefs, compareStrategies, inspectBusiness, claudiaReady, claudiaEngine, StrategyError, EVIDENCE as STRATEGY_EVIDENCE } from '../services/strategist.js';
 import { startAudiencePlan, listAudiencePlans, getAudiencePlan, recheckAudiencePlan, compareVersions, EVIDENCE as AUDIENCE_EVIDENCE, META_STATUS } from '../services/audiences.js';
 import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext } from '../services/builder.js';
 import { startLogin, pendingGrant, connectFromGrant, cancelGrant, refreshDiscovery, metaLoginReady, metaLoginMissing, redirectUri } from '../services/metaLogin.js';
 import { onboardingState, onboardingTurn, completeOnboarding, startAutoWorkflow, engineFor, FIELDS as ONBOARDING_FIELDS } from '../services/mbOnboarding.js';
 
-export const TABS = ['overview', 'research', 'audiences', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
+export const TABS = ['overview', 'strategy', 'research', 'audiences', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
 const KINDS = ['image', 'video', 'logo', 'document', 'reference'];
 const MAX = { video: 40 * 1024 * 1024, other: 8 * 1024 * 1024 };
 const ALLOWED_MIME = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|quicktime|webm)|application\/pdf|text\/plain)$/;
@@ -31,7 +32,7 @@ export function mediaBuyerRoutes({ pool, config }) {
   const router = Router();
   const base = (req) => `${res0(req)}/media-buyer`;
   const res0 = (req) => `/businesses/${req.business.id}`;
-  const known = (err) => err instanceof MetaError || err instanceof CloudyError || err instanceof AnalystError || err instanceof ActionError || err instanceof BuildError || err instanceof ResearchError;
+  const known = (err) => err instanceof MetaError || err instanceof CloudyError || err instanceof AnalystError || err instanceof ActionError || err instanceof BuildError || err instanceof ResearchError || err instanceof StrategyError;
   const engineOn = Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.ready(config)]));
 
   async function page(req, res, extra = {}, status = 200) {
@@ -67,6 +68,11 @@ export function mediaBuyerRoutes({ pool, config }) {
       runs: await listResearch(pool, id), presets: PRESETS, ready: researchReady(config), webSearch: config.research?.webSearch !== false,
       products: (await pool.query('SELECT id, name FROM products WHERE business_id = $1 ORDER BY id LIMIT 50', [id])).rows,
     } : null;
+    const strategy = tab === 'strategy' ? {
+      list: await listStrategies(pool, id), ready: claudiaReady(config), engine: claudiaEngine(config),
+      inspection: req.query.inspect === '1' ? await inspectBusiness(pool, config, id) : null,
+      products: (await pool.query('SELECT id, name FROM products WHERE business_id = $1 ORDER BY id LIMIT 50', [id])).rows,
+    } : null;
     const audiences = tab === 'audiences' ? {
       plans: await listAudiencePlans(pool, id), ready: researchReady(config),
       products: (await pool.query('SELECT id, name FROM products WHERE business_id = $1 ORDER BY id LIMIT 50', [id])).rows,
@@ -79,7 +85,7 @@ export function mediaBuyerRoutes({ pool, config }) {
     res.set('Cache-Control', 'no-store');
     res.status(status).render('media-buyer', {
       active: 'mediabuyer', tab, period, profile: profile ?? {}, connection, accounts, isOwner: req.role === 'owner',
-      perf, items, creatives, messages: messages.reverse(), aiOn: cloudyReady(config), aiProvider: cloudyProvider(config), analystOn: analystReady(config), cloudyHandles: (task) => cloudyHandles(config, task), alerts, analysis, research, audiences, whatsapp, actionLog, engineOn, onb, onbMessages, onboardingFields: ONBOARDING_FIELDS, builds, activity, aiEngine: engineFor(config), mbBase: base(req),
+      perf, items, creatives, messages: messages.reverse(), aiOn: cloudyReady(config), aiProvider: cloudyProvider(config), analystOn: analystReady(config), cloudyHandles: (task) => cloudyHandles(config, task), alerts, analysis, research, audiences, strategy, whatsapp, actionLog, engineOn, onb, onbMessages, onboardingFields: ONBOARDING_FIELDS, builds, activity, aiEngine: engineFor(config), mbBase: base(req),
       lastConnectFailure: tab === 'settings' ? (await pool.query("SELECT details, created_at FROM audit_log WHERE business_id = $1 AND action = 'media_buyer.meta_connect_failed' AND created_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM audit_log s WHERE s.business_id = $1 AND s.action = 'media_buyer.meta_connected' AND s.id > audit_log.id) ORDER BY id DESC LIMIT 1", [id])).rows[0] ?? null : null,
       metaLogin: { ready: metaLoginReady(config), missing: metaLoginMissing(config), redirectUri: config.publicBaseUrl ? redirectUri(config) : null, grant: tab === 'settings' && req.role === 'owner' ? await pendingGrant(pool, { businessId: id, userId: req.session.userId }) : null },
       notice: typeof req.query.done === 'string' ? req.query.done : null, fbError: typeof req.query.fb_error === 'string' ? req.query.fb_error.slice(0, 300) : null, error: null, answer: null, ...extra,
@@ -348,6 +354,55 @@ export function mediaBuyerRoutes({ pool, config }) {
   });
   router.post('/research/:researchId/briefs', researchToWork('briefs'));
   router.post('/research/:researchId/plan', researchToWork('plan'));
+
+  // ---------- Claudia (strategist). A strategy is updated in place (version + 1). Approved strategies become
+  // drafts only: creative briefs (no AI call) or a campaign plan through the existing plan writer (built PAUSED).
+  const showStrategy = (req, res, st, { notice = null, error = null, status = 200 } = {}) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(status).render('media-buyer-strategy', { active: 'mediabuyer', st, mbBase: base(req), evidence: STRATEGY_EVIDENCE,
+      changes: st.status === 'ok' ? compareStrategies(st.result, st.previous?.[0]?.result) : null, notice, error });
+  };
+  const runStrategy = async (req, res, strategyId = null) => {
+    try {
+      const { id, done } = await startStrategy(pool, config, { businessId: req.business.id, userId: req.session.userId, strategyId, focus: req.body.focus, productId: req.body.product || null });
+      done.catch(() => {});
+      await audit(pool, req, { action: strategyId ? 'media_buyer.strategy_updated' : 'media_buyer.strategy_started', businessId: req.business.id, entityType: 'strategy', entityId: id });
+      res.redirect(`${base(req)}/strategy/${id}`);
+    } catch (err) { if (!known(err)) throw err; return page(req, res, { tab: 'strategy', error: err.message }, err.status); }
+  };
+  router.post('/strategy', asyncHandler((req, res) => runStrategy(req, res)));
+  const loadStrategy = (req) => getStrategy(pool, req.business.id, req.params.strategyId);
+  router.get('/strategy/:strategyId', asyncHandler(async (req, res) => {
+    const st = await loadStrategy(req);
+    if (!st) return res.status(404).render('error', { message: 'Not found.' });
+    return showStrategy(req, res, st, { notice: typeof req.query.done === 'string' ? req.query.done : null });
+  }));
+  router.post('/strategy/:strategyId/update', asyncHandler(async (req, res) => {
+    const st = await loadStrategy(req);
+    if (!st) return res.status(404).render('error', { message: 'Not found.' });
+    return runStrategy(req, res, st.id);
+  }));
+  router.post('/strategy/:strategyId/approve', asyncHandler(async (req, res) => {
+    const st = await loadStrategy(req);
+    if (!st || st.status !== 'ok') return res.status(404).render('error', { message: 'Not found.' });
+    await pool.query('UPDATE campaign_strategies SET approved_at = now(), approved_by = $2 WHERE id = $1 AND business_id = $3', [st.id, req.session.userId, req.business.id]);
+    await audit(pool, req, { action: 'media_buyer.strategy_approved', businessId: req.business.id, entityType: 'strategy', entityId: st.id, details: { version: st.version } });
+    res.redirect(`${base(req)}/strategy/${st.id}?done=approved`);
+  }));
+  const strategyToWork = (next) => asyncHandler(async (req, res) => {
+    const st = await loadStrategy(req);
+    if (!st || st.status !== 'ok') return res.status(404).render('error', { message: 'Not found.' });
+    if (!st.approved_at) return showStrategy(req, res, st, { error: 'Approve this strategy first: drafts are built only from an approved strategy.', status: 409 });
+    try {
+      const id = next === 'plan'
+        ? await generatePlan(pool, config, { businessId: req.business.id, userId: req.session.userId, note: `Build the campaign from Claudia's approved strategy #${st.id} (version ${st.version}).` })
+        : await strategyBriefs(pool, { businessId: req.business.id, userId: req.session.userId, strategy: st });
+      await audit(pool, req, { action: next === 'plan' ? 'media_buyer.plan_generated' : 'media_buyer.generated', businessId: req.business.id, entityType: 'ad_item', entityId: id, details: { from_strategy: st.id, version: st.version } });
+      res.redirect(`${base(req)}/items/${id}`);
+    } catch (err) { if (!known(err)) throw err; return showStrategy(req, res, st, { error: err.message, status: err.status ?? 409 }); }
+  });
+  router.post('/strategy/:strategyId/briefs', strategyToWork('briefs'));
+  router.post('/strategy/:strategyId/plan', strategyToWork('plan'));
 
   // ---------- Audience Intelligence (Cloudy). One plan per business focus, UPDATED in place (version + 1, earlier
   // versions kept). Meta is only READ (interest search, audiences, reach estimates); nothing is created or spent.

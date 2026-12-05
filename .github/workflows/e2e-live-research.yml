@@ -13,10 +13,10 @@ on:
         description: Markets (optional)
         default: ''
       check:
-        description: Which live check (research = one Buyer Research run; audiences = one Audience Intelligence plan)
+        description: Which live check (research = one Buyer Research run; audiences = one Audience Intelligence plan; strategy = one Claudia strategy)
         default: research
         type: choice
-        options: [research, audiences]
+        options: [research, audiences, strategy]
 permissions:
   contents: read
 jobs:
@@ -35,7 +35,7 @@ jobs:
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: One research run on the demo test business
-        if: inputs.check != 'audiences'
+        if: inputs.check == 'research'
         run: node test/e2e/live-research.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
@@ -44,6 +44,11 @@ jobs:
       - name: One audience plan on the demo test business (+ isolation)
         if: inputs.check == 'audiences'
         run: node test/e2e/live-audiences.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+      - name: One Claudia strategy on the demo test business (+ isolation)
+        if: inputs.check == 'strategy'
+        run: node test/e2e/live-strategy.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Disable the live-test sign-in again

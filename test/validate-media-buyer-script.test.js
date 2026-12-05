@@ -41,7 +41,7 @@ const ai = { calls: 0 };
 const openai = createServer(async (req, res) => {
   let raw = ''; for await (const c of req) raw += c; ai.calls += 1; ai.last = raw;
   const ad = (n) => ({ name: `Ad ${n}`, angle: 'a', creative_id: '', creative_brief: 'b', primary_text: 'Glow serum. UK delivery.', headline: 'Glow', description: 'Order now', call_to_action: 'SHOP_NOW' });
-  const set = (n) => ({ name: `Set ${n}`, audience_hypothesis: 'h', daily_budget: 5000, country: 'GB', cities: [], age_min: 25, age_max: 55, gender: 'women', advantage_audience: false, ads: [ad(1), ad(2)] });
+  const set = (n) => ({ name: `Set ${n}`, audience_hypothesis: 'h', daily_budget: 5000, country: 'GB', cities: [], age_min: 25, age_max: 55, gender: 'women', advantage_audience: false, audience_names: [], exclusion_names: [], ads: [ad(1), ad(2)] });
   const plan = { name: 'Laros UK test', objective: 'OUTCOME_SALES', conversion_event: 'PURCHASE', rationale: 'r', why_this_structure: 'w', destination_url: 'https://example.com/', duration_days: 7, testing_strategy: 't', optimization_strategy: 'o', ad_sets: [set(1), set(2)] };
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ status: 'completed', usage: { input_tokens: 5, output_tokens: 5 }, output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(plan) }] }] }));

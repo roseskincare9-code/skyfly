@@ -24,7 +24,7 @@ async function signUp(server, { name, email, password = 'correct-horse-battery' 
   return agent;
 }
 const routesDir = new URL('../src/routes/', import.meta.url);
-const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience'];
+const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy'];
 let admin; let ownerA; let ownerB;
 const A = {}; const B = {};
 
@@ -124,6 +124,8 @@ async function seed(ids, business, tag) {
   ids.alertId = await q("INSERT INTO ad_alerts (business_id, ad_account_id, kind, severity, message, dedupe_key) VALUES ($1, $2, 'tracking', 'high', $3, 'k') RETURNING id", [business, ids.accountId, `${tag}SecretAlert`]);
   await pool.query('INSERT INTO ad_monitor_settings (business_id, enabled, cpa_threshold_minor) VALUES ($1, true, 123400)', [business]);
   ids.buildId = await q("INSERT INTO ad_builds (business_id, ad_item_id, ad_account_id, tag, status, steps) VALUES ($1, $2, $3, $4, 'built', '[]') RETURNING id", [business, ids.itemId, ids.accountId, `${tag}SecretBuild`]);
+  ids.strategyId = await q("INSERT INTO campaign_strategies (business_id, status, focus, result) VALUES ($1, 'ok', $2, $3) RETURNING id",
+    [business, `${tag}SecretStrategy focus`, JSON.stringify({ summary: `${tag}SecretStrategy summary`, readiness: 'ready', blockers: [], campaigns: [], creative_briefs: [], target_segments: [] })]);
   ids.planId = await q("INSERT INTO audience_plans (business_id, status, focus, result) VALUES ($1, 'ok', $2, $3) RETURNING id",
     [business, `${tag}SecretAudience focus`, JSON.stringify({ summary: `${tag}SecretAudience summary`, audiences: [], exclusions: [], test_structure: { ad_sets: [] }, first_party: [] })]);
   ids.researchId = await q("INSERT INTO research_reports (business_id, question, status, result, sources) VALUES ($1, $2, 'ok', $3, '[]') RETURNING id",

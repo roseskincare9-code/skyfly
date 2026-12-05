@@ -226,3 +226,57 @@ transparent score (buying intent, buyer evidence, verified research, available i
   Creating custom audiences or uploading customer lists is a future step that needs the owner's approval.
 - Only aggregate data goes to the AI (counts, money, names of the business's own ad sets/audiences): no phone
   numbers, names, addresses or tokens.
+
+## Claudia: campaign strategy (Phase 4)
+
+Roles, with no duplicate agents:
+
+- **Cloudy** coordinates (Ask, briefs, creative review). It sees the approved strategy and sends strategy questions to Claudia.
+- **Claudia** is the strategist (tab **Claudia · Strategy**).
+- **The Media Buyer** turns an approved strategy into drafts and monitors results.
+
+Claudia runs on Claude when `ANTHROPIC_API_KEY` is set, and otherwise on ChatGPT (`OPENAI_API_KEY`). These are the same engines and keys the Media Buyer already uses; no new service is involved.
+
+1. **Inspection (code, no AI)** covers the following areas, each reported as ok, warning, missing or needs a connection:
+   - products and offer
+   - daily budget
+   - landing pages (product attached, Meta pixel installed)
+   - tracking (Purchase event, server-side Purchase, the ad account's pixel)
+   - the ad account (connected, token expiry)
+   - campaigns and 30-day results (read from Meta only when connected)
+   - buyer quality over 90 days (share of orders tied to an ad)
+   - approved research and audience plan
+
+   "Inspect my business first" runs it on its own.
+2. **Strategy (one AI call, strict JSON)** covers:
+   - business understanding
+   - objective and conversion event
+   - target segments, linked to the approved audience plan
+   - 1 to 4 campaigns (role, audiences, budget share, angles, landing page)
+   - creative briefs
+   - KPIs: cost per delivered customer, delivery rate, repeat purchases
+   - test plan, monitoring, risks
+3. **Code checks:**
+   - Readiness comes from the inspection, never from the AI.
+   - Evidence labels are enforced: "your buyers", "checked in Meta" and "research (verified)" each need real support, and any change is shown.
+   - Audiences are checked against the approved audience plan.
+   - Landing pages are checked against the business's own pages.
+   - Budget shares must add up to 100%.
+4. **Approve** makes the strategy available to Cloudy and to the campaign plan writer as `approved_campaign_strategy`. **Update** creates version + 1 on the same record and needs a new approval.
+5. **From an approved strategy:**
+   - **Save the creative briefs** stores Claudia's briefs as a Media Buyer brief (no extra AI call).
+   - **Create the campaign plan** uses the existing plan writer and needs a connected account. The plan is built **paused** after the owner approves it, and it launches only with the exact daily budget and `LAUNCH`.
+
+**Audience targeting in builds.**
+- Campaign plans now name, for each ad set, the approved audience plan's audiences (`audience_names`) and exclusions (`exclusion_names`).
+- Skyfly applies only the options it verified in Meta: interests, behaviours and demographics go into `flexible_spec`, and existing custom audiences into `custom_audiences` / `excluded_custom_audiences`.
+- Anything unverified is listed on the plan as "not applied".
+
+**Delivered-customer monitoring.** The analysis and the scheduled monitor add these signals from Skyfly's own orders:
+- ad sets or campaigns spending at least 2× the average cost per delivered customer with no delivered customer
+- a delivery rate below 60% (at least 5 finished orders)
+- winners by cost per delivered customer
+- repeat buyers
+- too few orders tied to ads
+
+Pauses and budget changes still go through Approvals.
