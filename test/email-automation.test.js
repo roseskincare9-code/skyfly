@@ -525,3 +525,128 @@ describe('Resend test sender', () => {
     }
   });
 });
+
+describe('customer lifecycle journeys', () => {
+  const ids = {};
+  const automationNamed = async (b, name) => (await pool.query('SELECT * FROM email_automations WHERE business_id = $1 AND name = $2', [b.id, name])).rows[0];
+  const abandon = async (b, email, { consent = true, phone = '+2348099990000', test = false } = {}) => {
+    const { rows: [lp] } = await pool.query('SELECT id FROM landing_pages WHERE business_id = $1 LIMIT 1', [b.id]);
+    return (await pool.query(
+      `INSERT INTO checkout_sessions (business_id, landing_page_id, token, status, customer_name, phone, email, marketing_consent, items, currency, total_minor, is_test, abandoned_at, last_activity_at)
+       VALUES ($1, $2, $3, 'abandoned', 'Ada Obi', $4, $5, $6, $7, 'NGN', 2000000, $8, now(), now() - interval '2 hours') RETURNING *`,
+      [b.id, lp.id, `tok-life-${String(n += 1).padStart(4, '0')}-0123456789abcdef`, phone, email, consent, JSON.stringify([{ name: 'Glow serum', quantity: 2 }]), test])).rows[0];
+  };
+  const forSession = async (sessionId) => (await pool.query('SELECT * FROM email_messages WHERE checkout_session_id = $1 ORDER BY id', [sessionId])).rows;
+
+  test('"Prepare lifecycle journeys" creates every journey as a draft (nothing queued or sent), and never twice', async () => {
+    const sentBefore = provider.sent.length;
+    const res = await post(owner, B.one, '/email/journeys');
+    assert.match(decodeURIComponent(res.headers.location), /prepared as drafts/);
+    for (const name of ['Welcome and product education', 'Abandoned checkout recovery', 'Replenishment reminder', 'Post-purchase follow-up', 'Customer has not ordered again']) {
+      assert.ok(await automationNamed(B.one, name), name);
+    }
+    const { rows: drafts } = await pool.query("SELECT id, name, status FROM email_automations WHERE business_id = $1 AND name IN ('Welcome and product education', 'Abandoned checkout recovery', 'Replenishment reminder')", [B.one.id]);
+    assert.ok(drafts.every((a) => a.status === 'draft'));
+    Object.assign(ids, Object.fromEntries(drafts.map((a) => [a.name, String(a.id)])));
+    const count = (await pool.query('SELECT count(*)::int AS n FROM email_automations WHERE business_id = $1', [B.one.id])).rows[0].n;
+    await post(owner, B.one, '/email/journeys');
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM email_automations WHERE business_id = $1', [B.one.id])).rows[0].n, count, 'not duplicated');
+    // Drafts plan nothing.
+    const s = await abandon(B.one, 'draft@customer.test');
+    await placeOrder(B.one, 'Draft Check', 'draftfirst@customer.test');
+    await jobs();
+    assert.equal((await forSession(s.id)).length, 0);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM email_messages WHERE automation_id = ANY($1)', [Object.values(ids)])).rows[0].n, 0);
+    assert.equal(provider.sent.length, sentBefore, 'nothing sent before the owner activates');
+    // The other business got nothing.
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM email_automations WHERE business_id = $1 AND name = 'Abandoned checkout recovery'", [B.two.id])).rows[0].n, 0);
+  });
+
+  test('welcome: only a customer\'s FIRST order starts it; education follows on day 3', async () => {
+    const id = ids['Welcome and product education'];
+    await post(owner, B.one, `/email/automations/${id}/status`, { action: 'activate' });
+    const first = await placeOrder(B.one, 'Brand New', 'brandnew@customer.test', { phone: '08077776666' });
+    const returning = await placeOrder(B.one, 'Win Back', 'winback@customer.test'); // ordered earlier in this file
+    await jobs();
+    const mine = (await messagesFor(first.id)).filter((m) => String(m.automation_id) === id);
+    assert.deepEqual(mine.map((m) => m.delay_days), [0, 3]);
+    assert.equal((await messagesFor(returning.id)).filter((m) => String(m.automation_id) === id).length, 0);
+    await makeDue('order_id = $1 AND automation_id = $2 AND step_id = $3', [first.id, id, mine[0].step_id]);
+    await jobs();
+    const got = sentTo('brandnew@customer.test').filter((m) => /Welcome to Glow One/.test(m.subject));
+    assert.equal(got.length, 1);
+    assert.match(got[0].text ?? got[0].html, /first order/);
+  });
+
+  test('product filter: the automation only applies to orders containing the chosen product (own products only)', async () => {
+    const id = ids['Replenishment reminder'];
+    const other = (await pool.query('SELECT id FROM products WHERE business_id = $1', [B.two.id])).rows[0].id;
+    const refused = await post(owner, B.one, `/email/automations/${id}`, { name: 'Replenishment reminder', product_id: other });
+    assert.equal(refused.status, 400);
+    const none = (await pool.query("INSERT INTO products (business_id, code, name, price_minor) VALUES ($1, 'toner-one', 'Toner', 500000) RETURNING id", [B.one.id])).rows[0].id;
+    await post(owner, B.one, `/email/automations/${id}`, { name: 'Replenishment reminder', product_id: none });
+    assert.equal(String((await automationNamed(B.one, 'Replenishment reminder')).product_id), String(none));
+    await post(owner, B.one, `/email/automations/${id}/status`, { action: 'activate' });
+    const o = await placeOrder(B.one, 'Serum Only', 'serumonly@customer.test', { marketingConsent: true });
+    await setStatus(owner, B.one, o.id, 'delivered');
+    await jobs();
+    assert.equal((await messagesFor(o.id)).filter((m) => String(m.automation_id) === id).length, 0, 'order has no toner');
+    await post(owner, B.one, `/email/automations/${id}`, { name: 'Replenishment reminder', product_id: '' });
+    await jobs();
+    const [m] = (await messagesFor(o.id)).filter((x) => String(x.automation_id) === id);
+    assert.equal(m.delay_days, 25);
+    assert.equal(m.purpose, 'marketing');
+  });
+
+  test('abandoned checkout: consenting customers get one email with a link back; it stops when they order; no consent or test checkouts get nothing', async () => {
+    const id = ids['Abandoned checkout recovery'];
+    await post(owner, B.one, `/email/automations/${id}/status`, { action: 'activate' });
+    const yes = await abandon(B.one, 'Left@Customer.test', { phone: '+2348011112222' });
+    const no = await abandon(B.one, 'noconsent-cart@customer.test', { consent: false, phone: '+2348011113333' });
+    const tst = await abandon(B.one, 'test-cart@customer.test', { test: true, phone: '+2348011114444' });
+    const back = await abandon(B.one, 'cameback-cart@customer.test', { phone: '+2348011115555' });
+    await planMessages(pool); await planMessages(pool);
+    assert.equal((await forSession(no.id)).length, 0);
+    assert.equal((await forSession(tst.id)).length, 0);
+    assert.equal((await forSession(yes.id)).length, 1, 'planned once even after two runs');
+    // The customer completes the order before the email goes out: the email is cancelled.
+    await placeOrder(B.one, 'Came Back', 'cameback-cart@customer.test', { phone: '08011115555' });
+    await makeDue('checkout_session_id = ANY($1)', [[yes.id, back.id]]);
+    await jobs();
+    const [cancelled] = await forSession(back.id);
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(cancelled.reason, 'Customer completed the order');
+    const [sent] = await forSession(yes.id);
+    assert.equal(sent.status, 'sent');
+    const mail = sentTo('left@customer.test');
+    assert.equal(mail.length, 1);
+    assert.match(mail[0].text ?? mail[0].html, new RegExp(`glow-one/\\?skyfly_checkout=${yes.token}`));
+    assert.match(mail[0].text ?? mail[0].html, /Glow serum x2/);
+    assert.equal(sentTo('cameback-cart@customer.test').filter((m) => /waiting/.test(m.subject)).length, 0);
+    // Another business's automation never touches this business's checkouts.
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM email_messages WHERE checkout_session_id = $1 AND business_id <> $2', [yes.id, B.one.id])).rows[0].n, 0);
+  });
+
+  test('customers page: segments and the retention report are shown for this business only', async () => {
+    const page = await owner.get(`${base(B.one)}/customers`).expect(200);
+    assert.match(page.text, /data-segments/);
+    assert.match(page.text, /data-retention/);
+    assert.match(page.text, /data-repeat-rate/);
+    assert.match(page.text, /data-recovered>1 \//, 'the recovered checkout is counted');
+    const vip = await owner.get(`${base(B.one)}/customers?segment=new`).expect(200);
+    assert.match(vip.text, /Brand New/);
+    const repeat = await owner.get(`${base(B.one)}/customers?segment=lapsed`).expect(200);
+    assert.doesNotMatch(repeat.text, /Brand New/);
+    await other.get(`${base(B.one)}/customers`).expect((r) => assert.ok([403, 404].includes(r.status)));
+  });
+});
+
+test('staff see customer segments but not the revenue report', async () => {
+  const staff = await signUp(app, { name: 'Shop Staff', email: 'staff@shop.test' });
+  const { rows: [u] } = await pool.query("SELECT id FROM users WHERE email = 'staff@shop.test'");
+  await pool.query("INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, 'staff') ON CONFLICT (business_id, user_id) DO UPDATE SET role = 'staff'", [B.one.id, u.id]);
+  const page = await staff.get(`${base(B.one)}/customers`).expect(200);
+  assert.match(page.text, /data-segments/);
+  assert.doesNotMatch(page.text, /data-retention/);
+  await staff.get(`${base(B.one)}/email`).expect(403);
+});

@@ -8,8 +8,29 @@
     <div class="stat"><div class="n"><%= total %></div><div class="l">Customers<%= q ? ' found' : '' %></div></div>
     <div class="stat"><div class="n"><%= repeat %></div><div class="l">Ordered more than once</div></div>
   </div>
+  <div class="card" data-segments>
+    <h2>Segments</h2>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <a class="btn <%= segment ? 'secondary' : '' %>" href="<%= base %>/customers">All</a>
+      <% Object.entries(SEGMENTS).forEach(([k, s]) => { %><a class="btn <%= segment === k ? '' : 'secondary' %>" href="<%= base %>/customers?segment=<%= k %>" title="<%= s.help %>" data-segment="<%= k %>"><%= s.label %> (<%= segments[k] %>)</a><% }) %>
+    </div>
+    <% if (retention) { %><p class="muted" style="font-size:13px"><%= retention.abandonedOnly %> people left a checkout without ever ordering. Lifecycle emails for each group are under Email → Customer lifecycle journeys.</p><% } %>
+  </div>
+  <% if (retention) { %><div class="card" data-retention>
+    <h2>Retention and revenue</h2>
+    <div class="grid">
+      <div class="stat"><div class="n" data-repeat-rate><%= retention.repeatRate === null ? '—' : `${retention.repeatRate}%` %></div><div class="l">Repeat-customer rate</div></div>
+      <div class="stat"><div class="n"><%= retention.delivered_customers %></div><div class="l">Customers with a delivered order</div></div>
+      <% retention.checkouts.forEach((c) => { %><div class="stat"><div class="n" data-recovered><%= c.recovered %> / <%= c.abandoned %></div><div class="l">Abandoned checkouts recovered (90 days) · <%= formatMoney(c.recovered_value, c.currency || business.currency) %></div></div><% }) %>
+      <% retention.assisted.forEach((a) => { %><div class="stat"><div class="n" data-assisted><%= a.orders %></div><div class="l">Email-assisted orders (90 days) · <%= formatMoney(a.revenue, a.currency || business.currency) %></div></div><% }) %>
+    </div>
+    <% if (retention.monthly.length) { %><div class="table-wrap"><table data-monthly><thead><tr><th>Month</th><th>New-customer orders</th><th>New-customer revenue</th><th>Returning orders</th><th>Returning revenue</th><th>Delivered</th></tr></thead><tbody>
+      <% retention.monthly.forEach((m) => { %><tr><td><%= m.month %></td><td><%= m.new_orders %></td><td><%= formatMoney(m.new_revenue, m.currency || business.currency) %></td><td><%= m.returning_orders %></td><td><%= formatMoney(m.returning_revenue, m.currency || business.currency) %></td><td><%= m.delivered %></td></tr><% }) %>
+    </tbody></table></div><% } %>
+    <p class="muted" style="font-size:13px">Revenue counts orders that are not cancelled, returned or test orders. "Email-assisted" means the order came within 7 days after a lifecycle email; it does not prove the email caused it.</p>
+  </div><% } %>
   <form class="card" method="get" action="<%= base %>/customers" role="search">
-    <div class="row" style="flex-wrap:nowrap"><input name="q" value="<%= q %>" placeholder="Search by name, phone or email" aria-label="Search customers"><button type="submit">Search</button><% if (q) { %><a class="btn secondary" href="<%= base %>/customers">Clear</a><% } %></div>
+    <div class="row" style="flex-wrap:nowrap"><% if (segment) { %><input type="hidden" name="segment" value="<%= segment %>"><% } %><input name="q" value="<%= q %>" placeholder="Search by name, phone or email" aria-label="Search customers"><button type="submit">Search</button><% if (q) { %><a class="btn secondary" href="<%= base %>/customers">Clear</a><% } %></div>
   </form>
   <div class="card">
     <% if (!customers.length) { %>
@@ -32,9 +53,9 @@
       </tbody>
     </table></div>
     <% if (pages > 1) { %><div class="row" style="justify-content:center;margin-top:12px">
-      <% if (page > 1) { %><a class="btn secondary" href="?q=<%= encodeURIComponent(q) %>&page=<%= page - 1 %>">← Previous</a><% } %>
+      <% if (page > 1) { %><a class="btn secondary" href="?q=<%= encodeURIComponent(q) %>&segment=<%= segment %>&page=<%= page - 1 %>">← Previous</a><% } %>
       <span class="muted">Page <%= page %> of <%= pages %></span>
-      <% if (page < pages) { %><a class="btn secondary" href="?q=<%= encodeURIComponent(q) %>&page=<%= page + 1 %>">Next →</a><% } %></div><% } %>
+      <% if (page < pages) { %><a class="btn secondary" href="?q=<%= encodeURIComponent(q) %>&segment=<%= segment %>&page=<%= page + 1 %>">Next →</a><% } %></div><% } %>
     <% } %>
   </div>
 </main>

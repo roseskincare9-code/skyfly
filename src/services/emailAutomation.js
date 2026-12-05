@@ -34,10 +34,17 @@ export const ANCHORS = {
   delivered_date: 'Days after the order was marked Delivered',
   unpaid_since: 'Days after the order, while it is not marked Paid',
   last_order: 'Days after the customer\'s latest order, if they have not ordered again',
+  first_order: 'Days after the customer\'s first order (welcome and product education)',
+  abandoned_at: 'Days after a checkout was abandoned (only customers who agreed to marketing)',
 };
 // Payment states in which an "order not yet paid" reminder still applies.
 export const UNPAID = ['unpaid', 'pending', 'failed'];
 // SQL: a later live order from the same customer exists (used by "has not ordered again").
+// SQL: an EARLIER live order from the same customer exists (so this is not their first order).
+const EARLIER_ORDER = `EXISTS (SELECT 1 FROM orders e WHERE e.business_id = o.business_id AND lower(e.email) = lower(o.email)
+  AND e.created_at < o.created_at AND NOT e.is_test AND e.status NOT IN ('cancelled', 'returned'))`;
+// SQL: the automation's product filter (product education / replenishment for one product).
+const HAS_PRODUCT = `(a.product_id IS NULL OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_id = a.product_id))`;
 const NEWER_ORDER = `EXISTS (SELECT 1 FROM orders n WHERE n.business_id = o.business_id AND lower(n.email) = lower(o.email)
   AND n.created_at > o.created_at AND NOT n.is_test AND n.status NOT IN ('cancelled', 'returned'))`;
 
@@ -62,7 +69,7 @@ export async function planMessages(pool) {
     `WITH x AS (
        SELECT a.id AS automation_id, a.business_id, a.activated_at, s.id AS step_id, s.template_id, s.delay_days, s.send_hour, s.purpose,
               o.id AS order_id, lower(o.email) AS email, b.timezone,
-              CASE WHEN a.anchor IN ('order_date', 'unpaid_since', 'last_order') THEN o.created_at ELSE
+              CASE WHEN a.anchor IN ('order_date', 'unpaid_since', 'last_order', 'first_order') THEN o.created_at ELSE
                 (SELECT max(h.created_at) FROM order_status_history h WHERE h.order_id = o.id AND h.kind = 'fulfillment'
                     AND h.to_status = CASE a.anchor WHEN 'processing_since' THEN 'processing' ELSE 'delivered' END) END AS anchor_at
          FROM email_automations a
@@ -70,12 +77,13 @@ export async function planMessages(pool) {
          JOIN email_settings es ON es.business_id = a.business_id AND es.api_key_enc IS NOT NULL AND es.from_email IS NOT NULL
          JOIN email_automation_steps s ON s.automation_id = a.id AND s.business_id = a.business_id AND s.removed_at IS NULL
          JOIN orders o ON o.business_id = a.business_id AND o.email IS NOT NULL AND NOT o.is_test
-        WHERE a.status = 'active' AND a.activated_at IS NOT NULL
+        WHERE a.status = 'active' AND a.activated_at IS NOT NULL AND a.anchor <> 'abandoned_at' AND ${HAS_PRODUCT}
           AND o.created_at > now() - interval '400 days'
           AND CASE a.anchor WHEN 'processing_since' THEN o.status = 'processing'
                             WHEN 'delivered_date' THEN o.status = 'delivered'
                             WHEN 'unpaid_since' THEN o.status NOT IN ('cancelled', 'returned') AND o.payment_status = ANY(ARRAY['unpaid', 'pending', 'failed'])
                             WHEN 'last_order' THEN o.status NOT IN ('cancelled', 'returned') AND NOT ${NEWER_ORDER}
+                            WHEN 'first_order' THEN o.status NOT IN ('cancelled', 'returned') AND NOT ${EARLIER_ORDER}
                             ELSE o.status NOT IN ('cancelled', 'returned') END
      ), timed AS (
        SELECT x.*, GREATEST(x.anchor_at,
@@ -88,7 +96,28 @@ export async function planMessages(pool) {
        FROM timed t LEFT JOIN email_contacts c ON c.business_id = t.business_id AND c.email = t.email
       WHERE t.due_at > now() - make_interval(hours => $1)
      ON CONFLICT (idempotency_key) DO NOTHING`, [LATE_HOURS]);
-  return rowCount;
+  // Abandoned checkouts: one email per step and checkout, only with the customer's marketing consent.
+  const { rowCount: abandoned } = await pool.query(
+    `WITH x AS (
+       SELECT a.id AS automation_id, a.business_id, s.id AS step_id, s.template_id, s.delay_days, s.send_hour, s.purpose,
+              c.id AS session_id, lower(c.email) AS email, c.abandoned_at AS anchor_at, b.timezone
+         FROM email_automations a
+         JOIN businesses b ON b.id = a.business_id
+         JOIN email_settings es ON es.business_id = a.business_id AND es.api_key_enc IS NOT NULL AND es.from_email IS NOT NULL
+         JOIN email_automation_steps s ON s.automation_id = a.id AND s.business_id = a.business_id AND s.removed_at IS NULL
+         JOIN checkout_sessions c ON c.business_id = a.business_id AND c.status = 'abandoned' AND c.email IS NOT NULL AND c.marketing_consent
+              AND NOT c.is_test AND c.details_erased_at IS NULL AND c.abandoned_at >= a.activated_at
+        WHERE a.status = 'active' AND a.activated_at IS NOT NULL AND a.anchor = 'abandoned_at'
+     ), timed AS (
+       SELECT x.*, GREATEST(x.anchor_at, ((x.anchor_at AT TIME ZONE x.timezone)::date + x.delay_days + make_time(x.send_hour, 0, 0)) AT TIME ZONE x.timezone) AS due_at FROM x
+     )
+     INSERT INTO email_messages (business_id, kind, automation_id, step_id, template_id, checkout_session_id, contact_id, to_email, purpose, scheduled_for, idempotency_key)
+     SELECT t.business_id, 'automation', t.automation_id, t.step_id, t.template_id, t.session_id, c.id, t.email, 'marketing', t.due_at,
+            'abn:' || t.step_id || ':' || t.session_id
+       FROM timed t LEFT JOIN email_contacts c ON c.business_id = t.business_id AND c.email = t.email
+      WHERE t.due_at > now() - make_interval(hours => $1)
+     ON CONFLICT (idempotency_key) DO NOTHING`, [LATE_HOURS]);
+  return rowCount + abandoned;
 }
 
 // ---- 3. Cancel queued emails that no longer apply (optionally for one order, right after a status change).
@@ -110,7 +139,17 @@ export async function cancelIneligible(pool, { orderId = null } = {}) {
              OR (a.anchor = 'delivered_date' AND o.status <> 'delivered')
              OR (a.anchor = 'unpaid_since' AND NOT (o.payment_status = ANY(ARRAY['unpaid', 'pending', 'failed'])))
              OR (a.anchor = 'last_order' AND ${NEWER_ORDER}))`, params);
-  return rowCount;
+  if (orderId) return rowCount;
+  // Abandoned-checkout emails stop as soon as the customer orders (or the checkout expires).
+  const { rowCount: checkouts } = await pool.query(
+    `UPDATE email_messages m SET status = 'cancelled', updated_at = now(),
+            reason = CASE WHEN a.status = 'stopped' THEN 'Automation stopped' WHEN s.removed_at IS NOT NULL THEN 'Step removed from the automation'
+                          WHEN c.status IN ('completed', 'recovered') THEN 'Customer completed the order' ELSE 'Checkout is now ' || c.status END
+       FROM email_automations a, checkout_sessions c, email_automation_steps s
+      WHERE m.status = 'queued' AND m.kind = 'automation' AND m.checkout_session_id IS NOT NULL
+        AND a.id = m.automation_id AND c.id = m.checkout_session_id AND s.id = m.step_id
+        AND (a.status = 'stopped' OR s.removed_at IS NOT NULL OR c.status <> 'abandoned' OR c.details_erased_at IS NOT NULL)`);
+  return rowCount + checkouts;
 }
 
 // Placeholders for one order.
@@ -130,7 +169,7 @@ export async function orderValues(db, order, business) {
 export const SAMPLE_VALUES = (business) => ({
   customer_name: 'Ada Okafor', first_name: 'Ada', order_reference: 'XX-SAMPLE1', order_items: 'Sample product x2',
   order_total: formatMoney(2500000, business.currency), order_date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: business.timezone }),
-  business_name: business.name,
+  business_name: business.name, checkout_link: 'https://example.com/your-page/?skyfly_checkout=SAMPLE',
 });
 
 export function providerFor(settings, key, config) {
@@ -159,6 +198,34 @@ function ineligible(m, ctx) {
   if (step.purpose === 'marketing' && !contact?.marketing_consent) return ['skipped', 'No marketing consent from this contact'];
   if (Date.now() - new Date(m.scheduled_for).getTime() > LATE_HOURS * 3600e3) return ['skipped', 'More than 2 days late (Skyfly was not running); not sent late'];
   return null;
+}
+
+// Abandoned-checkout emails: the checkout must still be abandoned (no order since), from this business, with
+// the customer's marketing consent, and its details not yet erased.
+function checkoutIneligible(m, { business, automation, step, session, contact }) {
+  if (!subscriptionState(business).open) return ['skipped', 'The business\'s Skyfly subscription is not active'];
+  if (!automation || automation.status === 'stopped') return ['cancelled', 'Automation stopped'];
+  if (!step || step.removed_at) return ['cancelled', 'Step removed from the automation'];
+  if (!session || session.business_id !== m.business_id) return ['cancelled', 'Checkout no longer exists'];
+  if (['completed', 'recovered'].includes(session.status)) return ['cancelled', 'Customer completed the order'];
+  if (session.status !== 'abandoned' || session.details_erased_at) return ['cancelled', `Checkout is now ${session.status}`];
+  if (!session.email || session.email.toLowerCase() !== m.to_email) return ['skipped', 'The checkout\'s email address changed'];
+  if (!session.marketing_consent) return ['skipped', 'No marketing consent from this customer'];
+  if (contact?.unsubscribed_at) return ['skipped', 'Contact unsubscribed'];
+  if (contact?.suppressed_at) return ['skipped', `Contact suppressed${contact.suppressed_reason ? `: ${contact.suppressed_reason}` : ''}`];
+  if (Date.now() - new Date(m.scheduled_for).getTime() > LATE_HOURS * 3600e3) return ['skipped', 'More than 2 days late (Skyfly was not running); not sent late'];
+  return null;
+}
+// Placeholders for an abandoned checkout, including the link that reopens the page with the same products.
+export function checkoutValues(c, business, config) {
+  const name = String(c.customer_name || '').trim();
+  const page = c.page_url || (c.slug ? `${config.publicBaseUrl ?? ''}/p/${c.slug}/` : null);
+  return {
+    customer_name: name, first_name: name.split(/\s+/)[0] || name, order_reference: '',
+    order_items: (c.items || []).map((i) => `${i.name}${i.quantity > 1 ? ` x${i.quantity}` : ''}`).join(', '),
+    order_total: c.currency ? formatMoney(c.total_minor, c.currency) : '', order_date: '', business_name: business.name,
+    checkout_link: page ? `${page}${page.includes('?') ? '&' : '?'}skyfly_checkout=${encodeURIComponent(c.token)}` : '',
+  };
 }
 
 async function finish(pool, id, fields) {
@@ -192,7 +259,7 @@ export async function sendDue(pool, config, { limit = 20 } = {}) {
         pool.query('SELECT b.*, (now() AT TIME ZONE b.timezone)::date::text AS local_today FROM businesses b WHERE b.id = $1', [m.business_id]),
         pool.query('SELECT * FROM email_automations WHERE id = $1 AND business_id = $2', [m.automation_id, m.business_id]),
         pool.query('SELECT * FROM email_automation_steps WHERE id = $1 AND business_id = $2', [m.step_id, m.business_id]),
-        pool.query('SELECT * FROM orders WHERE id = $1', [m.order_id]),
+        m.order_id ? pool.query('SELECT * FROM orders WHERE id = $1', [m.order_id]) : Promise.resolve({ rows: [] }),
         pool.query('SELECT * FROM email_contacts WHERE business_id = $1 AND email = $2', [m.business_id, m.to_email]),
         pool.query('SELECT * FROM email_settings WHERE business_id = $1', [m.business_id]),
         pool.query('SELECT t.* FROM email_templates t JOIN email_automation_steps s ON s.template_id = t.id AND s.business_id = t.business_id WHERE s.id = $1', [m.step_id]),
@@ -201,15 +268,16 @@ export async function sendDue(pool, config, { limit = 20 } = {}) {
         await finish(pool, m.id, { status: 'queued', attempts: m.attempts - 1, next_attempt_at: new Date(Date.now() + 15 * 60e3) });
         continue;
       }
+      const session = m.checkout_session_id ? (await pool.query(`SELECT c.*, lp.slug, lp.url AS page_url FROM checkout_sessions c LEFT JOIN landing_pages lp ON lp.id = c.landing_page_id WHERE c.id = $1`, [m.checkout_session_id])).rows[0] ?? null : null;
       const orderedAgain = automation?.anchor === 'last_order' && order
         ? (await pool.query(`SELECT ${NEWER_ORDER} AS yes FROM orders o WHERE o.id = $1`, [order.id])).rows[0].yes : false;
-      const no = ineligible(m, { business, automation, step, order, contact, orderedAgain });
+      const no = m.checkout_session_id ? checkoutIneligible(m, { business, automation, step, session, contact }) : ineligible(m, { business, automation, step, order, contact, orderedAgain });
       if (no) { await finish(pool, m.id, { status: no[0], reason: no[1] }); continue; }
       let transport;
       try { transport = providerFor(settings, key, config); } catch { transport = null; }
       if (!transport) { await finish(pool, m.id, { status: 'skipped', reason: 'Email sending is not set up (or its API key can no longer be read): Email Automations → Sending setup' }); continue; }
       const rendered = renderEmail({
-        template, values: await orderValues(pool, order, business), business, settings,
+        template, values: session ? checkoutValues(session, business, config) : await orderValues(pool, order, business), business, settings,
         unsubscribeUrl: contact ? unsubscribeUrl(config, contact.unsubscribe_token) : null, purpose: step.purpose,
       });
       const headers = contact ? { 'List-Unsubscribe': `<${unsubscribeUrl(config, contact.unsubscribe_token)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {};
