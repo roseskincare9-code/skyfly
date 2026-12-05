@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { directorRoutes } from './director.js';
 import { paymentSettingsRoutes } from './payments.js';
 import { requireAuth } from '../lib/auth.js';
 import { asyncHandler } from '../lib/http.js';
@@ -177,6 +178,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
   scoped.use('/team', need('team'), teamRoutes({ pool, config }));
   scoped.use('/email', need('marketing'), emailRoutes({ pool, config }));
   scoped.use('/media-buyer', need('marketing'), mediaBuyerRoutes({ pool, config }));
+  scoped.use('/cloudy', need('marketing'), directorRoutes({ pool, config }));
   scoped.use('/email-contacts', need('marketing'), emailContactRoutes({ pool }));
   scoped.get('/subscription', asyncHandler(async (req, res) => {
     // This business's own payments only.

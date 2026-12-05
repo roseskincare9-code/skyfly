@@ -1,0 +1,80 @@
+<%- include('partials/head', { title: 'Cloudy Command Center' }) %>
+<%- include('partials/nav', { active: 'cloudy' }) %>
+<%
+  const ST = { connected: ['delivered', 'Connected'], needs_attention: ['pending', 'Needs attention'], not_connected: ['', 'Not connected'] };
+  const problems = connections.filter((c) => c.status === 'needs_attention');
+%>
+<main data-director>
+  <div class="page-head"><div><h1>Cloudy Command Center</h1>
+    <p class="muted">Tell Cloudy what you need. Cloudy decides which connected accounts, tools and specialist agents to use. Every tool use is logged below. Spending, budget increases, activation, deletion and bulk messages are always prepared for your approval, never done on their own.</p></div></div>
+  <% if (notice) { %><div class="notice" role="status"><%= notice %></div><% } %>
+  <% if (error) { %><div class="error" role="alert" data-director-error><%= error %></div><% } %>
+
+  <div class="grid">
+    <div class="stat"><div class="n"><%= summary.orders %></div><div class="l">Orders, last 7 days</div></div>
+    <div class="stat"><div class="n"><%= formatMoney(summary.value, business.currency) %></div><div class="l">Order value, last 7 days</div></div>
+    <div class="stat"><div class="n"><%= summary.new_customers %></div><div class="l">New customers, last 7 days</div></div>
+    <div class="stat"><div class="n" data-pending-approvals><%= pending.approvals_waiting.length + pending.draft_email_automations.length %></div><div class="l">Waiting for your approval</div></div>
+  </div>
+
+  <form class="card" method="post" action="<%= base %>/cloudy/ask" data-director-form>
+    <%- include('partials/csrf') %>
+    <h2>Instruct Cloudy</h2>
+    <% if (!engine) { %><p class="error">Cloudy is off: the server has no AI key.</p><% } %>
+    <% messages.forEach((m) => { %><div style="margin:8px 0" data-msg="<%= m.role %>"><strong><%= m.role === 'user' ? 'You' : 'Cloudy' %>:</strong> <span style="white-space:pre-wrap"><%= m.content %></span></div><% }) %>
+    <% if (steps && steps.length) { %><details open data-steps><summary>What Cloudy did for the last instruction (<%= steps.length %> step<%= steps.length === 1 ? '' : 's' %>)</summary><ul>
+      <% steps.forEach((s) => { %><li data-step="<%= s.tool %>" data-step-ok="<%= s.ok %>"><%= s.tool %> · <%= (agents.find((a) => a.key === s.agent) || {}).name %> · <%= s.ok ? 'done' : 'not done' %><%= s.note ? ` — ${s.note}` : '' %></li><% }) %></ul></details><% } %>
+    <textarea name="message" rows="3" maxlength="3000" required placeholder="e.g. Compare my Meta campaigns with my delivered orders for the last 30 days, find wasted spend and prepare budget changes for my approval." aria-label="Instruction for Cloudy"></textarea>
+    <p><button type="submit" <%= engine ? '' : 'disabled' %>>Send to Cloudy</button> <span class="muted" style="font-size:13px">Usually 10–60 seconds. Engine: <%= engine === 'claude' ? 'Claude' : engine === 'chatgpt' ? 'ChatGPT' : 'off' %>.</span></p>
+  </form>
+
+  <div class="card" data-connections>
+    <h2>Connections</h2>
+    <p class="muted" style="font-size:13px">"Connected" only when Skyfly has verified it. Permission sets the most Cloudy may do with each: Read, Prepare (drafts and proposals for your approval) or Execute (authorised actions such as updating order status).<%= isOwner ? '' : ' Only the owner can change permissions.' %></p>
+    <div class="table-wrap"><table><thead><tr><th>Connection</th><th>Status</th><th>Sign-in</th><th>Cloudy may</th></tr></thead><tbody>
+      <% connections.forEach((c) => { %><tr data-connector="<%= c.key %>" data-connector-status="<%= c.status %>">
+        <td><strong><%= c.name %></strong><br><span class="muted"><%= c.category %></span></td>
+        <td><span class="pill <%= ST[c.status][0] %>"><%= ST[c.status][1] %></span><br><span class="muted" style="font-size:13px"><%= c.detail %></span></td>
+        <td class="muted"><%= c.auth %></td>
+        <td><% if (isOwner) { %><form method="post" action="<%= base %>/cloudy/permissions" class="row" style="flex-wrap:nowrap"><%- include('partials/csrf') %><input type="hidden" name="connector" value="<%= c.key %>">
+          <select name="level" aria-label="Permission for <%= c.name %>" data-level="<%= c.level %>"><% LEVELS.forEach((l) => { %><option value="<%= l %>" <%= l === c.level ? 'selected' : '' %>><%= LEVEL_LABELS[l] %></option><% }) %></select><button class="secondary" type="submit">Save</button></form>
+        <% } else { %><%= LEVEL_LABELS[c.level] %><% } %></td></tr><% }) %>
+    </tbody></table></div>
+    <details><summary>Not available yet (<%= planned.length %>) and what each needs</summary><ul data-planned><% planned.forEach((p) => { %><li><strong><%= p.name %></strong> — <span class="muted"><%= p.requires %></span></li><% }) %></ul></details>
+  </div>
+
+  <% if (problems.length) { %><div class="card" data-integration-errors><h2>Integration problems</h2><ul><% problems.forEach((p) => { %><li><strong><%= p.name %>:</strong> <%= p.detail %></li><% }) %></ul></div><% } %>
+
+  <div class="card" data-pending>
+    <h2>Waiting for you</h2>
+    <% if (!pending.approvals_waiting.length && !pending.draft_email_automations.length) { %><p class="muted">Nothing waiting for approval.</p><% } %>
+    <% if (pending.approvals_waiting.length) { %><p><strong>Advertising changes and drafts:</strong> <% pending.approvals_waiting.forEach((a, i) => { %><%= i ? ' · ' : '' %><%= a.title %><% }) %> — <a href="<%= base %>/media-buyer?tab=approvals">open Approvals</a></p><% } %>
+    <% if (pending.draft_email_automations.length) { %><p><strong>Email journeys (drafts, nothing sent):</strong> <%= pending.draft_email_automations.map((d) => d.name).join(' · ') %> — <a href="<%= base %>/email">review and activate</a></p><% } %>
+    <p class="muted" style="font-size:13px">Running: <%= running.email %> active email automation(s) · <%= running.research + running.strategy %> research/strategy run(s) · <%= running.campaigns %> campaign build(s) launched by you · <%= pending.pending_orders %> pending order(s).</p>
+  </div>
+
+  <div class="card" data-tasks>
+    <h2>Tasks</h2>
+    <% if (!pending.open_tasks.length) { %><p class="muted">No open tasks.</p><% } %>
+    <% pending.open_tasks.forEach((t) => { %><div class="row" style="justify-content:space-between" data-task="<%= t.id %>"><span>#<%= t.id %> <%= t.title %> <span class="muted">· <%= t.agent %><%= t.due_at ? ` · due ${formatDate(t.due_at)}` : '' %></span></span>
+      <span class="row"><form method="post" action="<%= base %>/cloudy/tasks/<%= t.id %>/done"><%- include('partials/csrf') %><button class="secondary" type="submit">Done</button></form>
+      <form method="post" action="<%= base %>/cloudy/tasks/<%= t.id %>/cancel"><%- include('partials/csrf') %><button class="secondary" type="submit">Cancel</button></form></span></div><% }) %>
+    <form method="post" action="<%= base %>/cloudy/tasks" class="row" style="margin-top:10px"><%- include('partials/csrf') %>
+      <input name="title" maxlength="200" placeholder="New task" aria-label="New task" required><input name="due_in_days" type="number" min="0" max="365" placeholder="Due in days" aria-label="Due in days" style="width:130px"><button class="secondary" type="submit">Add</button></form>
+  </div>
+
+  <div class="card" data-agents>
+    <h2>Specialist agents</h2>
+    <div class="table-wrap"><table><thead><tr><th>Agent</th><th>Role</th><th>Tools</th><th>Uses (30 days)</th></tr></thead><tbody>
+      <% agents.forEach((a) => { %><tr data-agent="<%= a.key %>"><td><strong><%= a.name %></strong></td><td><%= a.role %></td><td class="muted" style="font-size:13px"><%= a.tools.join(', ') || '—' %></td><td><%= a.uses %></td></tr><% }) %>
+    </tbody></table></div>
+  </div>
+
+  <div class="card" data-activity>
+    <h2>Recent activity</h2>
+    <% if (!activity.length) { %><p class="muted">Nothing yet.</p><% } %>
+    <div class="table-wrap"><table><tbody><% activity.forEach((a) => { %><tr data-activity-outcome="<%= a.outcome %>"><td class="muted"><%= formatDate(a.created_at) %></td><td><%= a.tool %><br><span class="muted"><%= a.agent %> · <%= a.level %> · <%= a.source === 'mcp' ? 'MCP client' : 'Cloudy' %></span></td>
+      <td><span class="pill <%= a.outcome === 'ok' ? 'delivered' : a.outcome === 'refused' ? 'pending' : 'cancelled' %>"><%= a.outcome %></span></td><td><%= a.summary %></td></tr><% }) %></tbody></table></div>
+  </div>
+</main>
+</body></html>
