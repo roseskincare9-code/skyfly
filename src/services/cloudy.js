@@ -5,6 +5,7 @@
 import { performance, listConnections } from './metaAds.js';
 import { analystReady, latestAnalysis } from './analyst.js';
 import { buyerQuality, buyerQualityForAI, daysAgo } from './buyerQuality.js';
+import { approvedResearch } from './research.js';
 
 export class CloudyError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -29,7 +30,9 @@ Operating rules:
 - If latest_performance_analysis is present, it is this business's primary performance analysis (by Skyfly's analysis engines): build on it and do not contradict it unless you point to specific figures in the data.
 - Consider spend, results/purchases, CPA, ROAS (only if purchase value exists), CPM, CTR, CPC, frequency, creative fatigue, audience and location, landing page and tracking (pixel) quality.
 
-Buyer quality: the data includes buyer_quality (real Skyfly orders tied to campaigns, ad sets and ads by their tags). Prefer what produces DELIVERED customers at a good cost per delivered customer, a high delivery rate and repeat customers over cheap clicks, leads or unconfirmed orders. Orders that are not tied to an ad must not be credited to any ad; if most orders are untagged, say the evidence is limited.`;
+Buyer quality: the data includes buyer_quality (real Skyfly orders tied to campaigns, ad sets and ads by their tags). Prefer what produces DELIVERED customers at a good cost per delivered customer, a high delivery rate and repeat customers over cheap clicks, leads or unconfirmed orders. Orders that are not tied to an ad must not be credited to any ad; if most orders are untagged, say the evidence is limited.
+
+Approved buyer research: when the data includes approved_buyer_research, build on its buyer profiles, audience strategy and acquisition angles, keeping each item's evidence_type (hypotheses and estimates are to be tested, not facts); prefer the Meta interest names it lists as checked in Meta.`;
 
 async function context(pool, config, businessId) {
   const [{ rows: [b] }, { rows: [p] }, { rows: creatives }] = await Promise.all([
@@ -69,6 +72,7 @@ async function context(pool, config, businessId) {
         error: a.error ?? null, before: a.before_state, after: a.after_state, at: a.created_at })),
     },
     ...(latest ? { latest_performance_analysis: { engine: latest.engine, dates: `${latest.scope.since} to ${latest.scope.until}`, data_fetched_at: latest.data_fetched_at, summary: latest.result.summary, priority_actions: latest.result.priority_actions } } : {}),
+    approved_buyer_research: await approvedResearch(pool, businessId),
     buyer_quality_last_30_days: buyerQualityForAI(await buyerQuality(pool, businessId, { since: daysAgo(30), until: daysAgo(0) }), 10),
     business: { name: b.name, currency: b.currency, website: p?.website ?? b.website ?? null },
     profile: p ? Object.fromEntries(Object.entries(p).filter(([k, v]) => v != null && !['business_id', 'updated_at'].includes(k))) : 'not filled in yet',

@@ -1,0 +1,99 @@
+<%- include('partials/head', { title: `Buyer research #${r.id}`, refreshSeconds: r.status === 'running' ? 8 : 0 }) %>
+<%- include('partials/nav') %>
+<%
+  const x = r.result || {}; const d = x.demand || {}; const acq = x.acquisition_strategy || {};
+  const EV = { verified_source: 'Verified', own_data: 'Your data', estimate: 'Estimate', hypothesis: 'Hypothesis' };
+  const PILL = { verified_source: 'delivered', own_data: 'delivered', estimate: 'pending', hypothesis: 'cancelled' };
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  const num = (v) => v == null ? '?' : Number(v).toLocaleString('en-NG');
+%>
+<%
+  // One finding: its text, an evidence label, its confidence and its source links.
+  const badge = (f) => `<span class="pill ${PILL[f.evidence_type] || 'pending'}" title="${(evidence[f.evidence_type] || '').replace(/"/g, '&quot;')}" data-evidence="${f.evidence_type}">${EV[f.evidence_type] || f.evidence_type}${f.unverified_citation ? ' (its source could not be confirmed)' : ''}</span> <span class="muted" style="font-size:12px">${f.confidence} confidence</span>`;
+  const links = (f) => (f.source_urls || []).map((u) => `<a href="${encodeURI(u)}" rel="noopener noreferrer nofollow" target="_blank">${host(u).replace(/[<>&"]/g, '')}</a>`).join(' · ');
+%>
+<main data-research="<%= r.id %>" data-status="<%= r.status %>">
+  <p><a href="<%= mbBase %>?tab=research">← Buyer Research</a></p>
+  <div class="page-head"><div><h1>Buyer research #<%= r.id %></h1>
+    <p class="muted"><strong><%= r.question %></strong><%= r.product ? ` · product: ${r.product}` : '' %><%= r.markets ? ` · markets: ${r.markets}` : '' %> · <%= formatDate(r.created_at) %><%= r.parent_id ? ` · updates research #${r.parent_id}` : '' %><%= r.model ? ` · ${r.model}` : '' %><%= r.usage?.web_searches != null ? ` · ${r.usage.web_searches} web search(es)` : '' %></p></div></div>
+  <% if (notice === 'approved') { %><div class="notice" data-approved-notice>Approved. Cloudy and the campaign plan writer now build on this research.</div><% } %>
+  <% if (error) { %><div class="error" role="alert" data-research-error><%= error %></div><% } %>
+
+  <% if (r.status === 'running') { %>
+    <div class="notice" data-running>Cloudy is researching (usually 1–3 minutes). This page refreshes by itself.</div>
+  <% } else if (r.status === 'failed') { %>
+    <div class="error" role="alert" data-failed>This research did not complete: <%= r.error %> Nothing was saved from it.</div>
+  <% } else { %>
+    <div class="card" data-summary><h2>Summary</h2><p><%= x.summary %></p>
+      <p class="muted" style="font-size:13px">Labels: <strong>Verified</strong> = supported by a public page found in this research (linked) · <strong>Your data</strong> = your own Skyfly orders and products · <strong>Estimate</strong> = reasoned, not measured · <strong>Hypothesis</strong> = to be tested. <%= r.web_search ? '' : 'Web search was off for this run, so nothing could be verified.' %><%= x.relabelled_unverified ? ` ${x.relabelled_unverified} finding(s) cited a source the search did not return and are shown as hypotheses.` : '' %> These are aggregate signals about groups of people, never a list of individuals.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <% if (!r.approved_at) { %><form method="post" action="<%= mbBase %>/research/<%= r.id %>/approve"><%- include('partials/csrf') %><button class="btn" type="submit" data-approve>Approve this research</button></form>
+        <% } else { %><span class="pill delivered" data-approved>Approved <%= formatDate(r.approved_at) %></span>
+          <form method="post" action="<%= mbBase %>/research/<%= r.id %>/briefs"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-to-briefs>Create creative briefs from it</button></form>
+          <form method="post" action="<%= mbBase %>/research/<%= r.id %>/plan"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-to-plan>Create a campaign plan from it (draft, for approval)</button></form><% } %>
+      </div>
+    </div>
+
+    <% if (acq.first_segment) { %><div class="card" data-acquisition><h2>Acquisition strategy</h2>
+      <p><strong>Start with:</strong> <%= acq.first_segment %></p>
+      <% if ((acq.market_priority || []).length) { %><p><strong>Market priority:</strong> <%= acq.market_priority.join(' → ') %></p><% } %>
+      <% if ((acq.angles || []).length) { %><table><thead><tr><th>Ad angle</th><th>For</th><th>Hook</th><th>Objection it answers</th></tr></thead><tbody><% acq.angles.forEach((a) => { %><tr><td><%= a.angle %></td><td><%= a.for_segment %></td><td><%= a.hook %></td><td><%= a.objection_it_answers %></td></tr><% }) %></tbody></table><% } %>
+      <% if ((acq.landing_page_recommendations || []).length) { %><p><strong>Landing page:</strong></p><ul><% acq.landing_page_recommendations.forEach((t) => { %><li><%= t %></li><% }) %></ul><% } %>
+      <p><strong>Test plan:</strong> <%= acq.test_plan %></p><p><strong>Budget:</strong> <%= acq.budget_note %></p>
+      <% if ((acq.next_steps || []).length) { %><p><strong>Next steps:</strong></p><ol><% acq.next_steps.forEach((t) => { %><li><%= t %></li><% }) %></ol><% } %>
+      <p class="muted" style="font-size:13px">Recommendations only: nothing is created, launched or spent without your approval.</p></div><% } %>
+
+    <div class="card" data-profiles><h2>Likely buyer groups</h2>
+      <% if (!(x.buyer_profiles || []).length) { %><p class="muted">None found.</p><% } %>
+      <% (x.buyer_profiles || []).forEach((p) => { %><div style="border-top:1px solid #eee;padding:8px 0"><h3 style="margin:0"><%= p.name %></h3><p><%= p.who %> <%- badge(p) %> <%- links(p) %></p>
+        <p style="font-size:14px"><strong>Needs:</strong> <%= (p.needs || []).join('; ') %><br><strong>Motivations:</strong> <%= (p.motivations || []).join('; ') %><br><strong>Objections:</strong> <%= (p.objections || []).join('; ') %><br><strong>Interests:</strong> <%= (p.interests || []).join('; ') %><br><strong>Markets:</strong> <%= (p.markets || []).join('; ') %><br><strong>Considers before buying:</strong> <%= (p.purchase_considerations || []).join('; ') %></p></div><% }) %>
+    </div>
+
+    <div class="card" data-intent><h2>Buying-intent signals</h2>
+      <% ['high', 'medium', 'broad'].forEach((tier) => { const l = (x.intent_signals || []).filter((s) => s.tier === tier); if (!l.length) return; %>
+        <h3><%= { high: 'High intent: actively looking to buy', medium: 'Medium intent: researching the problem or solutions', broad: 'Broad interest: the general category' }[tier] %></h3>
+        <ul><% l.forEach((s) => { %><li data-tier="<%= tier %>"><%= s.signal %> <span class="muted">(<%= s.why_this_tier %>)</span> <%- badge(s) %> <%- links(s) %></li><% }) %></ul>
+      <% }) %>
+    </div>
+
+    <div class="card" data-demand><h2>Product demand</h2>
+      <% [['Problems it solves', d.problems_solved], ['What people look for', d.what_people_look_for], ['Common questions', d.common_questions], ['What they consider before buying', d.purchase_considerations]].forEach(([t, l]) => { if (!(l || []).length) return; %>
+        <h3><%= t %></h3><ul><% l.forEach((f) => { %><li><%= f.text %> <%- badge(f) %> <%- links(f) %></li><% }) %></ul><% }) %>
+      <% if ((d.by_market || []).length) { %><h3>Demand by market</h3><table><thead><tr><th>Market</th><th>Demand</th><th>Why</th><th>Evidence</th></tr></thead><tbody>
+        <% d.by_market.forEach((m) => { %><tr><td><%= m.market %></td><td><%= m.demand_level %></td><td><%= m.reason %></td><td><%- badge(m) %> <%- links(m) %></td></tr><% }) %></tbody></table><% } %>
+    </div>
+
+    <div class="card" data-competitors><h2>Competitors</h2>
+      <% if (!(x.competitors || []).length) { %><p class="muted">None found.</p><% } else { %><div style="overflow-x:auto"><table><thead><tr><th>Brand</th><th>Offering and price</th><th>Promotions and advertising</th><th>Customers say</th><th>Opportunity for you</th><th>Evidence</th></tr></thead><tbody>
+      <% x.competitors.forEach((c) => { %><tr data-competitor><td><strong><%= c.name %></strong><br><span class="muted" style="font-size:12px"><%= c.website %></span></td><td><%= c.offering %><br><%= c.price_range %></td><td><%= c.promotions %><br><%= c.advertising_approach %></td><td>👍 <%= c.customer_praise %><br>👎 <%= c.customer_complaints %></td><td><%= c.opportunity_for_us %></td><td><%- badge(c) %><br><%- links(c) %></td></tr><% }) %></tbody></table></div><% } %>
+    </div>
+
+    <div class="card" data-complaints><h2>What customers complain about</h2>
+      <% if (!(x.customer_complaints || []).length) { %><p class="muted">None found.</p><% } %><ul><% (x.customer_complaints || []).forEach((f) => { %><li><%= f.text %> <%- badge(f) %> <%- links(f) %></li><% }) %></ul>
+    </div>
+
+    <div class="card" data-audiences><h2>Audience strategy for Meta</h2>
+      <% (x.audience_strategy || []).forEach((a) => { %><div style="border-top:1px solid #eee;padding:8px 0"><strong><%= a.segment %></strong> · <%= a.approach.replace(/_/g, ' ') %> · <%= a.locations %> · ages <%= a.age_range %> <%- badge(a) %><br><span style="font-size:14px"><%= a.rationale %></span><% if ((a.meta_interest_keywords || []).length) { %><br><span class="muted" style="font-size:13px">Interests to look up: <%= a.meta_interest_keywords.join(', ') %></span><% } %></div><% }) %>
+      <% if (r.meta_interests) { %><h3>Checked in Meta (act_<%= r.meta_interests.ad_account_id %>)</h3>
+        <table data-meta-interests><thead><tr><th>Keyword</th><th>Meta interest option</th><th>Audience size (Meta's estimate)</th></tr></thead><tbody>
+        <% r.meta_interests.keywords.forEach((k) => { if (!k.options.length) { %><tr><td><%= k.keyword %></td><td class="muted" colspan="2">No matching interest in Meta</td></tr><% } else k.options.forEach((o, i) => { %><tr><td><%= i ? '' : k.keyword %></td><td><%= o.name %><%= o.path ? ` (${o.path})` : '' %></td><td><%= num(o.audience_lower) %> – <%= num(o.audience_upper) %></td></tr><% }) }) %></tbody></table>
+      <% } else { %><p class="muted" style="font-size:13px">Connect a Meta ad account to check these interests against Meta's real options and audience sizes.</p><% } %>
+    </div>
+
+    <% if ((x.open_questions || []).length) { %><div class="card"><h2>Open questions</h2><ul><% x.open_questions.forEach((q) => { %><li><%= q %></li><% }) %></ul></div><% } %>
+
+    <div class="card" data-sources><h2>Sources found in this research</h2>
+      <% if (!(r.sources || []).length) { %><p class="muted">No web sources.</p><% } else { %><ol style="font-size:13px"><% r.sources.forEach((s) => { %><li><a href="<%= encodeURI(s.url) %>" rel="noopener noreferrer nofollow" target="_blank"><%= s.title || host(s.url) %></a> <span class="muted"><%= host(s.url) %></span></li><% }) %></ol><% } %>
+      <p class="muted" style="font-size:12px">Retrieved <%= formatDate(r.finished_at || r.created_at) %>.</p>
+    </div>
+
+    <div class="card" data-update><h2>Update this research</h2>
+      <form method="post" action="<%= mbBase %>/research/<%= r.id %>/update"><%- include('partials/csrf') %>
+        <label for="up-q">Question (leave as is to refresh the same research)</label><textarea id="up-q" name="question" rows="2" maxlength="1000"><%= r.question %></textarea>
+        <label for="up-m">Markets</label><input id="up-m" name="markets" maxlength="300" value="<%= r.markets || '' %>">
+        <button class="btn secondary" type="submit" data-update-research>Research again with these findings as the starting point</button></form>
+      <% if (history.length > 1) { %><p class="muted" style="font-size:13px">Related research: <% history.forEach((h) => { %><a href="<%= mbBase %>/research/<%= h.id %>">#<%= h.id %></a> <% }) %></p><% } %>
+    </div>
+  <% } %>
+</main>
+</body></html>

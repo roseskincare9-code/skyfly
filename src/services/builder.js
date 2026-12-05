@@ -13,6 +13,7 @@
 import { buildAccess, connectionHealth, connectionFor, performance, resolveIdentity, MetaError } from './metaAds.js';
 import { AnalystError, SECURITY_RULES, ENGINES, runEngines, wrapData, selectedAccount, latestAnalysis } from './analyst.js';
 import { URL_TAGS, buyerQuality, buyerQualityForAI, daysAgo } from './buyerQuality.js';
+import { approvedResearch } from './research.js';
 
 export class BuildError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -50,7 +51,9 @@ export const PLAN_INSTRUCTIONS = `You are the media buyer inside Skyfly, buildin
 - This is a plan: nothing is created until the owner approves the build, and nothing spends until the owner authorises the launch.
 ${SECURITY_RULES}
 
-Buyer quality: the data includes buyer_quality (real Skyfly orders tied to campaigns, ad sets and ads by their tags). Prefer what produces DELIVERED customers at a good cost per delivered customer, a high delivery rate and repeat customers over cheap clicks, leads or unconfirmed orders. Orders that are not tied to an ad must not be credited to any ad; if most orders are untagged, say the evidence is limited.`;
+Buyer quality: the data includes buyer_quality (real Skyfly orders tied to campaigns, ad sets and ads by their tags). Prefer what produces DELIVERED customers at a good cost per delivered customer, a high delivery rate and repeat customers over cheap clicks, leads or unconfirmed orders. Orders that are not tied to an ad must not be credited to any ad; if most orders are untagged, say the evidence is limited.
+
+Approved buyer research: when the data includes approved_buyer_research, build on its buyer profiles, audience strategy and acquisition angles, keeping each item's evidence_type (hypotheses and estimates are to be tested, not facts); prefer the Meta interest names it lists as checked in Meta.`;
 
 function conforms(v, s) {
   if (s.enum && !s.enum.includes(v)) return false;
@@ -143,6 +146,7 @@ export async function generatePlan(pool, config, { businessId, userId, adAccount
     creative_library: ctx.images.map((i) => ({ id: String(i.id), kind: i.kind, name: i.name, notes: i.notes, review: i.ai_review?.slice(0, 300) ?? null })),
     last_30_days: perf.connected && !perf.error ? { totals: perf.totals, campaigns: perf.campaigns.slice(0, 20).map((c) => ({ name: c.name, status: c.status, objective: c.objective, stats: c.stats ?? null })) } : null,
     latest_analysis: latest ? { summary: latest.result.summary, priority_actions: latest.result.priority_actions } : null,
+    approved_buyer_research: await approvedResearch(pool, businessId),
     buyer_quality_last_60_days: buyerQualityForAI(await buyerQuality(pool, businessId, { since: daysAgo(60), until: daysAgo(0) }), 10),
     owner_note: String(note ?? '').slice(0, 500) || null,
   };

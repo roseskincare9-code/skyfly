@@ -1,0 +1,42 @@
+# One live Buyer Research run on the demo TEST business (real OpenAI web search; a few searches). Manual only.
+name: Live Buyer Research
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Skyfly address
+        default: https://getskyfly.com
+      question:
+        description: Research question
+        default: Research this product and find the people most likely to buy it.
+      markets:
+        description: Markets (optional)
+        default: ''
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: One research run on the demo test business
+        run: node test/e2e/live-research.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+          QUESTION: ${{ inputs.question }}
+          MARKETS: ${{ inputs.markets }}
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

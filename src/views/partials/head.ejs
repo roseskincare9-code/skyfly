@@ -214,5 +214,6 @@
     }
     @media (prefers-reduced-motion:reduce) { *, *::before, *::after { transition:none !important; } }
   </style>
-</head>
+<% if (typeof refreshSeconds !== 'undefined' && refreshSeconds) { %>  <meta http-equiv="refresh" content="<%= Number(refreshSeconds) %>">
+<% } %></head>
 <body>

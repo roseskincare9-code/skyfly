@@ -311,6 +311,20 @@ export async function spendByAd(pool, config, businessId, adAccountId, { since, 
   };
 }
 
+// Meta's own interest targeting options for keywords (Targeting Search: aggregate audience sizes, no personal
+// data, free), through THIS business's selected ad account. Returns null when no usable account is connected.
+export async function searchInterests(pool, config, businessId, keywords) {
+  const c = await connectionFor(pool, businessId);
+  if (!c || c.status !== 'verified') return null;
+  const token = tokenOf(config, c);
+  const out = [];
+  for (const q of [...new Set(keywords.map((k) => String(k).trim()).filter((k) => k.length >= 2))].slice(0, 12)) {
+    const r = await graph(config, token, 'search', { params: { type: 'adinterest', q: q.slice(0, 80), limit: '3', locale: 'en_US' } }).catch(() => null);
+    out.push({ keyword: q, options: (r?.data ?? []).map((x) => ({ id: String(x.id), name: x.name, audience_lower: x.audience_size_lower_bound ?? null, audience_upper: x.audience_size_upper_bound ?? null, path: Array.isArray(x.path) ? x.path.join(' › ') : null, topic: x.topic ?? null })) });
+  }
+  return { ad_account_id: c.ad_account_id, checked_at: new Date().toISOString(), keywords: out };
+}
+
 // Campaign names for the analysis scope picker (one read; empty if Meta is unavailable).
 export async function listCampaigns(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);

@@ -1,7 +1,7 @@
 <%- include('partials/head', { title: 'AI Media Buyer' }) %>
 <%- include('partials/nav') %>
 <%
-  const TAB_LABELS = { overview: 'AI Media Buyer', analysis: 'Performance Analysis', whatsapp: 'WhatsApp Conversion Audit', campaigns: 'Campaigns', creatives: 'Creative Library', recommendations: 'AI Recommendations', briefs: 'Video Briefs', approvals: 'Approvals', reports: 'Reports', settings: 'Advertising Settings' };
+  const TAB_LABELS = { overview: 'AI Media Buyer', research: 'Buyer Research', analysis: 'Performance Analysis', whatsapp: 'WhatsApp Conversion Audit', campaigns: 'Campaigns', creatives: 'Creative Library', recommendations: 'AI Recommendations', briefs: 'Video Briefs', approvals: 'Approvals', reports: 'Reports', settings: 'Advertising Settings' };
   const NOTICES = { profile: 'Business profile saved.', connected: 'Meta ad account connected and verified with Meta.', disconnected: 'Ad account disconnected; its token was deleted. Nothing was changed in Meta.', selected: 'Ad account switched.', uploaded: 'Added to the creative library.', reviewed: 'Cloudy reviewed the creative.', deleted: 'Creative deleted.', monitoring: 'Monitoring settings saved.', dismissed: 'Alert dismissed.', leads: 'WhatsApp lead log imported.', onboarding: 'Saved.', onboarded: 'Your profile is complete. Skyfly is now analysing the business and preparing a campaign plan.', auto: 'Skyfly started the analysis and campaign plan.', health: 'Connection re-checked with Meta.', identity: 'Ad identity saved and checked with Meta: new campaign builds use this Page, Instagram account and pixel.', fb_cancelled: 'Facebook Login was cancelled; nothing was connected.', fb_pick: 'Signed in with Facebook. Choose which ad accounts to connect to this business.' };
   const cur = connection?.currency || business.currency;
   const money = (v) => v == null ? '—' : `${cur} ${Number(v).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
@@ -117,6 +117,30 @@
     <div class="card"><h2>Quick actions</h2><div class="row" style="gap:8px;flex-wrap:wrap"><% if (engineOn.chatgpt || engineOn.claude) { %><%- analyzeLink() %><% } %><a class="btn secondary" href="<%= mbBase %>?tab=whatsapp" data-whatsapp-link>WhatsApp Conversion Audit</a><%- genBtn('audit', 'Run account audit', false) %><%- genBtn('recommendations', 'Get recommendations') %><%- genBtn('briefs', 'New creative briefs') %><%- genBtn('campaign_draft', 'Draft a campaign') %><%- genBtn('report_daily', 'Daily report') %></div>
       <% if (pending.length) { %><p style="margin-bottom:0"><a href="<%= mbBase %>?tab=approvals"><%= pending.length %> item(s) waiting for your approval</a></p><% } %></div>
     <div class="card"><h2>Recent AI work</h2><% if (!items.length) { %><p class="muted">Nothing yet.</p><% } else { %><ul><% items.slice(0, 8).forEach((i) => { %><li><a href="<%= mbBase %>/items/<%= i.id %>"><%= i.title %></a> · <span class="pill <%= statusPill(i.status) %>"><%= i.status %></span> · <%= formatDate(i.created_at) %></li><% }) %></ul><% } %></div>
+  <% } %>
+
+  <% if (tab === 'research') { const R = research; %>
+    <div class="card" data-research-form><h2>Buyer research</h2>
+      <p class="muted">Cloudy researches demand, buying-intent signals, competitors, customer complaints and likely buyer groups, then proposes audiences and an acquisition plan. It uses public web sources<%= R.webSearch ? '' : ' (web search is switched off on this server, so findings cannot be verified)' %>, your own Skyfly orders (in aggregate) and, when an ad account is connected, Meta's interest options and audience sizes. Every finding is labelled as verified, your own data, an estimate or a hypothesis. It never finds or lists individual people.</p>
+      <% if (!R.ready) { %><p data-research-off>Research needs the OpenAI connection, which is not set on the server.</p><% } else { %>
+      <form method="post" action="<%= mbBase %>/research"><%- include('partials/csrf') %>
+        <label for="rs-q">Research question</label>
+        <textarea id="rs-q" name="question" rows="2" maxlength="1000" placeholder="<%= R.presets[0] %>"></textarea>
+        <p class="muted" style="font-size:13px">Or start one of these (with the product and markets below): <% R.presets.forEach((q, i) => { %><button type="submit" name="preset" value="<%= i %>" class="btn secondary" style="padding:2px 8px;font-size:12px;margin:2px" data-preset="<%= i %>"><%= q %></button><% }) %></p>
+        <div class="grid">
+          <div><label for="rs-p">Product (optional)</label><select id="rs-p" name="product"><option value="">The whole business</option><% R.products.forEach((p) => { %><option value="<%= p.id %>"><%= p.name %></option><% }) %></select></div>
+          <div><label for="rs-m">Markets (optional)</label><input id="rs-m" name="markets" maxlength="300" placeholder="e.g. Nigeria (Lagos, Abuja), United Kingdom"></div>
+        </div>
+        <button class="btn" type="submit" data-research-start>Start research</button>
+        <p class="muted" style="font-size:12px">A run takes about 1–3 minutes and uses a few web searches. Limit: a few runs per business per day.</p>
+      </form><% } %>
+    </div>
+    <div class="card" data-research-list><h2>Research memory</h2>
+      <% if (!R.runs.length) { %><p class="muted">No research yet.</p><% } else { %>
+      <table><thead><tr><th>Research</th><th>Question</th><th>Status</th><th>Searches</th></tr></thead><tbody>
+      <% R.runs.forEach((x) => { %><tr data-research-row="<%= x.id %>"><td><a href="<%= mbBase %>/research/<%= x.id %>">#<%= x.id %></a> · <%= formatDate(x.created_at) %><%= x.parent_id ? ` · updates #${x.parent_id}` : '' %></td><td><%= x.question %><%= x.product ? ` · ${x.product}` : '' %><%= x.markets ? ` · ${x.markets}` : '' %></td><td><%= x.status === 'ok' ? (x.approved_at ? 'Approved' : 'Ready for review') : x.status === 'running' ? 'Working…' : 'Failed' %></td><td><%= x.usage?.web_searches ?? '—' %></td></tr><% }) %>
+      </tbody></table><% } %>
+    </div>
   <% } %>
 
   <% if (tab === 'analysis') { const A = analysis; const mon = A.monitor || {}; const PL = { today: 'Today (so far)', yesterday: 'Yesterday', last_7d: 'Last 7 days', last_14d: 'Last 14 days', last_30d: 'Last 30 days' }; %>
