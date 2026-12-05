@@ -14,11 +14,12 @@ import { runWhatsAppAudit, importLeads, leadLogSummary } from '../services/whats
 import { connectionHealth, setIdentity, spendByAd } from '../services/metaAds.js';
 import { buyerQuality, LEVELS as BUYER_LEVELS, daysAgo } from '../services/buyerQuality.js';
 import { startResearch, listResearch, getResearch, researchReady, ResearchError, EVIDENCE, PRESETS } from '../services/research.js';
+import { startAudiencePlan, listAudiencePlans, getAudiencePlan, recheckAudiencePlan, compareVersions, EVIDENCE as AUDIENCE_EVIDENCE, META_STATUS } from '../services/audiences.js';
 import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext } from '../services/builder.js';
 import { startLogin, pendingGrant, connectFromGrant, cancelGrant, refreshDiscovery, metaLoginReady, metaLoginMissing, redirectUri } from '../services/metaLogin.js';
 import { onboardingState, onboardingTurn, completeOnboarding, startAutoWorkflow, engineFor, FIELDS as ONBOARDING_FIELDS } from '../services/mbOnboarding.js';
 
-export const TABS = ['overview', 'research', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
+export const TABS = ['overview', 'research', 'audiences', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
 const KINDS = ['image', 'video', 'logo', 'document', 'reference'];
 const MAX = { video: 40 * 1024 * 1024, other: 8 * 1024 * 1024 };
 const ALLOWED_MIME = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|quicktime|webm)|application\/pdf|text\/plain)$/;
@@ -66,6 +67,10 @@ export function mediaBuyerRoutes({ pool, config }) {
       runs: await listResearch(pool, id), presets: PRESETS, ready: researchReady(config), webSearch: config.research?.webSearch !== false,
       products: (await pool.query('SELECT id, name FROM products WHERE business_id = $1 ORDER BY id LIMIT 50', [id])).rows,
     } : null;
+    const audiences = tab === 'audiences' ? {
+      plans: await listAudiencePlans(pool, id), ready: researchReady(config),
+      products: (await pool.query('SELECT id, name FROM products WHERE business_id = $1 ORDER BY id LIMIT 50', [id])).rows,
+    } : null;
     const onb = await onboardingState(pool, id);
     const onbMessages = tab === 'overview' ? (await pool.query("SELECT role, content, created_at FROM ad_messages WHERE business_id = $1 AND topic = 'onboarding' ORDER BY id DESC LIMIT 30", [id])).rows.reverse() : [];
     const builds = ['overview', 'approvals'].includes(tab) ? (await pool.query('SELECT b.id, b.ad_item_id, b.status, b.error, b.daily_budget_minor, b.launched_at, b.updated_at, i.title FROM ad_builds b JOIN ad_items i ON i.id = b.ad_item_id WHERE b.business_id = $1 ORDER BY b.id DESC LIMIT 20', [id])).rows : [];
@@ -74,7 +79,7 @@ export function mediaBuyerRoutes({ pool, config }) {
     res.set('Cache-Control', 'no-store');
     res.status(status).render('media-buyer', {
       active: 'mediabuyer', tab, period, profile: profile ?? {}, connection, accounts, isOwner: req.role === 'owner',
-      perf, items, creatives, messages: messages.reverse(), aiOn: cloudyReady(config), aiProvider: cloudyProvider(config), analystOn: analystReady(config), cloudyHandles: (task) => cloudyHandles(config, task), alerts, analysis, research, whatsapp, actionLog, engineOn, onb, onbMessages, onboardingFields: ONBOARDING_FIELDS, builds, activity, aiEngine: engineFor(config), mbBase: base(req),
+      perf, items, creatives, messages: messages.reverse(), aiOn: cloudyReady(config), aiProvider: cloudyProvider(config), analystOn: analystReady(config), cloudyHandles: (task) => cloudyHandles(config, task), alerts, analysis, research, audiences, whatsapp, actionLog, engineOn, onb, onbMessages, onboardingFields: ONBOARDING_FIELDS, builds, activity, aiEngine: engineFor(config), mbBase: base(req),
       lastConnectFailure: tab === 'settings' ? (await pool.query("SELECT details, created_at FROM audit_log WHERE business_id = $1 AND action = 'media_buyer.meta_connect_failed' AND created_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM audit_log s WHERE s.business_id = $1 AND s.action = 'media_buyer.meta_connected' AND s.id > audit_log.id) ORDER BY id DESC LIMIT 1", [id])).rows[0] ?? null : null,
       metaLogin: { ready: metaLoginReady(config), missing: metaLoginMissing(config), redirectUri: config.publicBaseUrl ? redirectUri(config) : null, grant: tab === 'settings' && req.role === 'owner' ? await pendingGrant(pool, { businessId: id, userId: req.session.userId }) : null },
       notice: typeof req.query.done === 'string' ? req.query.done : null, fbError: typeof req.query.fb_error === 'string' ? req.query.fb_error.slice(0, 300) : null, error: null, answer: null, ...extra,
@@ -343,6 +348,49 @@ export function mediaBuyerRoutes({ pool, config }) {
   });
   router.post('/research/:researchId/briefs', researchToWork('briefs'));
   router.post('/research/:researchId/plan', researchToWork('plan'));
+
+  // ---------- Audience Intelligence (Cloudy). One plan per business focus, UPDATED in place (version + 1, earlier
+  // versions kept). Meta is only READ (interest search, audiences, reach estimates); nothing is created or spent.
+  const showPlan = async (req, res, a, { notice = null, error = null, status = 200 } = {}) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(status).render('media-buyer-audiences', { active: 'mediabuyer', a, mbBase: base(req), evidence: AUDIENCE_EVIDENCE, metaStatus: META_STATUS,
+      changes: a.status === 'ok' ? compareVersions(a.result, a.previous?.[0]?.result) : null, notice, error });
+  };
+  const runAudiences = async (req, res, planId = null) => {
+    try {
+      const { id, done } = await startAudiencePlan(pool, config, { businessId: req.business.id, userId: req.session.userId, planId, focus: req.body.focus, productId: req.body.product || null });
+      done.catch(() => {}); // the run records its own outcome
+      await audit(pool, req, { action: planId ? 'media_buyer.audiences_updated' : 'media_buyer.audiences_started', businessId: req.business.id, entityType: 'audience_plan', entityId: id });
+      res.redirect(`${base(req)}/audiences/${id}`);
+    } catch (err) { if (!known(err)) throw err; return page(req, res, { tab: 'audiences', error: err.message }, err.status); }
+  };
+  router.post('/audiences', asyncHandler((req, res) => runAudiences(req, res)));
+  router.get('/audiences/:planId', asyncHandler(async (req, res) => {
+    const a = await getAudiencePlan(pool, req.business.id, req.params.planId);
+    if (!a) return res.status(404).render('error', { message: 'Not found.' });
+    return showPlan(req, res, a, { notice: typeof req.query.done === 'string' ? req.query.done : null });
+  }));
+  router.post('/audiences/:planId/update', asyncHandler(async (req, res) => {
+    const a = await getAudiencePlan(pool, req.business.id, req.params.planId);
+    if (!a) return res.status(404).render('error', { message: 'Not found.' });
+    return runAudiences(req, res, a.id);
+  }));
+  router.post('/audiences/:planId/recheck', asyncHandler(async (req, res) => {
+    const a = await getAudiencePlan(pool, req.business.id, req.params.planId);
+    if (!a || a.status !== 'ok') return res.status(404).render('error', { message: 'Not found.' });
+    try {
+      const r = await recheckAudiencePlan(pool, config, req.business.id, a.id);
+      await audit(pool, req, { action: 'media_buyer.audiences_rechecked', businessId: req.business.id, entityType: 'audience_plan', entityId: a.id, details: { connected: r.connected } });
+      res.redirect(`${base(req)}/audiences/${a.id}?done=rechecked`);
+    } catch (err) { if (!known(err)) throw err; return showPlan(req, res, a, { error: err.message, status: err.status ?? 409 }); }
+  }));
+  router.post('/audiences/:planId/approve', asyncHandler(async (req, res) => {
+    const a = await getAudiencePlan(pool, req.business.id, req.params.planId);
+    if (!a || a.status !== 'ok') return res.status(404).render('error', { message: 'Not found.' });
+    await pool.query('UPDATE audience_plans SET approved_at = now(), approved_by = $2 WHERE id = $1 AND business_id = $3', [a.id, req.session.userId, req.business.id]);
+    await audit(pool, req, { action: 'media_buyer.audiences_approved', businessId: req.business.id, entityType: 'audience_plan', entityId: a.id, details: { version: a.version } });
+    res.redirect(`${base(req)}/audiences/${a.id}?done=approved`);
+  }));
 
   router.get('/analysis/:analysisId', asyncHandler(async (req, res) => {
     const a = await loadAnalysis(req);

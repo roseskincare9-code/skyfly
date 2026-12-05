@@ -228,7 +228,7 @@ export function windows({ period = 'last_7d', since = null, until = null }, tz, 
   const len = Math.round((new Date(u) - new Date(s)) / 86400000) + 1;
   return { current: { since: s, until: u, days: len }, previous: { since: addDays(s, -len), until: addDays(s, -1), days: len }, today };
 }
-function targetingSummary(t) {
+export function targetingSummary(t) {
   if (!t) return null;
   const geo = t.geo_locations ?? {};
   const names = (l) => (l ?? []).map((x) => x.name ?? x.key ?? x).slice(0, 10);
@@ -323,6 +323,52 @@ export async function searchInterests(pool, config, businessId, keywords) {
     out.push({ keyword: q, options: (r?.data ?? []).map((x) => ({ id: String(x.id), name: x.name, audience_lower: x.audience_size_lower_bound ?? null, audience_upper: x.audience_size_upper_bound ?? null, path: Array.isArray(x.path) ? x.path.join(' › ') : null, topic: x.topic ?? null })) });
   }
   return { ad_account_id: c.ad_account_id, checked_at: new Date().toISOString(), keywords: out };
+}
+
+// Read-only audience tools for THIS business's selected (or given) ad account: Meta's interest search, its
+// behaviour and demographic categories, the account's existing custom/lookalike audiences, and audience-size
+// estimates for a targeting spec. Nothing here creates or changes anything in Meta. null when not connected.
+export async function audienceAccess(pool, config, businessId, adAccountId = null) {
+  const c = await connectionFor(pool, businessId, adAccountId);
+  if (!c || c.status !== 'verified') return null;
+  if (c.token_expires_at && new Date(c.token_expires_at) <= new Date()) return null;
+  const token = tokenOf(config, c);
+  const act = `act_${c.ad_account_id}`;
+  let cats = null;
+  const size = (x) => ({ lower: x.audience_size_lower_bound ?? null, upper: x.audience_size_upper_bound ?? null });
+  return {
+    adAccountId: c.ad_account_id, currency: c.currency,
+    async interests(q) {
+      const r = await graph(config, token, 'search', { params: { type: 'adinterest', q: String(q).slice(0, 80), limit: '5', locale: 'en_US' } });
+      return (r.data ?? []).map((x) => ({ kind: 'interest', id: String(x.id), name: x.name, ...size(x), path: Array.isArray(x.path) ? x.path.join(' › ') : null }));
+    },
+    async categories() {
+      if (cats) return cats;
+      const get = (cls) => graph(config, token, 'search', { params: { type: 'adTargetingCategory', class: cls, limit: '1000' } })
+        .then((r) => (r.data ?? []).map((x) => ({ kind: cls === 'behaviors' ? 'behavior' : 'demographic', id: String(x.id), name: x.name, ...size(x), path: Array.isArray(x.path) ? x.path.join(' › ') : null, type: x.type ?? null })))
+        .catch(() => []);
+      const [b, d] = await Promise.all([get('behaviors'), get('demographics')]);
+      cats = [...b, ...d];
+      return cats;
+    },
+    async customAudiences() {
+      const r = await graph(config, token, `${act}/customaudiences`, { params: { fields: 'id,name,subtype,approximate_count_lower_bound,approximate_count_upper_bound,delivery_status,operation_status,time_updated', limit: '100' } });
+      return (r.data ?? []).map((x) => ({ id: String(x.id), name: x.name, subtype: x.subtype ?? null, lower: x.approximate_count_lower_bound ?? null, upper: x.approximate_count_upper_bound ?? null,
+        ready: (x.operation_status?.code ?? 200) === 200 && (x.delivery_status?.code ?? 200) === 200, status: x.operation_status?.description ?? x.delivery_status?.description ?? null }));
+    },
+    // Targeting and names of the account's own ad sets (to link buyer quality to the audiences that produced it).
+    async adsets(ids) {
+      const list = [...new Set(ids.filter((x) => /^\d+$/.test(String(x))))].slice(0, 50);
+      if (!list.length) return {};
+      const r = await graph(config, token, '', { params: { ids: list.join(','), fields: 'name,targeting' } }).catch(() => ({}));
+      return Object.fromEntries(Object.entries(r).map(([id, x]) => [id, { name: x.name, targeting: targetingSummary(x.targeting) }]));
+    },
+    async estimate(spec) {
+      const r = await graph(config, token, `${act}/delivery_estimate`, { params: { optimization_goal: 'REACH', targeting_spec: spec } });
+      const d = r.data?.[0] ?? {};
+      return { lower: d.estimate_mau_lower_bound ?? null, upper: d.estimate_mau_upper_bound ?? null, ready: d.estimate_ready ?? null };
+    },
+  };
 }
 
 // Campaign names for the analysis scope picker (one read; empty if Meta is unavailable).

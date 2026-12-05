@@ -1,0 +1,92 @@
+<%- include('partials/head', { title: `Audience plan #${a.id}`, refreshSeconds: a.status === 'running' ? 8 : 0 }) %>
+<%- include('partials/nav') %>
+<%
+  const x = a.result || {}; const ts = x.test_structure || {}; const mc = a.meta_check || {};
+  const EV = { buyer_quality: 'Your buyers', research_verified: 'Research (verified)', research_unverified: 'Research (not verified)', estimate: 'Estimate', hypothesis: 'Hypothesis' };
+  const PILL = { buyer_quality: 'delivered', research_verified: 'delivered', research_unverified: 'pending', estimate: 'pending', hypothesis: 'cancelled' };
+  const MPILL = { verified_in_meta: 'delivered', available_in_account: 'delivered', partly_in_meta: 'pending', no_meta_terms: 'pending', to_be_created: 'pending', needs_meta_connection: 'pending', not_found_in_meta: 'cancelled' };
+  const TIER = { broad: 'Broad', niche: 'Niche', high_intent: 'High intent' };
+  const num = (v) => v == null ? '?' : Number(v).toLocaleString('en-NG');
+  const range = (s) => s ? `${num(s.lower)}–${num(s.upper)}` : '—';
+  const ELIG = { yes: 'Eligible', not_yet: 'Not yet', after_purchaser_list: 'After a purchaser list is approved', needs_pixel_or_page_audience: 'Needs a pixel / Page audience', unknown: 'Needs a Meta connection' };
+%>
+<main data-audiences="<%= a.id %>" data-status="<%= a.status %>" data-connected="<%= a.connected %>">
+  <p><a href="<%= mbBase %>?tab=audiences">← Audience Intelligence</a></p>
+  <div class="page-head"><div><h1>Audience plan #<%= a.id %> <span class="muted" style="font-size:16px">version <%= a.version %></span></h1>
+    <p class="muted"><%= a.focus || 'Whole business' %><%= a.product ? ` · product: ${a.product}` : '' %> · updated <%= formatDate(a.updated_at) %><%= a.model ? ` · ${a.model}` : '' %></p></div></div>
+  <% if (notice === 'approved') { %><div class="notice" data-approved-notice>Approved. Cloudy and the campaign plan writer now use this audience plan. Nothing was created or launched in Meta.</div><% } %>
+  <% if (notice === 'rechecked') { %><div class="notice" data-rechecked-notice>Checked again in Meta (no AI used).</div><% } %>
+  <% if (error) { %><div class="error" role="alert" data-audience-error><%= error %></div><% } %>
+
+  <% if (a.status === 'running') { %>
+    <div class="notice" data-running>Cloudy is building the audience plan (usually 1–2 minutes). This page refreshes by itself.</div>
+  <% } else if (a.status === 'failed') { %>
+    <div class="error" role="alert" data-failed>This plan did not complete: <%= a.error %></div>
+    <% if (a.previous?.length) { %><p class="muted">The previous version (<%= a.previous[0].version %>) is kept.</p><% } %>
+  <% } %>
+  <% if (a.status !== 'running') { %>
+    <div class="card" data-meta-check><h2>Meta check</h2>
+      <% if (mc.connected) { %><p data-meta-connected>Checked in ad account act_<%= mc.ad_account_id %> on <%= mc.checked_at ? formatDate(mc.checked_at) : '—' %>: interests and behaviours searched in Meta, <%= num(mc.existing_audiences) %> existing custom/lookalike audience(s) read, reach estimated per test ad set. Read only: nothing was created in Meta.</p>
+      <% } else { %><p data-meta-disconnected><strong>Not checked in Meta yet:</strong> no verified Meta ad account is connected to this business. Every audience below is marked “Needs a Meta connection”. After connecting one (Advertising Settings), use “Check again in Meta” — it re-checks this plan without using AI.</p><% } %>
+      <% if (mc.note) { %><p class="muted"><%= mc.note %></p><% } %>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <% if (a.status === 'ok') { %><form method="post" action="<%= mbBase %>/audiences/<%= a.id %>/recheck"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-recheck>Check again in Meta</button></form><% } %>
+        <form method="post" action="<%= mbBase %>/audiences/<%= a.id %>/update"><%- include('partials/csrf') %><input type="hidden" name="focus" value="<%= a.focus || '' %>"><button class="btn secondary" type="submit" data-update>Update this plan (new version)</button></form>
+        <% if (a.status === 'ok' && !a.approved_at) { %><form method="post" action="<%= mbBase %>/audiences/<%= a.id %>/approve"><%- include('partials/csrf') %><button class="btn" type="submit" data-approve>Approve this plan</button></form>
+        <% } else if (a.approved_at) { %><span class="pill delivered" data-approved>Approved <%= formatDate(a.approved_at) %></span><% } %>
+      </div>
+    </div>
+  <% } %>
+  <% if (a.status === 'ok') { %>
+    <div class="card" data-summary><h2>Summary</h2><p><%= x.summary %></p>
+      <p class="muted" style="font-size:13px">Evidence: <strong>Your buyers</strong> = your delivered/repeat customers from Meta ads · <strong>Research (verified)</strong> = verified findings in your Buyer Research · <strong>Research (not verified)</strong> · <strong>Estimate</strong> · <strong>Hypothesis</strong> = to be tested. <%= (x.relabelled || []).length ? `${x.relabelled.length} audience(s) claimed stronger evidence than Skyfly could confirm and were relabelled.` : '' %> Audiences describe groups of people, never individuals.</p>
+    </div>
+    <% if (changes && (changes.added.length || changes.removed.length || changes.moved.length)) { %><div class="card" data-changes><h2>What changed since version <%= a.previous[0].version %></h2>
+      <% if (changes.added.length) { %><p><strong>Added:</strong> <%= changes.added.join(', ') %></p><% } %>
+      <% if (changes.removed.length) { %><p><strong>Removed:</strong> <%= changes.removed.join(', ') %></p><% } %>
+      <% if (changes.moved.length) { %><p><strong>Re-ranked:</strong> <%= changes.moved.map((m) => `${m.name} (${m.from} → ${m.to})`).join(', ') %></p><% } %>
+    </div><% } %>
+
+    <div class="card" data-audience-table><h2>Recommended audiences</h2>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>Audience</th><th>Why</th><th>Evidence</th><th>In Meta</th><th>Size</th></tr></thead><tbody>
+      <% (x.audiences || []).forEach((u, i) => { %><tr data-audience="<%= u.key %>" data-tier="<%= u.tier %>">
+        <td><%= i + 1 %><br><span class="muted" style="font-size:12px" title="<%= (u.score_reasons || []).join(' · ') %>">score <%= u.score %></span></td>
+        <td><strong><%= u.name %></strong><br><span class="pill pending"><%= TIER[u.tier] || u.tier %></span> <span class="muted" style="font-size:12px"><%= u.kind %> · <%= (u.countries || []).join(', ') || 'any country' %><%= u.regions ? ` (${u.regions})` : '' %> · <%= u.age_min %>–<%= u.age_max %> · <%= u.gender %></span>
+          <% if ((u.terms || []).length) { %><br><span style="font-size:12px"><% u.terms.forEach((t) => { %><span data-term-status="<%= t.status %>"><%= t.term %><%= t.match ? ` → ${t.match.name} (${t.match.kind}, ID ${t.match.id})` : t.status === 'not_found_in_meta' ? ' → not found' : '' %></span>; <% }) %></span><% } %>
+          <% if (u.existing) { %><br><span style="font-size:12px">Existing: <%= u.existing.name %> (ID <%= u.existing.id %>)</span><% } %></td>
+        <td><%= u.why %><br><span class="muted" style="font-size:12px">Buying intent: <%= u.buying_intent %> · Market: <%= u.market_suitability %><br>Buyer quality: <%= u.buyer_quality_link %></span></td>
+        <td><span class="pill <%= PILL[u.evidence_type] || 'pending' %>" data-evidence="<%= u.evidence_type %>" title="<%= evidence[u.evidence_type] %>"><%= EV[u.evidence_type] || u.evidence_type %></span><br><span class="muted" style="font-size:12px"><%= u.confidence %> confidence · <%= u.evidence_basis %><%= u.relabelled ? ` · ${u.relabelled}` : '' %></span></td>
+        <td><span class="pill <%= MPILL[u.meta_status] || 'pending' %>" data-meta-status="<%= u.meta_status %>"><%= metaStatus[u.meta_status] || u.meta_status %></span></td>
+        <td><%= range(u.size) %><%= u.size_label ? ` (${u.size_label})` : '' %></td></tr><% }) %>
+      </tbody></table></div>
+    </div>
+
+    <div class="card" data-exclusions><h2>Exclusions</h2>
+      <% if (!(x.exclusions || []).length) { %><p class="muted">None proposed.</p><% } else { %><ul><% x.exclusions.forEach((e) => { %><li><strong><%= e.name %></strong> — <%= e.why %> <span class="pill <%= MPILL[e.meta_status] || 'pending' %>" data-meta-status="<%= e.meta_status %>"><%= metaStatus[e.meta_status] %></span><%= e.size ? ` · ${range(e.size)}` : '' %></li><% }) %></ul><% } %>
+    </div>
+
+    <div class="card" data-test-structure><h2>Test structure</h2>
+      <p><%= ts.note %></p><p class="muted">Run for <%= ts.duration_days %> day(s). Decision rule: <%= ts.decision_rule %></p>
+      <div class="table-wrap"><table><thead><tr><th>Ad set</th><th>Audiences</th><th>Budget share</th><th>Hypothesis</th><th>Success / stop</th><th>Estimated reach</th></tr></thead><tbody>
+      <% (ts.ad_sets || []).forEach((s) => { %><tr data-test-adset>
+        <td><%= s.name %></td><td><%= (s.audiences || []).join(', ') %><%= (s.exclusion_names || []).length ? ` · excluding ${s.exclusion_names.join(', ')}` : '' %></td><td><%= s.budget_share_percent %>%</td><td><%= s.hypothesis %></td><td><%= s.success_metric %><br><span class="muted">Stop: <%= s.stop_rule %></span></td>
+        <td data-reach="<%= s.reach?.status %>"><%= s.reach?.status === 'estimated' ? `${num(s.reach.lower)}–${num(s.reach.upper)} (${s.reach.label})` : s.reach?.status === 'needs_meta_connection' ? 'Needs a Meta connection' : 'Not available' %></td></tr><% }) %>
+      </tbody></table></div>
+      <p class="muted" style="font-size:13px">Budgets are shares only. A campaign is built only from an approved campaign plan, paused, and launched only after your explicit approval.</p>
+    </div>
+
+    <div class="card" data-first-party><h2>Your own audiences and lookalikes</h2>
+      <% if (!(x.first_party || []).length) { %><p class="muted">None proposed.</p><% } else { %><table><thead><tr><th>Audience</th><th>Why</th><th>Eligibility</th></tr></thead><tbody>
+      <% x.first_party.forEach((f) => { %><tr data-first-party-kind="<%= f.kind %>"><td><strong><%= f.name %></strong><br><span class="muted" style="font-size:12px"><%= f.kind %> · <%= f.source %></span></td><td><%= f.why %></td><td><span class="pill <%= f.eligible === 'yes' ? 'delivered' : 'pending' %>" data-eligible="<%= f.eligible %>"><%= ELIG[f.eligible] || f.eligible %></span><br><span class="muted" style="font-size:12px"><%= f.requirement %></span></td></tr><% }) %>
+      </tbody></table><% } %>
+      <p class="muted" style="font-size:13px">No customer data is uploaded to Meta and no audience is created without your separate approval.</p>
+    </div>
+
+    <% if ((x.comparison || []).length) { %><div class="card" data-comparison><h2>Strategy comparison</h2><table><thead><tr><th>Option</th><th>Strengths</th><th>Weaknesses</th><th>When to use</th></tr></thead><tbody>
+      <% x.comparison.forEach((c) => { %><tr><td><%= c.option %></td><td><%= c.strengths %></td><td><%= c.weaknesses %></td><td><%= c.when_to_use %></td></tr><% }) %></tbody></table></div><% } %>
+    <% if ((x.opportunities || []).length || (x.open_questions || []).length) { %><div class="card" data-opportunities><h2>Opportunities and open questions</h2>
+      <ul><% (x.opportunities || []).forEach((o) => { %><li><%= o %></li><% }) %><% (x.open_questions || []).forEach((q) => { %><li class="muted">Question: <%= q %></li><% }) %></ul></div><% } %>
+  <% } %>
+  <% if ((a.previous || []).length) { %><div class="card" data-versions><h2>Earlier versions</h2><ul><% a.previous.forEach((p) => { %><li>Version <%= p.version %> · <%= p.finished_at ? formatDate(p.finished_at) : '' %> · <%= (p.result?.audiences || []).length %> audiences · <%= p.connected ? 'checked in Meta' : 'not checked in Meta' %></li><% }) %></ul></div><% } %>
+</main>
+</body></html>
