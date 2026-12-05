@@ -21,6 +21,8 @@ import { prepareJourneys } from './journeys.js';
 import { prepareAction } from './actions.js';
 import { cancelIneligible } from './emailAutomation.js';
 import { STATUS_VALUES } from '../lib/statuses.js';
+import * as wp from './wordpress.js';
+import * as tg from './telegram.js';
 
 export const LEVELS = ['off', 'read', 'prepare', 'execute'];
 const RANK = { off: 0, read: 1, prepare: 2, execute: 3 };
@@ -82,6 +84,26 @@ export const CONNECTORS = {
       return rows.length ? { status: 'connected', detail: rows.map((r) => `${r.provider} (${r.mode})`).join(', ') } : { status: 'not_connected', detail: 'No online payment gateway connected (cash on delivery only).' };
     },
   },
+  wordpress: {
+    name: 'WordPress / WooCommerce', category: 'Business operations', auth: 'WooCommerce REST key or WordPress Application Password, per business (stored encrypted)', defaultLevel: 'read',
+    status: async (pool, businessId) => {
+      const c = await wp.getConnection(pool, businessId);
+      if (!c) return { status: 'not_connected', detail: 'No WordPress site connected (Integrations → WordPress / WooCommerce).' };
+      if (c.status !== 'verified') return { status: 'needs_attention', detail: c.last_error ?? 'Reconnect the site.', verified_at: c.verified_at };
+      return { status: 'connected', detail: `${c.site_name ?? c.site_url}${c.has_woocommerce ? ' · WooCommerce' : ' · WordPress only'} · store changes: ${{ yes: 'allowed', no: 'read-only credentials', unknown: 'not tested yet' }[c.can_write]}`, verified_at: c.verified_at };
+    },
+  },
+  telegram: {
+    name: 'Telegram (your bot)', category: 'Communication', auth: 'Bot token from @BotFather, per business (stored encrypted)', defaultLevel: 'prepare',
+    status: async (pool, businessId) => {
+      const c = await tg.getConnection(pool, businessId);
+      if (!c) return { status: 'not_connected', detail: 'No Telegram bot connected (Integrations → Telegram).' };
+      if (c.status !== 'verified') return { status: 'needs_attention', detail: c.last_error ?? 'Connect the bot again.', verified_at: c.verified_at };
+      if (c.webhook_status !== 'set') return { status: 'needs_attention', detail: c.webhook_detail ?? 'Telegram cannot deliver messages to Skyfly yet: use "Check connection".', verified_at: c.verified_at };
+      const { rows: [n] } = await pool.query("SELECT count(*) FILTER (WHERE kind = 'alerts')::int AS alerts, count(*) FILTER (WHERE kind = 'customer')::int AS customers FROM telegram_chats WHERE business_id = $1 AND status = 'active'", [businessId]);
+      return { status: 'connected', detail: `@${c.bot_username} · ${n.alerts} team chat(s) for alerts · ${n.customers} subscriber(s)`, verified_at: c.verified_at };
+    },
+  },
 };
 
 // Not available yet: what each needs before it can be built and verified (nothing here is ever shown as connected).
@@ -95,8 +117,6 @@ export const PLANNED = [
   { key: 'google_drive', name: 'Google Drive', category: 'Business operations', requires: 'A Google Cloud OAuth client and Google app verification.' },
   { key: 'gmail', name: 'Gmail', category: 'Communication', requires: 'A Google Cloud OAuth client; Gmail read/send scopes are restricted and need Google\'s security assessment (a paid third-party audit).' },
   { key: 'shopify', name: 'Shopify', category: 'Business operations', requires: 'A Shopify Partner app (custom or public) and each store\'s installation.' },
-  { key: 'wordpress', name: 'WordPress / WooCommerce', category: 'Business operations', requires: 'Each site\'s address and an Application Password or WooCommerce REST key (no platform review).' },
-  { key: 'telegram', name: 'Telegram', category: 'Communication', requires: 'A bot token from BotFather per business (no platform review).' },
   { key: 'crm', name: 'CRM (HubSpot and others)', category: 'Business operations', requires: 'A developer app per CRM (OAuth).' },
 ];
 
@@ -286,6 +306,92 @@ const TOOLS = [
       return { approval_item_id: itemId, summary: 'Prepared and waiting in AI Media Buyer → Approvals. Nothing has changed in Meta.' };
     },
   },
+  // ---- WordPress / WooCommerce (the business's own site; customer data reduced to first names)
+  {
+    name: 'store_catalog', agent: 'operations', connector: 'wordpress', level: 'read',
+    description: 'WooCommerce products of the connected store: id, name, SKU, status, regular/sale price, stock status and quantity, total sales. Optional search.',
+    inputSchema: { type: 'object', properties: { search: { type: 'string', maxLength: 80 }, status: { type: 'string', enum: ['any', ...wp.PRODUCT_STATUSES] }, limit: { type: 'integer', minimum: 1, maximum: 100 } } },
+    run: async ({ pool, config, businessId }, a) => wp.listProducts(pool, config, businessId, { search: str(a.search, 80), status: a.status ?? 'any', limit: int(a.limit, 1, 100, 20) }),
+  },
+  {
+    name: 'store_inventory', agent: 'operations', connector: 'wordpress', level: 'read',
+    description: 'WooCommerce stock check: out-of-stock, low-stock (at or under a threshold) and backordered published products, and how many products do not track stock.',
+    inputSchema: { type: 'object', properties: { threshold: { type: 'integer', minimum: 0, maximum: 1000 } } },
+    run: async ({ pool, config, businessId }, a) => wp.inventory(pool, config, businessId, { threshold: int(a.threshold, 0, 1000, 5) }),
+  },
+  {
+    name: 'store_orders', agent: 'finance', connector: 'wordpress', level: 'read',
+    description: 'WooCommerce orders and sales for the last N days: count by status, revenue (processing + completed, minus refunds) per currency, average paid order and the most recent orders (number, status, total, items, customer first name, country).',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 365 }, status: { type: 'string', enum: ['any', ...wp.ORDER_STATUSES, 'refunded', 'failed'] }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+    run: async ({ pool, config, businessId }, a) => wp.orders(pool, config, businessId, { days: int(a.days, 1, 365, 30), status: a.status ?? 'any', limit: int(a.limit, 1, 50, 15) }),
+  },
+  {
+    name: 'store_customers', agent: 'sales', connector: 'wordpress', level: 'read',
+    description: 'WooCommerce customers from paid orders: paying and repeat customers, repeat rate, guests vs registered, and the top 10 buyers by first name (no contact details).',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 7, maximum: 365 } } },
+    run: async ({ pool, config, businessId }, a) => wp.customers(pool, config, businessId, { days: int(a.days, 7, 365, 90) }),
+  },
+  {
+    name: 'site_content', agent: 'researcher', connector: 'wordpress', level: 'read',
+    description: 'The connected WordPress site\'s most recently updated pages and blog posts (title, link, date). Works without WooCommerce.',
+    inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 20 } } },
+    run: async ({ pool, config, businessId }, a) => wp.siteContent(pool, config, businessId, { limit: int(a.limit, 1, 20, 10) }),
+  },
+  {
+    name: 'prepare_store_update', agent: 'operations', connector: 'wordpress', level: 'prepare',
+    description: 'Prepares ONE WooCommerce change for the owner to apply in Skyfly (Integrations → WordPress / WooCommerce): regular_price, sale_price ("" ends a sale), stock_quantity, product_status (publish, draft, pending, private) or order_status (pending, processing, on-hold, completed, cancelled). Nothing changes in the store until the owner applies it. Refunds are never made.',
+    inputSchema: { type: 'object', required: ['kind', 'target_id', 'value', 'reasoning'], properties: {
+      kind: { type: 'string', enum: Object.keys(wp.CHANGE_KINDS) }, target_id: { type: 'integer', description: 'WooCommerce product ID, or order ID for order_status' },
+      value: { type: 'string', maxLength: 20 }, reasoning: { type: 'string', maxLength: 1500 } } },
+    run: async ({ pool, config, businessId, userId, source }, a) => {
+      const r = await wp.prepareChange(pool, config, { businessId, userId, source: source === 'mcp' ? 'mcp' : 'cloudy', kind: a.kind, targetId: a.target_id, value: a.value, reasoning: str(a.reasoning, 1500) });
+      return { change_id: r.id, summary: `Prepared store change #${r.id}: ${r.target}: ${r.before || 'empty'} → ${r.after || 'empty'}. Waiting for the owner in Integrations → WordPress / WooCommerce; nothing changed in the store.` };
+    },
+  },
+  {
+    name: 'apply_store_order_status', agent: 'operations', connector: 'wordpress', level: 'execute',
+    description: `Sets a WooCommerce order to ${wp.LOW_IMPACT_ORDER_STATUSES.join(', ')} now (checked against the store first and read back after). Cancelling, prices, stock and product status always go to the owner with prepare_store_update.`,
+    inputSchema: { type: 'object', required: ['order_id', 'status'], properties: { order_id: { type: 'integer' }, status: { type: 'string', enum: wp.LOW_IMPACT_ORDER_STATUSES }, note: { type: 'string', maxLength: 500 } } },
+    run: async ({ pool, config, businessId, userId }, a) => {
+      if (!wp.LOW_IMPACT_ORDER_STATUSES.includes(a.status)) throw new CloudyError('That order status needs the owner: use prepare_store_update.');
+      const p = await wp.prepareChange(pool, config, { businessId, userId, source: 'cloudy', kind: 'order_status', targetId: a.order_id, value: a.status, reasoning: str(a.note, 500) || 'Cloudy (Execute permission)' });
+      const r = await wp.applyChange(pool, config, { businessId, changeId: p.id, userId });
+      if (r.status !== 'applied') throw new CloudyError(`Not applied (${r.status}): ${r.result}`, 409);
+      return { summary: `${r.target}: ${r.before} → ${r.after} in WooCommerce (read back from the store).` };
+    },
+  },
+  // ---- Telegram (the business's own bot)
+  {
+    name: 'telegram_overview', agent: 'operations', connector: 'telegram', level: 'read',
+    description: 'The Telegram bot: linked team chats for alerts, customer subscribers (number and first name only; use the number to address them), messages waiting for approval, and the delivery report (sent, failed with reasons, skipped) for the last N days.',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 90 } } },
+    run: async ({ pool, businessId }, a) => {
+      const [chats, report, waiting] = await Promise.all([tg.chatsFor(pool, businessId), tg.deliveryReport(pool, businessId, int(a.days, 1, 90, 30)), tg.batches(pool, businessId)]);
+      return { team_chats: chats.filter((c) => c.kind === 'alerts').map((c) => ({ id: c.id, name: c.first_name, status: c.status })),
+        subscribers: chats.filter((c) => c.kind === 'customer').slice(0, 100).map((c) => ({ id: c.id, first_name: c.first_name, status: c.status })),
+        waiting_for_approval: waiting.filter((b) => b.proposed > 0).map((b) => ({ reference: b.batch_id, recipients: b.recipients, text: b.text.slice(0, 200) })), delivery: report };
+    },
+  },
+  {
+    name: 'prepare_telegram_message', agent: 'sales', connector: 'telegram', level: 'prepare',
+    description: 'Prepares a Telegram message to customers who started the bot: chosen subscribers (ids from telegram_overview) or all_subscribers. It is NOT sent: the owner approves it in Integrations → Telegram. Plain text, at most 3500 characters.',
+    inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', maxLength: 3500 }, subscriber_ids: { type: 'array', items: { type: 'integer' }, maxItems: 500 }, all_subscribers: { type: 'boolean' } } },
+    run: async ({ pool, businessId, userId, source }, a) => {
+      const r = await tg.prepareCustomerMessage(pool, { businessId, userId, source: source === 'mcp' ? 'mcp' : 'cloudy', text: a.text, chatRefs: Array.isArray(a.subscriber_ids) ? a.subscriber_ids : [], all: a.all_subscribers === true });
+      return { reference: r.batch, recipients: r.recipients, summary: `Telegram message to ${r.recipients} subscriber(s) prepared (${r.batch}); waiting for the owner's approval in Integrations → Telegram. Nothing was sent.` };
+    },
+  },
+  {
+    name: 'notify_team_telegram', agent: 'operations', connector: 'telegram', level: 'execute',
+    description: 'Sends a short note now to the business team\'s own linked Telegram chats (never to customers), e.g. a report or a reminder.',
+    inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', maxLength: 3500 } } },
+    run: async ({ pool, config, businessId, userId }, a) => {
+      const q = await tg.queueTeamNote(pool, { businessId, text: a.text, source: 'cloudy', userId });
+      const r = await tg.sendQueued(pool, config, { businessId });
+      if (!r.sent) throw new CloudyError(`The note was not delivered (${r.failed} failed, ${r.waiting} waiting): see Integrations → Telegram.`, 502);
+      return { summary: `Sent to ${r.sent} of ${q.chats} team chat(s) on Telegram.` };
+    },
+  },
   {
     name: 'update_order_status', agent: 'operations', connector: 'skyfly', level: 'execute',
     description: 'Changes an order\'s fulfilment status (e.g. confirmed, processing, dispatched, delivered, cancelled), with a note, in the order history. Never deletes orders and never changes payment status.',
@@ -322,13 +428,16 @@ export const TOOL_MAP = Object.fromEntries(TOOLS.map((t) => [t.name, t]));
 export const toolList = ({ mcp = false } = {}) => TOOLS.filter((t) => !mcp || t.level !== 'execute');
 
 export async function pendingWork(pool, businessId) {
-  const [{ rows: approvals }, { rows: drafts }, { rows: tasks }, { rows: [orders] }] = await Promise.all([
+  const [{ rows: approvals }, { rows: drafts }, { rows: tasks }, { rows: [orders] }, { rows: store }, { rows: telegram }] = await Promise.all([
     pool.query("SELECT id, kind, title, created_at FROM ad_items WHERE business_id = $1 AND status = 'proposed' AND kind IN ('action', 'campaign_draft') ORDER BY id DESC LIMIT 20", [businessId]),
     pool.query("SELECT id, name FROM email_automations WHERE business_id = $1 AND status = 'draft' ORDER BY id", [businessId]),
     pool.query("SELECT id, title, agent, due_at FROM cloudy_tasks WHERE business_id = $1 AND status = 'open' ORDER BY due_at NULLS LAST, id LIMIT 30", [businessId]),
     pool.query("SELECT count(*)::int AS pending FROM orders WHERE business_id = $1 AND status = 'pending' AND NOT is_test", [businessId]),
+    pool.query("SELECT id, kind, target_name, before_value, after_value, source FROM wordpress_changes WHERE business_id = $1 AND status = 'proposed' ORDER BY id DESC LIMIT 20", [businessId]),
+    pool.query("SELECT batch_id, count(*)::int AS recipients, min(text) AS text, min(source) AS source FROM telegram_messages WHERE business_id = $1 AND kind = 'customer' AND status = 'proposed' GROUP BY batch_id LIMIT 20", [businessId]),
   ]);
-  return { approvals_waiting: approvals, draft_email_automations: drafts, open_tasks: tasks, pending_orders: orders.pending };
+  return { approvals_waiting: approvals, draft_email_automations: drafts, open_tasks: tasks, pending_orders: orders.pending,
+    store_changes_waiting: store, telegram_messages_waiting: telegram.map((t) => ({ ...t, text: t.text.slice(0, 200) })) };
 }
 
 // One tool call, with every check, logged. Returns { ok, result } or { ok: false, error }.
@@ -370,7 +479,9 @@ Rules:
 - Never claim something was done unless the tool result says ok. Prepared changes wait for the owner's approval in Skyfly; say where.
 - Spending money, increasing budgets, launching or activating campaigns, deleting records, sending bulk messages, payments and account settings are NEVER done by you: prepare them for approval (prepare_ad_change, prepare_followup_journeys, create_task) and tell the owner.
 - For multi-step work (e.g. "find wasted spend, compare with orders, propose a budget allocation"), gather data first (ad_profitability, sales_summary), then explain, then prepare the specific changes for approval.
-- Customer contact details are not available to you and must not be requested. Answer in plain language for a busy owner; be specific and short.`;
+- Store changes (WooCommerce prices, stock, product or order status) and Telegram messages to customers are prepared for the owner (prepare_store_update, prepare_telegram_message). Never claim they were applied or sent.
+- Customer contact details are not available to you and must not be requested. Answer in plain language for a busy owner; be specific and short.
+- When several specialists worked, end with a short consolidated report: what each specialist found or did, what is waiting for the owner's approval and where, and anything that failed or was refused and why.`;
 
 const MAX_ROUNDS = 8;
 const resultText = (r) => JSON.stringify(r).slice(0, 14000);

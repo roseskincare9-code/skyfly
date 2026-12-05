@@ -15,6 +15,7 @@ import { publicRoutes } from './routes/public.js';
 import { workspaceRoutes } from './routes/workspace.js';
 import { paymentCallbackRoutes } from './routes/payments.js';
 import { paymentWebhookRoutes, paymentReturnRoutes } from './routes/paymentsPublic.js';
+import { telegramWebhookRoutes } from './routes/telegram.js';
 import { notifyOwnersPaid } from './services/payments.js';
 import { senderReady } from './services/emailVerification.js';
 import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } from './routes/admin.js';
@@ -133,6 +134,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   // Payment webhooks (raw body, signature verified) and the customer's return from Stripe / PayPal.
   app.use(paymentWebhookRoutes({ pool, config, onPaid }));
   app.use(paymentReturnRoutes({ pool, config, onPaid }));
+  // Telegram bot updates (secret header per bot; no session or form).
+  app.use(telegramWebhookRoutes({ pool, config }));
   app.use(publicRoutes({ pool, config, onOrderSaved, load }));
   // MCP server for outside AI clients (business API key with MCP access; no session or form).
   app.use('/mcp', express.json({ limit: '64kb' }), mcpRoutes({ pool, config }));
