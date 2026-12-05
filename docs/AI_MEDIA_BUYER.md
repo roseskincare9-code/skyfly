@@ -169,3 +169,30 @@ which campaigns, ad sets and ads brought real buyers: orders, delivered, cancell
 - **Used by the AI** with no extra Meta or AI calls: Performance Analysis (same dates, spend from the data it already
   fetched), Cloudy (last 30 days) and the campaign plan writer (last 60 days) receive a summary without phone
   numbers, names or order references, with instructions to favour delivered customers over cheap clicks or leads.
+
+## Buyer Research (Cloudy, Phase 2)
+
+Media Buyer → **Buyer Research** tab. The owner asks a research question (or picks a preset: buyers, competitors,
+complaints, strongest market, acquisition strategy), optionally for one product and markets. Cloudy returns a report:
+summary, acquisition strategy (first segment, market priority, ad angles per objection, landing-page fixes, test
+plan), buyer groups (needs, motivations, objections, interests, markets), buying-intent signals in three tiers
+(high / medium / broad, each with why), product demand (problems, what people look for, questions, considerations,
+demand by market), competitors (offering, price, promotions, advertising, praise, complaints, opportunity),
+customer complaints, a Meta audience strategy and the list of sources.
+
+- **Sources**: OpenAI web search through the existing `OPENAI_API_KEY` (no other provider); the business's own
+  orders in aggregate (places, outcomes, buyer quality; no names, phones or addresses); Meta Targeting Search for
+  interest names and audience sizes through the business's own connected ad account (free, read only).
+- **Evidence labels** on every finding: Verified (a page found in this run, linked), Your data, Estimate,
+  Hypothesis. Enforced in code (`ground()` in `src/services/research.js`): a "verified" finding whose link the
+  search did not return becomes a hypothesis and is marked; links the search did not return are removed; email
+  addresses and phone numbers are removed. Signals describe groups, never individuals.
+- **Memory**: every run is saved in the business (`research_reports`) with date, sources, model and usage.
+  "Update this research" runs again with the earlier findings as the starting point (`parent_id`).
+- **Research → campaigns**: the owner approves a report; the latest approved research is given to Cloudy (Ask,
+  briefs, drafts) and the campaign plan writer. From an approved report: "Create creative briefs" and "Create a
+  campaign plan" (a draft for approval; needs a connected ad account). Nothing is launched or spent.
+- **Cost control**: low reasoning effort, low search context, at most `RESEARCH_MAX_SEARCHES` (6) searches per run,
+  one run at a time and `RESEARCH_DAILY_LIMIT` (6) runs per business per day. `RESEARCH_WEB_SEARCH=off` disables
+  web search (findings can then not be verified).
+- Live check: the "Live Buyer Research" workflow runs one research on the demo test business.

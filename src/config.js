@@ -152,6 +152,14 @@ export function loadConfig() {
     // ChatGPT, the Media Buyer's performance analyst (OpenAI Responses API). Server-side only. The model is
     // a setting (OPENAI_MODEL) so it can be upgraded without a code change. Without the key the Analysis
     // tab still shows Skyfly's own computed metrics and rule-based signals, and says ChatGPT is off.
+    // Buyer research (Cloudy): web search through the same OpenAI key (RESEARCH_WEB_SEARCH=off turns it off; findings
+    // are then labelled as unverified), a daily cap per business and a cap on searches per run, to keep costs low.
+    research: {
+      webSearch: process.env.RESEARCH_WEB_SEARCH !== 'off',
+      dailyLimit: Number(process.env.RESEARCH_DAILY_LIMIT) || 6,
+      maxToolCalls: Math.min(Number(process.env.RESEARCH_MAX_SEARCHES) || 6, 15),
+      timeoutMs: Number(process.env.RESEARCH_TIMEOUT_MS) || 300000,
+    },
     analyst: process.env.OPENAI_API_KEY ? {
       apiKey: process.env.OPENAI_API_KEY,
       model: process.env.OPENAI_MODEL || 'gpt-5',

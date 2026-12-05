@@ -13,11 +13,12 @@ import { prepareAction, executeAction, ActionError } from '../services/actions.j
 import { runWhatsAppAudit, importLeads, leadLogSummary } from '../services/whatsapp.js';
 import { connectionHealth, setIdentity, spendByAd } from '../services/metaAds.js';
 import { buyerQuality, LEVELS as BUYER_LEVELS, daysAgo } from '../services/buyerQuality.js';
+import { startResearch, listResearch, getResearch, researchReady, ResearchError, EVIDENCE, PRESETS } from '../services/research.js';
 import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext } from '../services/builder.js';
 import { startLogin, pendingGrant, connectFromGrant, cancelGrant, refreshDiscovery, metaLoginReady, metaLoginMissing, redirectUri } from '../services/metaLogin.js';
 import { onboardingState, onboardingTurn, completeOnboarding, startAutoWorkflow, engineFor, FIELDS as ONBOARDING_FIELDS } from '../services/mbOnboarding.js';
 
-export const TABS = ['overview', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
+export const TABS = ['overview', 'research', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
 const KINDS = ['image', 'video', 'logo', 'document', 'reference'];
 const MAX = { video: 40 * 1024 * 1024, other: 8 * 1024 * 1024 };
 const ALLOWED_MIME = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|quicktime|webm)|application\/pdf|text\/plain)$/;
@@ -29,7 +30,7 @@ export function mediaBuyerRoutes({ pool, config }) {
   const router = Router();
   const base = (req) => `${res0(req)}/media-buyer`;
   const res0 = (req) => `/businesses/${req.business.id}`;
-  const known = (err) => err instanceof MetaError || err instanceof CloudyError || err instanceof AnalystError || err instanceof ActionError || err instanceof BuildError;
+  const known = (err) => err instanceof MetaError || err instanceof CloudyError || err instanceof AnalystError || err instanceof ActionError || err instanceof BuildError || err instanceof ResearchError;
   const engineOn = Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.ready(config)]));
 
   async function page(req, res, extra = {}, status = 200) {
@@ -61,6 +62,10 @@ export function mediaBuyerRoutes({ pool, config }) {
       runs: (await pool.query("SELECT id, ad_account_id, engine, status, error, model, data_fetched_at, created_at FROM ad_analyses WHERE business_id = $1 AND kind = 'whatsapp' ORDER BY id DESC LIMIT 10", [id])).rows,
       leads: await leadLogSummary(pool, id),
     } : null;
+    const research = tab === 'research' ? {
+      runs: await listResearch(pool, id), presets: PRESETS, ready: researchReady(config), webSearch: config.research?.webSearch !== false,
+      products: (await pool.query('SELECT id, name FROM products WHERE business_id = $1 ORDER BY id LIMIT 50', [id])).rows,
+    } : null;
     const onb = await onboardingState(pool, id);
     const onbMessages = tab === 'overview' ? (await pool.query("SELECT role, content, created_at FROM ad_messages WHERE business_id = $1 AND topic = 'onboarding' ORDER BY id DESC LIMIT 30", [id])).rows.reverse() : [];
     const builds = ['overview', 'approvals'].includes(tab) ? (await pool.query('SELECT b.id, b.ad_item_id, b.status, b.error, b.daily_budget_minor, b.launched_at, b.updated_at, i.title FROM ad_builds b JOIN ad_items i ON i.id = b.ad_item_id WHERE b.business_id = $1 ORDER BY b.id DESC LIMIT 20', [id])).rows : [];
@@ -69,7 +74,7 @@ export function mediaBuyerRoutes({ pool, config }) {
     res.set('Cache-Control', 'no-store');
     res.status(status).render('media-buyer', {
       active: 'mediabuyer', tab, period, profile: profile ?? {}, connection, accounts, isOwner: req.role === 'owner',
-      perf, items, creatives, messages: messages.reverse(), aiOn: cloudyReady(config), aiProvider: cloudyProvider(config), analystOn: analystReady(config), cloudyHandles: (task) => cloudyHandles(config, task), alerts, analysis, whatsapp, actionLog, engineOn, onb, onbMessages, onboardingFields: ONBOARDING_FIELDS, builds, activity, aiEngine: engineFor(config), mbBase: base(req),
+      perf, items, creatives, messages: messages.reverse(), aiOn: cloudyReady(config), aiProvider: cloudyProvider(config), analystOn: analystReady(config), cloudyHandles: (task) => cloudyHandles(config, task), alerts, analysis, research, whatsapp, actionLog, engineOn, onb, onbMessages, onboardingFields: ONBOARDING_FIELDS, builds, activity, aiEngine: engineFor(config), mbBase: base(req),
       lastConnectFailure: tab === 'settings' ? (await pool.query("SELECT details, created_at FROM audit_log WHERE business_id = $1 AND action = 'media_buyer.meta_connect_failed' AND created_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM audit_log s WHERE s.business_id = $1 AND s.action = 'media_buyer.meta_connected' AND s.id > audit_log.id) ORDER BY id DESC LIMIT 1", [id])).rows[0] ?? null : null,
       metaLogin: { ready: metaLoginReady(config), missing: metaLoginMissing(config), redirectUri: config.publicBaseUrl ? redirectUri(config) : null, grant: tab === 'settings' && req.role === 'owner' ? await pendingGrant(pool, { businessId: id, userId: req.session.userId }) : null },
       notice: typeof req.query.done === 'string' ? req.query.done : null, fbError: typeof req.query.fb_error === 'string' ? req.query.fb_error.slice(0, 300) : null, error: null, answer: null, ...extra,
@@ -283,6 +288,61 @@ export function mediaBuyerRoutes({ pool, config }) {
     res.set('Cache-Control', 'no-store');
     res.render('media-buyer-buyers', { active: 'mediabuyer', mbBase: base(req), report, accounts, account: sel, levels: BUYER_LEVELS });
   }));
+
+  // ---------- Buyer research (Cloudy). Runs in the background; the report page shows it while it works.
+  const runResearch = async (req, res, extra = {}) => {
+    try {
+      const { id, done } = await startResearch(pool, config, { businessId: req.business.id, userId: req.session.userId, question: req.body.question, productId: req.body.product || null, markets: req.body.markets, ...extra });
+      done.catch(() => {}); // the run records its own outcome
+      await audit(pool, req, { action: 'media_buyer.research_started', businessId: req.business.id, entityType: 'research', entityId: id, details: { parent: extra.parentId ?? null } });
+      res.redirect(`${base(req)}/research/${id}`);
+    } catch (err) { if (!known(err)) throw err; return page(req, res, { tab: 'research', error: err.message }, err.status); }
+  };
+  router.post('/research', asyncHandler((req, res) => {
+    if (!String(req.body.question ?? '').trim() && PRESETS[Number(req.body.preset)]) req.body.question = PRESETS[Number(req.body.preset)];
+    return runResearch(req, res);
+  }));
+  const loadResearch = (req) => getResearch(pool, req.business.id, req.params.researchId);
+  router.get('/research/:researchId', asyncHandler(async (req, res) => {
+    const r = await loadResearch(req);
+    if (!r) return res.status(404).render('error', { message: 'Not found.' });
+    const { rows: history } = await pool.query('SELECT id, question, status, approved_at, created_at FROM research_reports WHERE business_id = $1 AND (id = $2 OR parent_id = $2 OR id = $3) ORDER BY id', [req.business.id, r.id, r.parent_id]);
+    res.set('Cache-Control', 'no-store');
+    res.render('media-buyer-research', { active: 'mediabuyer', r, history, mbBase: base(req), evidence: EVIDENCE, notice: typeof req.query.done === 'string' ? req.query.done : null, error: null });
+  }));
+  // Revisit: a new run that updates this research (the earlier findings are given to the AI).
+  router.post('/research/:researchId/update', asyncHandler(async (req, res) => {
+    const r = await loadResearch(req);
+    if (!r) return res.status(404).render('error', { message: 'Not found.' });
+    req.body.question = String(req.body.question ?? '').trim() || r.question;
+    req.body.product = r.product_id; req.body.markets = String(req.body.markets ?? '').trim() || r.markets;
+    return runResearch(req, res, { parentId: r.id });
+  }));
+  router.post('/research/:researchId/approve', asyncHandler(async (req, res) => {
+    const r = await loadResearch(req);
+    if (!r || r.status !== 'ok') return res.status(404).render('error', { message: 'Not found.' });
+    await pool.query('UPDATE research_reports SET approved_at = now(), approved_by = $2 WHERE id = $1 AND business_id = $3', [r.id, req.session.userId, req.business.id]);
+    await audit(pool, req, { action: 'media_buyer.research_approved', businessId: req.business.id, entityType: 'research', entityId: r.id });
+    res.redirect(`${base(req)}/research/${r.id}?done=approved`);
+  }));
+  // Research → campaign work: creative briefs (no Meta needed) or a campaign plan (needs a connected ad account).
+  // Both use the latest APPROVED research and only create drafts for approval; nothing is launched or spent.
+  const researchToWork = (next) => asyncHandler(async (req, res) => {
+    const r = await loadResearch(req);
+    if (!r || r.status !== 'ok') return res.status(404).render('error', { message: 'Not found.' });
+    const fail = (message, status = 409) => res.status(status).render('media-buyer-research', { active: 'mediabuyer', r, history: [], mbBase: base(req), evidence: EVIDENCE, notice: null, error: message });
+    if (!r.approved_at) return fail('Approve this research first: campaign work is built only from approved research.');
+    const note = `Build on the approved buyer research #${r.id} ("${r.question.slice(0, 120)}").`;
+    try {
+      const id = next === 'plan'
+        ? await generatePlan(pool, config, { businessId: req.business.id, userId: req.session.userId, note })
+        : await generate(pool, config, { businessId: req.business.id, userId: req.session.userId, task: 'briefs', note });
+      await audit(pool, req, { action: next === 'plan' ? 'media_buyer.plan_generated' : 'media_buyer.generated', businessId: req.business.id, entityType: 'ad_item', entityId: id, details: { from_research: r.id } });
+      res.redirect(`${base(req)}/items/${id}`);
+    } catch (err) { if (!known(err)) throw err; return fail(err.message, err.status ?? 409); }
+  });
+  router.post('/research/:researchId/briefs', researchToWork('briefs'));
+  router.post('/research/:researchId/plan', researchToWork('plan'));
 
   router.get('/analysis/:analysisId', asyncHandler(async (req, res) => {
     const a = await loadAnalysis(req);
