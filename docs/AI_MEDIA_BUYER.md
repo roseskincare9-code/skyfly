@@ -196,3 +196,33 @@ customer complaints, a Meta audience strategy and the list of sources.
   one run at a time and `RESEARCH_DAILY_LIMIT` (6) runs per business per day. `RESEARCH_WEB_SEARCH=off` disables
   web search (findings can then not be verified).
 - Live check: the "Live Buyer Research" workflow runs one research on the demo test business.
+
+## Audience Intelligence (Phase 3)
+
+Tab **Audience Intelligence** (`?tab=audiences`, Owner and Manager only). Cloudy builds a Meta audience plan for
+one business from its approved Buyer Research (or the latest research, marked "not approved"), its buyer quality
+over 90 days (delivered and repeat customers, cost per delivered customer, per ad set when tagged) and, when an
+ad account is connected, that account's existing custom/lookalike audiences and past ad-set targeting.
+
+One AI call (OpenAI, strict JSON, no web search). Then code, not the AI, checks the plan:
+
+| Check | Connected ad account | Not connected |
+| --- | --- | --- |
+| Interests / behaviours / demographics | Searched in Meta: `verified_in_meta` (with Meta ID and size), `partly_in_meta` or `not_found_in_meta` | `needs_meta_connection` |
+| Custom audiences / lookalikes | `available_in_account` only if the ID is really in the account; otherwise `to_be_created` | `needs_meta_connection` |
+| Reach per test ad set | Meta `delivery_estimate` (read only) | `needs_meta_connection` |
+| Lookalike / purchaser-list eligibility | From real counts (Meta needs 100+ people) | Purchaser list from Skyfly's consented delivered customers only |
+
+Evidence labels are enforced: "Your buyers" only when delivered orders came from Meta ads; "Research (verified)"
+only when the research has verified findings; otherwise downgraded and the change is shown. Each audience gets a
+transparent score (buying intent, buyer evidence, verified research, available in Meta) with its reasons.
+
+- **Update this plan** re-runs it on the same record: version + 1, the earlier 5 versions kept, and the page shows
+  what was added, removed and re-ranked. No duplicates.
+- **Check again in Meta** re-runs only the Meta checks (no AI). Use it after connecting an ad account.
+- **Approve** makes it `approved_audience_plan` for Cloudy (Ask) and the campaign plan writer.
+- Limits: one plan working at a time per business; `RESEARCH_DAILY_LIMIT` plans per business per day.
+- Meta is only read. No audience is created, no customer list is uploaded, nothing is launched or spent.
+  Creating custom audiences or uploading customer lists is a future step that needs the owner's approval.
+- Only aggregate data goes to the AI (counts, money, names of the business's own ad sets/audiences): no phone
+  numbers, names, addresses or tokens.

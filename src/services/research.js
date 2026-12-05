@@ -143,7 +143,9 @@ async function businessData(pool, businessId, { productId, parentId }) {
 }
 
 // ---------- the OpenAI call (Responses API, web search tool, strict JSON) ----------
-async function callResearch(config, { input, web }) {
+// One structured OpenAI call (Responses API, strict JSON schema), optionally with web search. Shared by Buyer
+// Research and Audience Intelligence so both have the same error handling and cost controls.
+export async function callStructured(config, { input, web = false, instructions = INSTRUCTIONS, schema = SCHEMA, name = 'buyer_research' }) {
   const a = config.analyst; const r = config.research ?? {};
   let res;
   try {
@@ -151,10 +153,10 @@ async function callResearch(config, { input, web }) {
       method: 'POST', signal: AbortSignal.timeout(r.timeoutMs ?? 300000),
       headers: { 'content-type': 'application/json', authorization: `Bearer ${a.apiKey}` },
       body: JSON.stringify({
-        model: a.model, instructions: INSTRUCTIONS, input, store: false, max_output_tokens: 24000,
+        model: a.model, instructions, input, store: false, max_output_tokens: 24000,
         ...(/^(gpt-5|o\d)/.test(a.model) ? { reasoning: { effort: 'low' } } : {}),
         ...(web ? { tools: [{ type: 'web_search', search_context_size: 'low' }], max_tool_calls: r.maxToolCalls ?? 6, include: ['web_search_call.action.sources'] } : {}),
-        text: { format: { type: 'json_schema', name: 'buyer_research', schema: SCHEMA, strict: true } },
+        text: { format: { type: 'json_schema', name, schema, strict: true } },
       }),
     });
   } catch (err) {
@@ -202,7 +204,7 @@ async function finish(pool, config, { id, businessId, q, mk, web, data }) {
   try {
     const task = `Owner's research question: ${q}\nMarkets to focus on: ${mk ?? 'the business\'s own markets (see its data)'}\nDate today: ${new Date().toISOString().slice(0, 10)}\n${data.previous_research_to_update ? 'This UPDATES earlier research (included): keep what still holds, correct what changed, and add new evidence.\n' : ''}${web ? 'Use web search to find current public evidence.' : 'Web search is OFF for this run: you cannot cite sources, so nothing can be "verified_source".'}`;
     const input = `${task}\n\n<business_data>\n${JSON.stringify(data).replace(/<\/?business_data/gi, '')}\n</business_data>`;
-    const x = await callResearch(config, { input, web });
+    const x = await callStructured(config, { input, web });
     const sources = web ? sourcesOf(x.response) : [];
     const { result, downgraded } = ground(x.json, sources.map((s) => s.url));
     // Meta's real interest options and audience sizes for the recommended keywords (free; only with a connected account).

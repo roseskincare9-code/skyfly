@@ -1,7 +1,7 @@
 <%- include('partials/head', { title: 'AI Media Buyer' }) %>
 <%- include('partials/nav') %>
 <%
-  const TAB_LABELS = { overview: 'AI Media Buyer', research: 'Buyer Research', analysis: 'Performance Analysis', whatsapp: 'WhatsApp Conversion Audit', campaigns: 'Campaigns', creatives: 'Creative Library', recommendations: 'AI Recommendations', briefs: 'Video Briefs', approvals: 'Approvals', reports: 'Reports', settings: 'Advertising Settings' };
+  const TAB_LABELS = { overview: 'AI Media Buyer', research: 'Buyer Research', audiences: 'Audience Intelligence', analysis: 'Performance Analysis', whatsapp: 'WhatsApp Conversion Audit', campaigns: 'Campaigns', creatives: 'Creative Library', recommendations: 'AI Recommendations', briefs: 'Video Briefs', approvals: 'Approvals', reports: 'Reports', settings: 'Advertising Settings' };
   const NOTICES = { profile: 'Business profile saved.', connected: 'Meta ad account connected and verified with Meta.', disconnected: 'Ad account disconnected; its token was deleted. Nothing was changed in Meta.', selected: 'Ad account switched.', uploaded: 'Added to the creative library.', reviewed: 'Cloudy reviewed the creative.', deleted: 'Creative deleted.', monitoring: 'Monitoring settings saved.', dismissed: 'Alert dismissed.', leads: 'WhatsApp lead log imported.', onboarding: 'Saved.', onboarded: 'Your profile is complete. Skyfly is now analysing the business and preparing a campaign plan.', auto: 'Skyfly started the analysis and campaign plan.', health: 'Connection re-checked with Meta.', identity: 'Ad identity saved and checked with Meta: new campaign builds use this Page, Instagram account and pixel.', fb_cancelled: 'Facebook Login was cancelled; nothing was connected.', fb_pick: 'Signed in with Facebook. Choose which ad accounts to connect to this business.' };
   const cur = connection?.currency || business.currency;
   const money = (v) => v == null ? '—' : `${cur} ${Number(v).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
@@ -139,6 +139,27 @@
       <% if (!R.runs.length) { %><p class="muted">No research yet.</p><% } else { %>
       <table><thead><tr><th>Research</th><th>Question</th><th>Status</th><th>Searches</th></tr></thead><tbody>
       <% R.runs.forEach((x) => { %><tr data-research-row="<%= x.id %>"><td><a href="<%= mbBase %>/research/<%= x.id %>">#<%= x.id %></a> · <%= formatDate(x.created_at) %><%= x.parent_id ? ` · updates #${x.parent_id}` : '' %></td><td><%= x.question %><%= x.product ? ` · ${x.product}` : '' %><%= x.markets ? ` · ${x.markets}` : '' %></td><td><%= x.status === 'ok' ? (x.approved_at ? 'Approved' : 'Ready for review') : x.status === 'running' ? 'Working…' : 'Failed' %></td><td><%= x.usage?.web_searches ?? '—' %></td></tr><% }) %>
+      </tbody></table><% } %>
+    </div>
+  <% } %>
+
+  <% if (tab === 'audiences') { const AU = audiences; %>
+    <div class="card" data-audience-form><h2>Audience Intelligence</h2>
+      <p class="muted">Cloudy turns your Buyer Research and your buyer quality (delivered and repeat customers, not clicks or leads) into a Meta audience plan: broad, niche and high-intent audiences, exclusions, a test structure, and first-party audiences and lookalikes you are eligible for. Skyfly then checks every interest, behaviour and audience in Meta and estimates reach<%= connection?.status === 'verified' ? '' : ': no ad account is connected yet, so these checks are marked “needs a Meta connection” until you connect one' %>. Each audience is labelled with its evidence. Nothing is created, uploaded, launched or spent.</p>
+      <% if (!AU.ready) { %><p data-audiences-off>Audience Intelligence needs the OpenAI connection, which is not set on the server.</p><% } else { %>
+      <form method="post" action="<%= mbBase %>/audiences"><%- include('partials/csrf') %>
+        <div class="grid">
+          <div><label for="au-p">Product (optional)</label><select id="au-p" name="product"><option value="">The whole business</option><% AU.products.forEach((p) => { %><option value="<%= p.id %>"><%= p.name %></option><% }) %></select></div>
+          <div><label for="au-f">Focus (optional)</label><input id="au-f" name="focus" maxlength="500" placeholder="e.g. Repeat buyers in Lagos; first UK test"></div>
+        </div>
+        <button class="btn" type="submit" data-audience-start>Build an audience plan</button>
+        <p class="muted" style="font-size:12px">Takes about 1–2 minutes. To refresh an existing plan, open it and choose “Update this plan” (it keeps the earlier version instead of making a duplicate).</p>
+      </form><% } %>
+    </div>
+    <div class="card" data-audience-list><h2>Audience plans</h2>
+      <% if (!AU.plans.length) { %><p class="muted">No audience plans yet.</p><% } else { %>
+      <table><thead><tr><th>Plan</th><th>Focus</th><th>Meta check</th><th>Status</th></tr></thead><tbody>
+      <% AU.plans.forEach((x) => { %><tr data-audience-row="<%= x.id %>"><td><a href="<%= mbBase %>/audiences/<%= x.id %>">#<%= x.id %></a> · version <%= x.version %> · <%= formatDate(x.updated_at) %></td><td><%= x.focus || 'Whole business' %><%= x.product ? ` · ${x.product}` : '' %></td><td><%= x.connected ? `Checked in act_${x.ad_account_id}` : 'Needs a Meta connection' %></td><td><%= x.status === 'ok' ? (x.approved_at ? 'Approved' : `Ready for review (${x.audiences} audiences)`) : x.status === 'running' ? 'Working…' : 'Failed' %></td></tr><% }) %>
       </tbody></table><% } %>
     </div>
   <% } %>
