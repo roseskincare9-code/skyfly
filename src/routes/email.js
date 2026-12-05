@@ -52,10 +52,37 @@ PRESETS.winback = {
   ],
 };
 
+PRESETS.welcome = {
+  name: 'Welcome and product education', kind: 'welcome', anchor: 'first_order',
+  steps: [
+    { delay: 0, purpose: 'operational', name: 'Welcome — first order', subject: 'Welcome to {{business_name}}, {{first_name}}',
+      body: 'Hi {{first_name}},\n\nWelcome to {{business_name}}, and thank you for your first order ({{order_items}}).\n\nWe will keep you updated about your order. If you have any question, just reply to this email: a real person reads every message.\n\n{{business_name}}' },
+    { delay: 3, purpose: 'operational', name: 'Education — how to use', subject: 'How to get the best from your {{order_items}}',
+      body: 'Hi {{first_name}},\n\nA few tips so you get the best results:\n\n• Follow the directions on the pack.\n• Be consistent: results build over time.\n• Tell us if anything is unclear and we will help.\n\n{{business_name}}' },
+  ],
+};
+PRESETS.abandoned = {
+  name: 'Abandoned checkout recovery', kind: 'abandoned', anchor: 'abandoned_at',
+  steps: [
+    { delay: 0, purpose: 'marketing', name: 'Checkout — you left something', subject: '{{first_name}}, your order is waiting',
+      body: 'Hi {{first_name}},\n\nYou started an order with {{business_name}} ({{order_items}}, {{order_total}}) but did not finish it.\n\nYou can complete it here: {{checkout_link}}\n\nIf something stopped you, reply to this email and we will help.\n\n{{business_name}}' },
+  ],
+};
+PRESETS.replenish = {
+  name: 'Replenishment reminder', kind: 'post_purchase', anchor: 'delivered_date',
+  steps: [
+    { delay: 25, purpose: 'marketing', name: 'Replenishment — running low?', subject: '{{first_name}}, running low on {{order_items}}?',
+      body: 'Hi {{first_name}},\n\nYour {{order_items}} was delivered a few weeks ago, so you may be running low. Reply to this email to reorder and we will look after you.\n\n{{business_name}}' },
+  ],
+};
+// The lifecycle journeys prepared together (all as drafts; nothing sends until the owner activates each).
+const JOURNEYS = ['welcome', 'abandoned', 'post_purchase', 'replenish', 'winback'];
+
 export function emailRoutes({ pool, config }) {
   const router = Router({ mergeParams: true });
   const key = config.encryptionKey ?? null;
 
+  const PRODUCT_KINDS = ['welcome', 'post_purchase', 'winback', 'processing'];
   const getSettings = async (businessId) => (await pool.query('SELECT * FROM email_settings WHERE business_id = $1', [businessId])).rows[0] ?? null;
   const ready = (s) => Boolean(s?.api_key_enc && s.from_email);
   const testOnlySender = (s) => /@resend\.dev$/i.test(s?.from_email ?? '');
@@ -84,7 +111,7 @@ export function emailRoutes({ pool, config }) {
     const notice = {
       created: 'Automation created as a draft. Check the messages, then Activate.', settings: 'Sending setup saved.', test: 'Test email accepted by the provider.',
       retry: 'Queued again. It is sent within a minute if the order is still eligible.', template: 'Template saved.', status: 'Automation updated.',
-    }[req.query.done] ?? null;
+    }[req.query.done] ?? (typeof req.query.notice === 'string' ? req.query.notice.slice(0, 300) : null);
     res.set('Cache-Control', 'no-store');
     res.render('email', {
       active: 'email', automations, templates, messages, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])), filter,
@@ -226,18 +253,17 @@ export function emailRoutes({ pool, config }) {
     return (await pool.query('SELECT * FROM email_automations WHERE id = $1 AND business_id = $2', [req.params.automationId, req.business.id])).rows[0] ?? null;
   };
 
-  router.post('/automations', asyncHandler(async (req, res) => {
-    const preset = PRESETS[req.body.preset];
-    if (!preset) return res.redirect(`${res.locals.base}/email?error=${encodeURIComponent('Choose an automation type.')}`);
+  // Creates a preset as a DRAFT (templates + steps) in one transaction. Nothing is sent until it is activated.
+  async function createPreset(businessId, preset) {
     const client = await pool.connect();
     let automationId;
     try {
       await client.query('BEGIN');
       ({ rows: [{ id: automationId }] } = await client.query(
-        'INSERT INTO email_automations (business_id, name, kind, anchor) VALUES ($1, $2, $3, $4) RETURNING id', [req.business.id, preset.name, preset.kind, preset.anchor]));
+        'INSERT INTO email_automations (business_id, name, kind, anchor) VALUES ($1, $2, $3, $4) RETURNING id', [businessId, preset.name, preset.kind, preset.anchor]));
       for (const s of preset.steps) {
-        const { rows: [t] } = await client.query('INSERT INTO email_templates (business_id, name, subject, body) VALUES ($1, $2, $3, $4) RETURNING id', [req.business.id, s.name, s.subject, s.body]);
-        await client.query('INSERT INTO email_automation_steps (business_id, automation_id, template_id, delay_days, purpose) VALUES ($1, $2, $3, $4, $5)', [req.business.id, automationId, t.id, s.delay, s.purpose]);
+        const { rows: [t] } = await client.query('INSERT INTO email_templates (business_id, name, subject, body) VALUES ($1, $2, $3, $4) RETURNING id', [businessId, s.name, s.subject, s.body]);
+        await client.query('INSERT INTO email_automation_steps (business_id, automation_id, template_id, delay_days, purpose) VALUES ($1, $2, $3, $4, $5)', [businessId, automationId, t.id, s.delay, s.purpose]);
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -246,6 +272,28 @@ export function emailRoutes({ pool, config }) {
     } finally {
       client.release();
     }
+    return automationId;
+  }
+
+  // Prepare the whole customer lifecycle at once: welcome + education, abandoned checkout, post-purchase,
+  // replenishment and win-back. Journeys the business already has (same name) are skipped. All are drafts.
+  router.post('/journeys', asyncHandler(async (req, res) => {
+    const { rows } = await pool.query('SELECT name FROM email_automations WHERE business_id = $1', [req.business.id]);
+    const have = new Set(rows.map((r) => r.name));
+    const created = [];
+    for (const k of JOURNEYS) {
+      if (have.has(PRESETS[k].name)) continue;
+      created.push(await createPreset(req.business.id, PRESETS[k]));
+    }
+    await audit(pool, req, { action: 'email.journeys_prepared', businessId: req.business.id, details: { created: created.length } });
+    const msg = created.length ? `${created.length} lifecycle journey(s) prepared as drafts. Review each message, then Activate the ones you approve. Nothing is sent before that.` : 'All lifecycle journeys already exist.';
+    res.redirect(`${res.locals.base}/email?notice=${encodeURIComponent(msg)}`);
+  }));
+
+  router.post('/automations', asyncHandler(async (req, res) => {
+    const preset = PRESETS[req.body.preset];
+    if (!preset) return res.redirect(`${res.locals.base}/email?error=${encodeURIComponent('Choose an automation type.')}`);
+    const automationId = await createPreset(req.business.id, preset);
     await audit(pool, req, { action: 'email.automation_created', businessId: req.business.id, entityId: automationId, details: { kind: preset.kind } });
     res.redirect(`${res.locals.base}/email/automations/${automationId}?done=created`);
   }));
@@ -262,8 +310,9 @@ export function emailRoutes({ pool, config }) {
                    WHERE m.automation_id = $1 AND m.business_id = $2 ORDER BY coalesce(m.sent_at, m.scheduled_for) DESC LIMIT 50`, [a.id, req.business.id]),
       getSettings(req.business.id),
     ]);
+    const products = PRODUCT_KINDS.includes(a.kind) ? (await pool.query('SELECT id, name FROM products WHERE business_id = $1 ORDER BY name', [req.business.id])).rows : [];
     res.set('Cache-Control', 'no-store');
-    res.status(status).render('email-automation', { active: 'email', a, steps, templates, history, error, notice, ANCHORS, ready: ready(settings) });
+    res.status(status).render('email-automation', { active: 'email', a, steps, templates, history, error, notice, ANCHORS, ready: ready(settings), products });
   }
 
   router.get('/automations/:automationId', asyncHandler(async (req, res) => {
@@ -280,7 +329,15 @@ export function emailRoutes({ pool, config }) {
     // Only post-purchase follow-ups can count from either the order date or delivery; other triggers are fixed.
     const anchor = a.kind === 'post_purchase' && ['order_date', 'delivered_date'].includes(req.body.anchor) ? req.body.anchor : a.anchor;
     if (!name) return renderAutomation(req, res, a, { error: 'Give the automation a name.', status: 400 });
-    await pool.query('UPDATE email_automations SET name = $3, anchor = $4, updated_at = now() WHERE id = $1 AND business_id = $2', [a.id, req.business.id, name, anchor]);
+    // Optional product filter (education / replenishment for one product); only this business's products.
+    let productId = a.product_id;
+    if (PRODUCT_KINDS.includes(a.kind) && 'product_id' in req.body) {
+      productId = id(req.body.product_id);
+      if (productId && !(await pool.query('SELECT 1 FROM products WHERE id = $1 AND business_id = $2', [productId, req.business.id])).rowCount) {
+        return renderAutomation(req, res, a, { error: 'Choose one of your products.', status: 400 });
+      }
+    }
+    await pool.query('UPDATE email_automations SET name = $3, anchor = $4, product_id = $5, updated_at = now() WHERE id = $1 AND business_id = $2', [a.id, req.business.id, name, anchor, productId]);
     res.redirect(`${res.locals.base}/email/automations/${a.id}?done=saved`);
   }));
 
@@ -288,7 +345,8 @@ export function emailRoutes({ pool, config }) {
     const delay = Number(body.delay_days);
     const hour = Number(body.send_hour ?? 10);
     // Processing and payment reminders are about the order (service); win-back emails are marketing (need consent).
-    const purpose = kind === 'post_purchase' ? (body.purpose === 'marketing' ? 'marketing' : 'operational') : (kind === 'winback' ? 'marketing' : 'operational');
+    // Welcome/education steps may be either (owner's choice); abandoned-checkout emails are always marketing.
+    const purpose = ['post_purchase', 'welcome'].includes(kind) ? (body.purpose === 'marketing' ? 'marketing' : 'operational') : (['winback', 'abandoned'].includes(kind) ? 'marketing' : 'operational');
     const errors = [];
     if (!Number.isInteger(delay) || delay < 0 || delay > 365) errors.push('Days must be a whole number from 0 to 365.');
     if (!Number.isInteger(hour) || hour < 0 || hour > 23) errors.push('Send hour must be 0–23.');

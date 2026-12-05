@@ -82,6 +82,7 @@ export const PLACEHOLDERS = {
   order_total: 'Order total with currency',
   order_date: 'Order date',
   business_name: 'Your business name',
+  checkout_link: 'Link back to the order form with the same products (abandoned-checkout emails only)',
 };
 
 export function unknownPlaceholders(text) {

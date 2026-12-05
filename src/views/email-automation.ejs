@@ -28,6 +28,8 @@
         <% if (a.kind !== 'post_purchase') { %><input id="anchor" value="<%= ANCHORS[a.anchor] %>" disabled>
         <% } else { %><select id="anchor" name="anchor"><% ['delivered_date', 'order_date'].forEach((k) => { %><option value="<%= k %>" <%= a.anchor === k ? 'selected' : '' %>><%= ANCHORS[k] %></option><% }) %></select><% } %></div>
     </div>
+    <% if (products.length || a.product_id) { %><div><label for="product_id">Only for orders containing</label>
+      <select id="product_id" name="product_id" data-product-filter><option value="">Any product</option><% products.forEach((p) => { %><option value="<%= p.id %>" <%= String(a.product_id) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %></select></div><% } %>
     <p><button class="secondary" type="submit">Save</button></p>
   </form>
 
@@ -42,7 +44,7 @@
         <label>Day <input name="delay_days" type="number" min="0" max="365" value="<%= s.delay_days %>" style="width:90px"></label>
         <label>Hour <input name="send_hour" type="number" min="0" max="23" value="<%= s.send_hour %>" style="width:80px"></label>
         <select name="template_id" aria-label="Template"><% templates.forEach((t) => { %><option value="<%= t.id %>" <%= t.id === s.template_id ? 'selected' : '' %>><%= t.name %></option><% }) %></select>
-        <% if (a.kind === 'post_purchase') { %><select name="purpose" aria-label="Type"><option value="operational" <%= s.purpose === 'operational' ? 'selected' : '' %>>Service (tips, check-in)</option><option value="marketing" <%= s.purpose === 'marketing' ? 'selected' : '' %>>Marketing (needs consent)</option></select><% } %>
+        <% if (['post_purchase', 'welcome'].includes(a.kind)) { %><select name="purpose" aria-label="Type"><option value="operational" <%= s.purpose === 'operational' ? 'selected' : '' %>>Service (tips, check-in)</option><option value="marketing" <%= s.purpose === 'marketing' ? 'selected' : '' %>>Marketing (needs consent)</option></select><% } %>
         <button class="secondary" type="submit">Save</button>
         <button class="secondary" type="submit" name="remove" value="1">Remove</button>
       </div>
@@ -56,7 +58,7 @@
       <label>Day <input name="delay_days" type="number" min="0" max="365" value="<%= a.kind === 'processing' ? 4 : 14 %>" style="width:90px"></label>
       <label>Hour <input name="send_hour" type="number" min="0" max="23" value="10" style="width:80px"></label>
       <select name="template_id" aria-label="Template" required><% templates.forEach((t) => { %><option value="<%= t.id %>"><%= t.name %></option><% }) %></select>
-      <% if (a.kind === 'post_purchase') { %><select name="purpose" aria-label="Type"><option value="operational">Service</option><option value="marketing">Marketing (needs consent)</option></select><% } %>
+      <% if (['post_purchase', 'welcome'].includes(a.kind)) { %><select name="purpose" aria-label="Type"><option value="operational">Service</option><option value="marketing">Marketing (needs consent)</option></select><% } %>
       <button type="submit">Add</button>
     </div>
     <p class="muted" style="font-size:13px;margin-bottom:0"><a href="<%= base %>/email/templates/new">Write a new template</a> first if you need one.</p>
