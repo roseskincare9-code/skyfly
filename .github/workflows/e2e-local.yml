@@ -1,0 +1,51 @@
+# Browser end-to-end suites against a local Skyfly and a throwaway PostgreSQL (no production contact,
+# no secrets). The unit tests ("Tests") do not run these, so drift in a page flow showed up only by hand.
+# Each suite starts its own Skyfly server; they run one after another and every suite runs even if an
+# earlier one fails. Screenshots are kept as an artifact for 7 days.
+name: Browser end-to-end (local)
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04 # Playwright's Chromium does not support ubuntu-latest (26.04) yet
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: skyfly
+          POSTGRES_PASSWORD: skyfly
+          POSTGRES_DB: skyfly_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: echo "DATABASE_URL=postgres://skyfly:skyfly@localhost:5432/skyfly_test" > .env.test
+      - name: Run the suites
+        run: |
+          failed=""
+          for s in landing-page hosting workspaces checkout sandbox-compat abandoned tracking onboarding packages; do
+            echo "::group::$s"
+            if timeout 300 node --env-file=.env.test test/e2e/$s.e2e.js; then echo "PASS  $s"; else echo "FAIL  $s"; failed="$failed $s"; fi
+            pkill -f "src/server.js" || true
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: test/e2e/screenshots
+          retention-days: 7
+          if-no-files-found: ignore

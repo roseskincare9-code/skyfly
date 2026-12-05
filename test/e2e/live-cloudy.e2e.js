@@ -115,7 +115,8 @@ await step('C6. Cloudy answers a real question about this business (a genuine AI
 });
 
 await step('C7. Cloudy is honest that no Meta account is connected (no invented numbers)', async () => {
-  assert(/no (meta|ad) account|not connected|isn'?t connected|no advertising data|connect (a|your) meta/i.test(s.answer ?? ''), 'the answer does not say that no ad account is connected');
+  // e.g. "No Meta ad account is connected", "I can’t see any Meta ad account" (straight or curly apostrophe).
+  assert(/no (meta )?(ad )?account|not connected|isn['’]?t connected|can['’]?t see any (meta|ad)|no advertising data|connect (a|your) meta/i.test(s.answer ?? ''), 'the answer does not say that no ad account is connected');
   return 'says no ad account is connected';
 });
 
