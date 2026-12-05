@@ -221,8 +221,12 @@ test('verifyPlan and compareVersions (pure)', async () => {
 });
 
 test('limits: one at a time and a daily cap', async () => {
-  const { rows: [{ n }] } = await pool.query("SELECT count(*)::int AS n FROM audience_plans WHERE business_id = $1 AND updated_at > now() - interval '24 hours'", [B]);
-  for (let i = n; i < 5; i += 1) { const { id } = await startPlan(ownerB, B, {}); await settle(id); }
+  const { rows: [{ n }] } = await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE business_id = $1 AND action LIKE 'media_buyer.audiences_%ed' AND action <> 'media_buyer.audiences_approved' AND action <> 'media_buyer.audiences_rechecked'", [B]);
+  const { rows: [p] } = await pool.query('SELECT id FROM audience_plans WHERE business_id = $1 ORDER BY id LIMIT 1', [B]);
+  for (let i = n; i < 5; i += 1) { // updates of the SAME plan count toward the cap too
+    const _csrf = await csrfToken(ownerB, `${mb(B)}/audiences/${p.id}`);
+    await ownerB.post(`${mb(B)}/audiences/${p.id}/update`).type('form').send({ _csrf }); await settle(p.id);
+  }
   const over = await startPlan(ownerB, B, {});
   assert.equal(over.res.status, 429); assert.match(over.res.text, /audience-plan limit/);
 });

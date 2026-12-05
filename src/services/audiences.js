@@ -205,8 +205,9 @@ export async function startAudiencePlan(pool, config, { businessId, userId, plan
     plan = (await pool.query('SELECT * FROM audience_plans WHERE id = $1 AND business_id = $2', [planId, businessId])).rows[0];
     if (!plan) throw new AudienceError('Not found.', 404);
   }
-  const { rows: [n] } = await pool.query(`SELECT count(*) FILTER (WHERE status = 'running' AND updated_at > now() - interval '15 minutes')::int AS running,
-      count(*) FILTER (WHERE updated_at > now() - interval '24 hours')::int AS today FROM audience_plans WHERE business_id = $1`, [businessId]);
+  // Every AI run counts toward the daily cap, new plans and updates alike (an update reuses the same row).
+  const { rows: [n] } = await pool.query(`SELECT (SELECT count(*) FROM audience_plans WHERE business_id = $1 AND status = 'running' AND updated_at > now() - interval '15 minutes')::int AS running,
+      (SELECT count(*) FROM audit_log WHERE business_id = $1 AND action IN ('media_buyer.audiences_started', 'media_buyer.audiences_updated') AND created_at > now() - interval '24 hours')::int AS today`, [businessId]);
   if (n.running) throw new AudienceError('An audience plan is already being prepared for this business. Wait for it to finish.', 429);
   if (n.today >= (config.research?.dailyLimit ?? 6)) throw new AudienceError('This business has reached today\'s audience-plan limit. Try again tomorrow.', 429);
   const access = await audienceAccess(pool, config, businessId).catch(() => null);
