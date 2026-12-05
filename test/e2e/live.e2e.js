@@ -465,7 +465,9 @@ await step('J. Purchase fires only for a saved-order reply, once, with the order
   for (let i = 0; i < 20 && purchases().length === 0; i += 1) await sleep(500);
   for (let i = 0; i < 10 && purchases().length < LAROSE_PIXELS.length; i += 1) await sleep(500);
   const p = purchases();
-  assert(p.length === LAROSE_PIXELS.length, `${p.length} Purchase event(s) after the saved reply: ${JSON.stringify(p)}`);
+  // Every pixel the business has configured fires exactly once (the business may have added pixels since this test was written).
+  assert(new Set(p.map((e) => e.id)).size === p.length && LAROSE_PIXELS.every((id) => p.some((e) => e.id === id))
+    && p.every((e) => e.eid === `purchase_${ref}` && Number(e.value) === 58000 && e.currency === 'NGN'), `${p.length} Purchase event(s) after the saved reply: ${JSON.stringify(p)}`);
   for (const id of LAROSE_PIXELS) {
     const one = p.filter((e) => e.id === id);
     assert(one.length === 1 && one[0].eid === `purchase_${ref}` && Number(one[0].value) === 58000 && one[0].currency === 'NGN', `Purchase for pixel ${id}: ${JSON.stringify(one)}`);
