@@ -16,9 +16,11 @@ import { buyerQuality, LEVELS as BUYER_LEVELS, daysAgo } from '../services/buyer
 import { startResearch, listResearch, getResearch, researchReady, ResearchError, EVIDENCE, PRESETS } from '../services/research.js';
 import { startStrategy, listStrategies, getStrategy, strategyBriefs, compareStrategies, inspectBusiness, claudiaReady, claudiaEngine, StrategyError, EVIDENCE as STRATEGY_EVIDENCE } from '../services/strategist.js';
 import { startAudiencePlan, listAudiencePlans, getAudiencePlan, recheckAudiencePlan, compareVersions, EVIDENCE as AUDIENCE_EVIDENCE, META_STATUS } from '../services/audiences.js';
-import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext } from '../services/builder.js';
+import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext, draftPlanWithCreative } from '../services/builder.js';
 import { startLogin, pendingGrant, connectFromGrant, cancelGrant, refreshDiscovery, metaLoginReady, metaLoginMissing, redirectUri } from '../services/metaLogin.js';
-import { enqueueAnalysis, workerStatus, VideoError } from '../services/videoJobs.js';
+import { enqueueAnalysis, enqueueRender, createConcept, retryJob, workerStatus, assertLibraryRoom, VideoError } from '../services/videoJobs.js';
+import { cloudyIdeas, updateConcept, deleteConcept, studioLibrary, studioData, specFromForm } from '../services/videoStudio.js';
+import { FORMATS as VIDEO_FORMATS, LIMITS as VIDEO_LIMITS } from '../video/render.js';
 import { onboardingState, onboardingTurn, completeOnboarding, startAutoWorkflow, engineFor, FIELDS as ONBOARDING_FIELDS } from '../services/mbOnboarding.js';
 
 export const TABS = ['overview', 'strategy', 'research', 'audiences', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
@@ -213,6 +215,7 @@ export function mediaBuyerRoutes({ pool, config }) {
       : f.size > maxFor(f.mimetype) ? 'That file is too large (images and documents up to 8 MB, audio up to 15 MB, videos up to 40 MB).'
       : (kind === 'audio') !== f.mimetype.startsWith('audio/') ? 'Choose the type "Music or voiceover" for audio files (MP3, M4A, WAV), and only for them.' : null);
     if (error) return page(req, res, { tab: 'creatives', error }, 400);
+    try { await assertLibraryRoom(pool, req.business.id, f.size); } catch (err) { return page(req, res, { tab: 'creatives', error: err.message }, err.status); }
     const { rows: [c] } = await pool.query(
       'INSERT INTO ad_creatives (business_id, kind, name, mime, size_bytes, data, notes, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id',
       [req.business.id, kind, String(f.originalname).slice(0, 200), f.mimetype, f.size, f.buffer, String(req.body.notes ?? '').trim().slice(0, 1000) || null, req.session.userId]);
@@ -255,9 +258,93 @@ export function mediaBuyerRoutes({ pool, config }) {
         [req.params.creativeId, req.business.id, status, req.session.userId]);
       if (!rowCount) return res.status(404).render('error', { message: 'Not found.' });
       await audit(pool, req, { action: `media_buyer.creative_${status}`, businessId: req.business.id, entityType: 'ad_creative', entityId: Number(req.params.creativeId) });
-      res.redirect(`${base(req)}?tab=creatives&done=${status}`);
+      const back = /^\d{1,19}$/.test(String(req.body.concept ?? '')) ? `${base(req)}/studio/concepts/${req.body.concept}?done=${status}` : `${base(req)}?tab=creatives&done=${status}`;
+      res.redirect(back);
     }));
   }
+
+  // The Media Buyer receives an approved creative: a campaign draft built around it (no AI; nothing in Meta yet).
+  router.post('/creatives/:creativeId/campaign-draft', asyncHandler(async (req, res) => {
+    if (!creativeIdOk(req, res)) return;
+    let itemId;
+    try { itemId = await draftPlanWithCreative(pool, config, { businessId: req.business.id, userId: req.session.userId, creativeId: req.params.creativeId }); }
+    catch (err) { if (!known(err)) throw err; return page(req, res, { tab: 'creatives', error: err.message }, err.status); }
+    await audit(pool, req, { action: 'media_buyer.campaign_draft_from_creative', businessId: req.business.id, entityType: 'ad_item', entityId: itemId, details: { creative: req.params.creativeId } });
+    res.redirect(`${base(req)}/items/${itemId}`);
+  }));
+
+  // ---------- Creative Studio: Cloudy's video ideas, the owner's edits, renders with progress, retries.
+  const studioBase = (req) => `${base(req)}/studio`;
+  const idOk = (v) => /^\d{1,19}$/.test(String(v ?? ''));
+  const studioPage = async (req, res, { conceptId = null, error = null, status = 200, form = null } = {}) => {
+    const [library, data, worker] = await Promise.all([studioLibrary(pool, req.business.id), studioData(pool, req.business.id, { conceptId }), workerStatus(pool)]);
+    if (conceptId && !data.concepts.length) return res.status(404).render('error', { message: 'Not found.' });
+    res.set('Cache-Control', 'no-store');
+    res.status(status).render('media-buyer-studio', {
+      active: 'mediabuyer', mbBase: base(req), studioBase: studioBase(req), library, ...data, concept: conceptId ? data.concepts[0] : null,
+      worker, formats: VIDEO_FORMATS, limits2: VIDEO_LIMITS, form, error, notice: typeof req.query.done === 'string' ? req.query.done : null,
+    });
+  };
+  // On a refused edit the page shows what the owner typed (not the saved plan), so nothing typed is lost.
+  const typed = (body) => { try { return { ...body, spec: specFromForm(body) }; } catch { return null; } };
+  const studioFail = (req, res, err, conceptId = null, form = null) => { if (!known(err)) throw err; return studioPage(req, res, { conceptId, error: err.message, status: err.status ?? 400, form: form ? typed(form) : null }); };
+  router.get('/studio', asyncHandler((req, res) => studioPage(req, res)));
+  // Progress for the page (and checks): this business's jobs only.
+  router.get('/studio/status.json', asyncHandler(async (req, res) => {
+    const { rows } = await pool.query(`SELECT id, kind, creative_id, concept_id, format, status, progress, error, attempts, result_creative_id, created_at, started_at, finished_at
+      FROM video_jobs WHERE business_id = $1 ORDER BY id DESC LIMIT 50`, [req.business.id]);
+    res.set('Cache-Control', 'no-store').json({ worker: await workerStatus(pool), jobs: rows });
+  }));
+  router.post('/studio/ideas', asyncHandler(async (req, res) => {
+    let made;
+    try { made = await cloudyIdeas(pool, { businessId: req.business.id, userId: req.session.userId }); } catch (err) { return studioFail(req, res, err); }
+    await audit(pool, req, { action: 'media_buyer.video_ideas', businessId: req.business.id, details: { concepts: made.map((c) => c.id) } });
+    res.redirect(`${studioBase(req)}?done=ideas`);
+  }));
+  router.post('/studio/concepts', asyncHandler(async (req, res) => {
+    if (!idOk(req.body.video)) return studioPage(req, res, { error: 'Choose a video to start from.', status: 400 });
+    const { rows: [v] } = await pool.query("SELECT id, name, duration_ms FROM ad_creatives WHERE id = $1 AND business_id = $2 AND kind = 'video'", [req.body.video, req.business.id]);
+    if (!v) return res.status(404).render('error', { message: 'Not found.' });
+    const end = Math.max(1, Math.min(10, (v.duration_ms ?? 10000) / 1000));
+    let c;
+    try { c = await createConcept(pool, { businessId: req.business.id, userId: req.session.userId, origin: 'owner', title: `Edit of ${v.name}`.slice(0, 120), spec: { formats: ['9x16'], clips: [{ creative_id: v.id, start: 0, end: Math.round(end * 10) / 10 }] } }); } catch (err) { return studioFail(req, res, err); }
+    res.redirect(`${studioBase(req)}/concepts/${c.id}?done=created`);
+  }));
+  router.get('/studio/concepts/:conceptId', asyncHandler(async (req, res) => {
+    if (!idOk(req.params.conceptId)) return res.status(404).render('error', { message: 'Not found.' });
+    return studioPage(req, res, { conceptId: req.params.conceptId });
+  }));
+  router.post('/studio/concepts/:conceptId', asyncHandler(async (req, res) => {
+    if (!idOk(req.params.conceptId)) return res.status(404).render('error', { message: 'Not found.' });
+    try {
+      await updateConcept(pool, { businessId: req.business.id, conceptId: req.params.conceptId, title: req.body.title, notes: req.body.notes, spec: specFromForm(req.body) });
+    } catch (err) { return studioFail(req, res, err, req.params.conceptId, req.body); }
+    if (req.body.then === 'render') {
+      try { await enqueueRender(pool, { businessId: req.business.id, conceptId: req.params.conceptId, userId: req.session.userId }); } catch (err) { return studioFail(req, res, err, req.params.conceptId); }
+      await audit(pool, req, { action: 'media_buyer.video_render_queued', businessId: req.business.id, entityType: 'video_concept', entityId: req.params.conceptId });
+      return res.redirect(`${studioBase(req)}/concepts/${req.params.conceptId}?done=rendering`);
+    }
+    res.redirect(`${studioBase(req)}/concepts/${req.params.conceptId}?done=saved`);
+  }));
+  router.post('/studio/concepts/:conceptId/render', asyncHandler(async (req, res) => {
+    if (!idOk(req.params.conceptId)) return res.status(404).render('error', { message: 'Not found.' });
+    const formats = Object.keys(VIDEO_FORMATS).filter((f) => req.body[`format_${f}`] === 'on');
+    try { await enqueueRender(pool, { businessId: req.business.id, conceptId: req.params.conceptId, formats: formats.length ? formats : null, userId: req.session.userId }); } catch (err) { return studioFail(req, res, err, req.params.conceptId); }
+    await audit(pool, req, { action: 'media_buyer.video_render_queued', businessId: req.business.id, entityType: 'video_concept', entityId: req.params.conceptId });
+    res.redirect(`${studioBase(req)}/concepts/${req.params.conceptId}?done=rendering`);
+  }));
+  router.post('/studio/concepts/:conceptId/delete', asyncHandler(async (req, res) => {
+    if (!idOk(req.params.conceptId)) return res.status(404).render('error', { message: 'Not found.' });
+    try { await deleteConcept(pool, { businessId: req.business.id, conceptId: req.params.conceptId }); } catch (err) { if (err.status === 404) return res.status(404).render('error', { message: 'Not found.' }); return studioFail(req, res, err); }
+    res.redirect(`${studioBase(req)}?done=deleted`);
+  }));
+  router.post('/studio/jobs/:jobId/retry', asyncHandler(async (req, res) => {
+    if (!idOk(req.params.jobId)) return res.status(404).render('error', { message: 'Not found.' });
+    let job;
+    try { job = await retryJob(pool, { businessId: req.business.id, jobId: req.params.jobId, userId: req.session.userId }); } catch (err) { if (err.status === 404) return res.status(404).render('error', { message: 'Not found.' }); return studioFail(req, res, err); }
+    await audit(pool, req, { action: 'media_buyer.video_job_retried', businessId: req.business.id, entityType: 'video_job', entityId: req.params.jobId, details: { new_job: job.id } });
+    res.redirect(job.kind === 'render' ? `${studioBase(req)}/concepts/${job.concept_id}?done=retrying` : `${studioBase(req)}?done=retrying`);
+  }));
 
   router.post('/creatives/:creativeId/review', asyncHandler(async (req, res) => {
     if (!/^\d+$/.test(req.params.creativeId)) return res.status(404).render('error', { message: 'Not found.' });
@@ -697,7 +784,7 @@ export function mediaBuyerRoutes({ pool, config }) {
     res.set('Cache-Control', 'no-store');
     const plan = item.kind === 'campaign_draft' && item.body?.format === 'plan';
     const build = plan ? (await pool.query('SELECT * FROM ad_builds WHERE business_id = $1 AND ad_item_id = $2', [req.business.id, item.id])).rows[0] ?? null : null;
-    const images = plan ? (await planContext(pool, req.business.id)).images : [];
+    const images = plan ? await planContext(pool, req.business.id).then((c) => [...c.images, ...c.videos]) : [];
     const conn = plan ? (await listConnections(pool, req.business.id)).find((c) => c.ad_account_id === item.ad_account_id) ?? null : null;
     res.render('media-buyer-item', { active: 'mediabuyer', item, mbBase: base(req), notice: typeof req.query.done === 'string' ? req.query.done : null, error: typeof req.query.launch_error === 'string' ? req.query.launch_error.slice(0, 300) : null, build, images, conn });
   }));

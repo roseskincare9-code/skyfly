@@ -1,0 +1,112 @@
+<%- include('partials/head', { title: concept ? `Creative Studio · ${concept.title}` : 'Creative Studio' }) %>
+<%- include('partials/nav') %>
+<%
+  // Creative Studio (one business): Cloudy's video ideas, editing a video plan, rendering with progress, previewing
+  // and approving finished videos. Locals: library, concepts, analyses, usage, limits, busy, concept, worker, formats,
+  // limits2, form, error, notice, mbBase, studioBase.
+  const NOTICES = { ideas: "Cloudy's ideas are ready below. Open one to check the text, then render it.", created: 'Plan created: choose the moments, add text, then render.', saved: 'Plan saved.', rendering: 'Rendering queued. Skyfly\'s video worker makes each format; this page updates by itself.', retrying: 'Queued again.', deleted: 'Plan deleted (finished videos stay in the library).', approved: 'Approved: the Media Buyer can now use this video.', rejected: 'Rejected: the Media Buyer will not use this video.' };
+  const JOB = { queued: ['pending', 'Waiting'], running: ['processing', 'Rendering'], done: ['delivered', 'Done'], failed: ['cancelled', 'Failed'] };
+  const REVIEW = { draft: ['pending', 'Draft: waiting for your approval'], approved: ['confirmed', 'Approved'], rejected: ['cancelled', 'Rejected'] };
+  const ORIGIN = { cloudy: "Cloudy's idea", owner: 'Your plan', skyfly: 'Skyfly' };
+  const secs = (ms) => ms == null ? '' : `${(ms / 1000).toFixed(1)} s`;
+  const pct = (p) => `${Math.round(Number(p || 0) * 100)}%`;
+  const mb = (b) => `${(Number(b) / 1048576).toFixed(0)} MB`;
+  const byId = Object.fromEntries([...library.videos, ...library.images, ...library.audio].map((x) => [String(x.id), x]));
+  const fmtLabel = (f) => f.replace('x', ':');
+%>
+<% if (busy) { %><meta http-equiv="refresh" content="6"><% } %>
+<main data-studio>
+  <p><a href="<%= mbBase %>?tab=creatives">← Creative Library</a><% if (concept) { %> · <a href="<%= studioBase %>">Creative Studio</a><% } %></p>
+  <div class="page-head"><div><h1><%= concept ? concept.title : 'Creative Studio' %></h1>
+    <p class="muted">Make advertising videos from <%= business.name %>'s own videos. Editing and analysis run on Skyfly's own video worker: your videos are not sent to any outside service, and no AI is used. Every finished video starts as a draft and reaches the Media Buyer only when you approve it.</p></div></div>
+  <% if (notice && NOTICES[notice]) { %><div class="notice" role="status" data-studio-notice="<%= notice %>"><%= NOTICES[notice] %></div><% } %>
+  <% if (error) { %><div class="error" role="alert" data-studio-error><%= error %></div><% } %>
+  <% if (!worker.alive) { %><div class="notice" data-video-worker-off role="status"><strong>Video processing is not running right now.</strong> Plans you render wait in line and are made as soon as Skyfly's video worker is back<%= worker.seenAt ? ` (last seen ${formatDate(worker.seenAt)})` : '' %>.</div><% } %>
+
+<% if (!concept) { %>
+  <div class="card" data-studio-usage><h2>Allowance</h2>
+    <p class="muted" style="margin:0">Library: <strong><%= mb(usage.used) %></strong> of <%= mb(usage.limit) %> · today: <%= limits.analyze_today %>/<%= limits.daily.analyze %> analyses, <%= limits.render_today %>/<%= limits.daily.render %> renders · <%= limits.active %>/<%= limits.maxActive %> waiting or in progress. Each video plan is at most <%= limits2.totalSeconds %> s; uploads up to 40 MB.</p></div>
+
+  <div class="card" data-studio-sources><h2>1. Your videos</h2>
+    <% if (!library.sources.length) { %><p class="muted">No videos yet. <a href="<%= mbBase %>?tab=creatives">Upload one in the Creative Library</a>, then analyse it.</p><% } else { %>
+    <div class="table-wrap"><table><thead><tr><th>Video</th><th>Cloudy's analysis</th><th></th></tr></thead><tbody>
+      <% library.sources.forEach((v) => { const a = analyses.find((x) => String(x.creative_id) === String(v.id)); %><tr data-source="<%= v.id %>">
+        <td><strong><%= v.name %></strong><br><span class="muted" style="font-size:12px"><%= v.duration_ms ? secs(v.duration_ms) : '' %><%= v.width ? ` · ${v.width}×${v.height}` : '' %></span></td>
+        <td style="font-size:13px"><% if (a && ['queued', 'running'].includes(a.status)) { %><span class="pill processing" data-analysis-progress><%= a.status === 'queued' ? 'Waiting' : `Analysing ${pct(a.progress)}` %></span>
+          <% } else if (v.analyzed_at) { %><% if (v.has_sheet) { %><img src="<%= mbBase %>/creatives/<%= v.id %>/contact-sheet" alt="Frames from <%= v.name %>" style="max-width:100%;width:360px;border-radius:6px"><br><% } %>
+            <%= Array.isArray(v.scenes) ? v.scenes.length : 0 %> scene(s) · strongest moments: <%= (v.moments || []).map((m) => `${m.start.toFixed(1)}–${m.end.toFixed(1)} s`).join(', ') || 'none' %>
+          <% } else if (a && a.status === 'failed') { %><span class="pill cancelled">Analysis failed</span> <span class="muted"><%= a.error %></span>
+            <form method="post" action="<%= studioBase %>/jobs/<%= a.id %>/retry" style="display:inline"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-retry-analysis>Try again</button></form>
+          <% } else { %><span class="muted">Not analysed yet.</span><% } %></td>
+        <td><% if (!v.analyzed_at && !(a && ['queued', 'running'].includes(a.status))) { %><form method="post" action="<%= mbBase %>/creatives/<%= v.id %>/analyze"><%- include('partials/csrf') %><button class="btn secondary" type="submit">Analyse</button></form><% } %>
+          <form method="post" action="<%= studioBase %>/concepts"><%- include('partials/csrf') %><input type="hidden" name="video" value="<%= v.id %>"><button class="btn secondary" type="submit" data-new-plan="<%= v.id %>">Edit this video</button></form></td></tr><% }) %>
+    </tbody></table></div><% } %>
+  </div>
+
+  <div class="card" data-studio-ideas><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">2. Cloudy's video ideas</h2>
+    <form method="post" action="<%= studioBase %>/ideas"><%- include('partials/csrf') %><button class="btn" type="submit" data-get-ideas <%= library.sources.some((v) => v.analyzed_at) ? '' : 'disabled title="Analyse a video first"' %>>Get Cloudy's ideas</button></form></div>
+    <p class="muted" style="font-size:13px">Cloudy builds three ideas from the strongest moments of your analysed videos (hook first, a 6-second version, a story), with text from your advertising profile and products. These are made by Skyfly's rules, not AI: check the text before rendering.</p>
+    <% if (!concepts.length) { %><p class="muted">No video plans yet.</p><% } else { %>
+    <ul class="plain" style="padding:0;list-style:none">
+      <% concepts.forEach((c) => { %><li style="padding:8px 0;border-top:1px solid var(--line)" data-concept="<%= c.id %>"><a href="<%= studioBase %>/concepts/<%= c.id %>"><strong><%= c.title %></strong></a> · <span class="muted"><%= ORIGIN[c.origin] %></span> · <%= (c.spec.formats || []).map(fmtLabel).join(', ') %> · <%= c.spec.length %> s
+        <% c.jobs.forEach((j) => { const s = JOB[j.status]; %> · <span class="pill <%= s[0] %>"><%= fmtLabel(j.format) %> <%= j.status === 'running' ? `${s[1]} ${pct(j.progress)}` : s[1] %></span><% }) %>
+        <% c.outputs.forEach((o) => { const rv = REVIEW[o.review_status]; %> · <span class="pill <%= rv[0] %>"><%= fmtLabel(o.format || '') %> <%= o.review_status %></span><% }) %></li><% }) %>
+    </ul><% } %>
+  </div>
+<% } else { const S = (form && form.spec) || concept.spec; const F = form; const val = (k, d) => (F && F[k] !== undefined ? F[k] : d); %>
+  <div class="card" data-concept-status><h2>Finished videos</h2>
+    <p class="muted" style="margin-top:0"><%= ORIGIN[concept.origin] %><%= concept.notes ? ` · ${concept.notes}` : '' %></p>
+    <% if (!concept.jobs.length && !concept.outputs.length) { %><p class="muted">Not rendered yet: check the plan below, then press "Save and render".</p><% } %>
+    <% concept.jobs.forEach((j) => { const s = JOB[j.status]; %><div data-job="<%= j.id %>" data-job-status="<%= j.status %>" style="margin:6px 0"><strong><%= formats[j.format].label %></strong> · <span class="pill <%= s[0] %>"><%= s[1] %></span>
+      <% if (j.status === 'running') { %> <progress max="1" value="<%= j.progress %>" style="vertical-align:middle"></progress> <%= pct(j.progress) %><% } %>
+      <% if (j.status === 'failed') { %> <span class="muted" data-job-error><%= j.error %></span><% if (j.attempts > 1) { %> <span class="muted">(stopped twice)</span><% } %>
+        <form method="post" action="<%= studioBase %>/jobs/<%= j.id %>/retry" style="display:inline"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-retry>Try again</button></form><% } %></div><% }) %>
+    <% if (concept.outputs.length) { %><div class="row" style="gap:16px;flex-wrap:wrap;align-items:flex-start;margin-top:10px">
+      <% concept.outputs.forEach((o) => { const rv = REVIEW[o.review_status]; %><div class="card" style="margin:0;max-width:300px" data-output="<%= o.id %>" data-review-status="<%= o.review_status %>">
+        <video controls playsinline preload="metadata" style="width:100%;max-height:420px;border-radius:8px;background:#000" <% if (o.has_poster) { %>poster="<%= mbBase %>/creatives/<%= o.id %>/poster"<% } %> src="<%= mbBase %>/creatives/<%= o.id %>/file"></video>
+        <p style="margin:6px 0"><strong><%= fmtLabel(o.format || '') %></strong> · <%= o.width %>×<%= o.height %> · <%= secs(o.duration_ms) %> · <%= mb(o.size_bytes) === '0 MB' ? `${(o.size_bytes / 1024).toFixed(0)} KB` : mb(o.size_bytes) %><br><span class="pill <%= rv[0] %>"><%= rv[1] %></span></p>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <% if (o.review_status !== 'approved') { %><form method="post" action="<%= mbBase %>/creatives/<%= o.id %>/approve"><%- include('partials/csrf') %><input type="hidden" name="concept" value="<%= concept.id %>"><button class="btn" type="submit" data-approve-output="<%= o.id %>">Approve</button></form><% } %>
+          <% if (o.review_status !== 'rejected') { %><form method="post" action="<%= mbBase %>/creatives/<%= o.id %>/reject"><%- include('partials/csrf') %><input type="hidden" name="concept" value="<%= concept.id %>"><button class="btn secondary" type="submit" data-reject-output="<%= o.id %>">Reject</button></form><% } %>
+          <% if (o.review_status === 'approved') { %><form method="post" action="<%= mbBase %>/creatives/<%= o.id %>/campaign-draft"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-draft-campaign="<%= o.id %>">Draft a campaign with it</button></form><% } %>
+          <a class="btn secondary" href="<%= mbBase %>/creatives/<%= o.id %>/file" download>Download</a>
+        </div></div><% }) %></div><% } %>
+  </div>
+
+  <form method="post" action="<%= studioBase %>/concepts/<%= concept.id %>" class="card" data-concept-form><%- include('partials/csrf') %>
+    <h2>Video plan</h2>
+    <label>Name<input name="title" maxlength="120" value="<%= val('title', concept.title) %>"></label>
+    <fieldset style="border:0;padding:0;margin:10px 0"><legend><strong>Formats</strong></legend>
+      <% Object.entries(formats).forEach(([f, x]) => { %><label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center"><input type="checkbox" name="format_<%= f %>" <%= (S.formats || []).includes(f) ? 'checked' : '' %>> <%= x.label %></label><% }) %></fieldset>
+    <h3>Moments (in order; at most <%= limits2.clips %>, <%= limits2.totalSeconds %> s in total)</h3>
+    <p class="muted" style="font-size:13px">Start and end in seconds of the source video. Cloudy's strongest moments are listed under each video on the Creative Studio page.</p>
+    <% for (let i = 0; i < limits2.clips; i += 1) { const c = S.clips[i] || {}; %><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end" data-clip-row="<%= i %>">
+      <label style="flex:2;min-width:200px">Video <%= i + 1 %><select name="clip_<%= i %>_video"><option value="">—</option><% library.videos.forEach((v) => { %><option value="<%= v.id %>" <%= String(c.creative_id) === String(v.id) ? 'selected' : '' %>><%= v.name %><%= v.duration_ms ? ` (${secs(v.duration_ms)})` : '' %></option><% }) %></select></label>
+      <label style="flex:1;min-width:90px">Start (s)<input name="clip_<%= i %>_start" inputmode="decimal" value="<%= c.start ?? '' %>"></label>
+      <label style="flex:1;min-width:90px">End (s)<input name="clip_<%= i %>_end" inputmode="decimal" value="<%= c.end ?? '' %>"></label></div><% } %>
+    <h3>Text (kept inside Meta's safe zones)</h3>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label style="flex:3;min-width:220px">Headline (up to <%= limits2.headlineChars %> characters)<input name="headline" maxlength="<%= limits2.headlineChars %>" value="<%= S.headline?.text ?? '' %>"></label>
+      <label style="flex:1;min-width:80px">From (s)<input name="headline_start" inputmode="decimal" value="<%= S.headline?.start ?? 0 %>"></label><label style="flex:1;min-width:80px">To (s)<input name="headline_end" inputmode="decimal" value="<%= S.headline?.end ?? 3 %>"></label></div>
+    <label>Captions, one per line as "start-end | text" (up to <%= limits2.captions %>; <%= limits2.captionChars %> characters each)<textarea name="captions" rows="4" data-captions><%= (S.captions || []).map((c) => `${c.start}-${c.end} | ${c.text}`).join('\n') %></textarea></label>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label style="flex:3;min-width:220px">Call to action (up to <%= limits2.ctaChars %> characters; shown to the end)<input name="cta" maxlength="<%= limits2.ctaChars %>" value="<%= S.cta?.text ?? '' %>"></label>
+      <label style="flex:1;min-width:80px">From (s)<input name="cta_start" inputmode="decimal" value="<%= S.cta?.start ?? 0 %>"></label>
+      <label style="flex:1;min-width:100px">Colour<input name="brand_color" value="<%= S.brand_color || '#111111' %>" pattern="#[0-9a-fA-F]{6}"></label></div>
+    <h3>Brand and sound</h3>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label style="flex:1;min-width:180px">Logo<select name="logo"><option value="">none</option><% library.images.forEach((x) => { %><option value="<%= x.id %>" <%= String(S.logo_creative_id) === String(x.id) ? 'selected' : '' %>><%= x.name %></option><% }) %></select></label>
+      <label style="flex:1;min-width:180px">End card image<select name="end_card"><option value="">none</option><% library.images.forEach((x) => { %><option value="<%= x.id %>" <%= String(S.end_card?.image_creative_id) === String(x.id) ? 'selected' : '' %>><%= x.name %></option><% }) %></select></label>
+      <label style="flex:0 0 110px">End card (s)<input name="end_card_seconds" inputmode="decimal" value="<%= S.end_card?.seconds ?? 2 %>"></label></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label style="flex:1;min-width:180px">Music (only tracks you have the right to use)<select name="music"><option value="">none</option><% library.audio.forEach((x) => { %><option value="<%= x.id %>" <%= String(S.music?.creative_id) === String(x.id) ? 'selected' : '' %>><%= x.name %></option><% }) %></select></label>
+      <label style="flex:0 0 110px">Volume<input name="music_volume" inputmode="decimal" value="<%= S.music?.volume ?? 0.3 %>"></label>
+      <label style="flex:1;min-width:180px">Your voiceover<select name="voiceover"><option value="">none</option><% library.audio.forEach((x) => { %><option value="<%= x.id %>" <%= String(S.voiceover?.creative_id) === String(x.id) ? 'selected' : '' %>><%= x.name %></option><% }) %></select></label>
+      <label style="flex:0 0 110px">Volume<input name="voiceover_volume" inputmode="decimal" value="<%= S.voiceover?.volume ?? 1 %>"></label></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="keep_original_audio" <%= S.keep_original_audio !== false ? 'checked' : '' %>> Keep the videos' own sound</label>
+      <label style="flex:0 0 140px">Its volume<input name="original_volume" inputmode="decimal" value="<%= S.original_volume ?? 1 %>"></label></div>
+    <label>Notes<textarea name="notes" rows="2" maxlength="2000"><%= val('notes', concept.notes || '') %></textarea></label>
+    <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn secondary" type="submit" name="then" value="save" data-save-concept>Save</button><button class="btn" type="submit" name="then" value="render" data-render-concept>Save and render</button></div>
+  </form>
+  <form method="post" action="<%= studioBase %>/concepts/<%= concept.id %>/delete" class="card"><%- include('partials/csrf') %><button class="btn secondary" type="submit" data-delete-concept>Delete this plan</button> <span class="muted" style="font-size:13px">Finished videos stay in the Creative Library.</span></form>
+<% } %>
+</main>
+</body></html>

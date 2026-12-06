@@ -24,7 +24,7 @@ async function signUp(server, { name, email, password = 'correct-horse-battery' 
   return agent;
 }
 const routesDir = new URL('../src/routes/', import.meta.url);
-const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy',
+const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretVideoPlan', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy',
   'AlphaSecretStore', 'AlphaSecretStoreProduct', 'alphasecretbot', 'AlphaSecretChatName', 'AlphaSecretTelegramText', 'AlphaSecretTask'];
 let admin; let ownerA; let ownerB;
 const A = {}; const B = {};
@@ -122,6 +122,9 @@ async function seed(ids, business, tag) {
   ids.accountId = tag === 'Alpha' ? '111222333' : '444555666';
   ids.creativeId = await q("INSERT INTO ad_creatives (business_id, kind, name, mime, size_bytes, data) VALUES ($1, 'image', $2, 'text/plain', 5, '\\x68656c6c6f') RETURNING id", [business, `${tag}SecretCreative.txt`]);
   ids.itemId = await q("INSERT INTO ad_items (business_id, kind, title, body, status) VALUES ($1, 'campaign_draft', $2, '{}', 'proposed') RETURNING id", [business, `${tag}SecretDraft`]);
+  // Creative Studio: a video plan and a failed render job (retry route).
+  ids.conceptId = await q("INSERT INTO video_concepts (business_id, title, spec) VALUES ($1, $2, $3) RETURNING id", [business, `${tag}SecretVideoPlan`, JSON.stringify({ formats: ['9x16'], clips: [{ creative_id: '1', start: 0, end: 1 }] })]);
+  ids.jobId = await q("INSERT INTO video_jobs (business_id, kind, concept_id, format, status, error) VALUES ($1, 'render', $2, '9x16', 'failed', 'x') RETURNING id", [business, ids.conceptId]);
   // ChatGPT analysis (with one recommendation), a monitoring alert and monitoring settings.
   const rec = { priority: 1, category: 'budget', action: 'pause', entity_level: 'campaign', entity_id: '1', entity_name: `${tag}SecretCampaign`, observed: `${tag}SecretObserved`,
     supporting_metrics: [], why_it_matters: '', recommended_action: '', expected_objective: '', confidence: 'low', risks: '', needs_more_data: true, evidence: 'speculation', grounded: true, entity_known: true };

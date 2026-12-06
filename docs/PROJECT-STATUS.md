@@ -155,6 +155,45 @@ This part adds, with no outside service and no AI:
 - Not live until the worker service is created (next step, with the normal approval); until then, queued videos
   wait and the page says so.
 
+## Video studio, part 2: Creative Studio, worker and Media Buyer videos (6 Dec 2026)
+
+Built on part 1 (same approved architecture; optional AI features not built, so they are off).
+
+- **Creative Studio** (`/businesses/:id/media-buyer/studio`, `src/views/media-buyer-studio.ejs`): the business's
+  videos with Cloudy's analysis (contact sheet, scenes, strongest moments); **Cloudy's video ideas**
+  (`src/video/ideas.js`: hook first, 6-second, story; made by Skyfly's rules from the analysis and the business's
+  own profile and products, not AI, and labelled so); the plan editor (up to 8 trimmed moments combined, headline,
+  captions, call to action, logo, end card, music, voiceover, original sound, colour, 9:16 / 4:5 / 1:1); per-format
+  render status with a progress bar, the reason when a job fails, and **Try again**; preview, download,
+  **Approve / Reject** of every finished video; the page refreshes itself while work is waiting.
+- **Worker** (`src/worker.js`, `src/services/videoJobs.js`): FFmpeg progress written to the job every 2 s; a running
+  job's lock refreshed every 30 s, a job silent for 3 minutes put back once and then failed; leftover temporary
+  folders removed at start; temporary copies deleted after every job.
+- **Limits** (per business): uploads 40 MB per video, 15 MB audio, 8 MB images; library 500 MB; 30 analyses and
+  30 renders a day; at most 6 jobs waiting or running; plans up to 60 s and 8 moments; videos up to 10 minutes;
+  FFmpeg time limits (analysis 3 min, render 10 min). **Fair turns**: the worker takes the waiting job of the
+  business whose last job started longest ago, so one business cannot hold the worker. Duplicate jobs are refused
+  by unique indexes (one waiting/running analysis per video, one render per plan and format).
+- **Isolation**: every studio route and query carries the business; the worker re-checks every library item against
+  the job's business; composite keys in the database refuse rows mixing two businesses; `/studio/status.json` lists
+  only the business's own jobs.
+- **Media Buyer**: only **approved** videos (and images) reach campaign plans (`planContext`); "Draft a campaign
+  with it" creates a campaign draft around an approved video without AI; the plan page previews the video and
+  offers only approved creatives; a draft or rejected video is refused when building. A build uploads the video to
+  the business's own ad account (`advideos`, multipart), waits until Meta has processed it, uses its poster as
+  cover and creates a `video_data` creative; everything stays PAUSED, and launching still needs the owner's
+  separate authorisation of the exact daily budget.
+- `/healthz` reports the video worker's last sign of life (no business data). `scripts/provision-video-worker.mjs`
+  and the "Video worker (Render)" workflow create `skyfly-video` (dry run unless confirmed). The "Live video studio
+  check" workflow runs the whole flow in production in the dedicated demo business **Skyfly Video Demo (test)**
+  (owner `e2e-video-owner@skyfly.invalid`, sign-in only during the check) with synthetic videos.
+- **Cost**: Render Background Worker, Starter instance (512 MB, 0.5 CPU): $7/month at Render's list price. This
+  session could not open render.com to confirm the current price, so the owner should check it in Render's
+  billing page. Videos are stored in the existing database (within the 500 MB per-business allowance); no AI or
+  other paid service is used.
+- Tests: `test/video-studio-flow.test.js` (12), `test/video-studio.test.js` (15), and 4 new video tests in
+  `test/media-buyer-builder.test.js`, all with real FFmpeg and a stand-in Meta.
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real

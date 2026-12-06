@@ -20,11 +20,24 @@ export function ffmpegPath() {
 }
 
 // Runs ffmpeg with args; resolves { code, stderr } (stderr capped). Rejects on spawn failure or time-out.
-export function runFfmpeg(args, { timeoutMs = 300000, cwd } = {}) {
+// onProgress(seconds): called as FFmpeg reports how much of the output it has written (-progress on stdout).
+export function runFfmpeg(args, { timeoutMs = 300000, cwd, onProgress = null } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(ffmpegPath(), ['-hide_banner', '-nostdin', ...args], { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+    const full = ['-hide_banner', '-nostdin', ...(onProgress ? ['-progress', 'pipe:1', '-nostats'] : []), ...args];
+    const child = spawn(ffmpegPath(), full, { cwd, stdio: ['ignore', onProgress ? 'pipe' : 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (d) => { stderr += d; if (stderr.length > 400000) stderr = stderr.slice(-200000); });
+    if (onProgress) {
+      let buf = '';
+      child.stdout.on('data', (d) => {
+        buf += d;
+        const lines = buf.split('\n'); buf = lines.pop();
+        for (const l of lines) {
+          const m = /^out_time_(?:us|ms)=(\d+)/.exec(l);
+          if (m) { try { onProgress(Number(m[1]) / 1e6); } catch { /* progress is best effort */ } }
+        }
+      });
+    }
     const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new VideoError(`Video processing took longer than ${Math.round(timeoutMs / 1000)} s and was stopped.`, 504)); }, timeoutMs);
     child.on('error', (err) => { clearTimeout(timer); reject(new VideoError(`FFmpeg could not start (${err.code ?? err.message}).`, 500)); });
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, stderr }); });

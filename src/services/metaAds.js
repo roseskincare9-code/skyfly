@@ -19,6 +19,12 @@ async function graph(config, token, path, { params = {}, method = 'GET', body = 
     method, signal: AbortSignal.timeout(25000),
     ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
+  return metaAnswer(res);
+}
+
+// Meta's answer, or a MetaError with its message (never the token: Meta's messages do not contain it, and the
+// URL is not included).
+async function metaAnswer(res) {
   const j = await res.json().catch(() => ({}));
   if (!res.ok || j.error) {
     const e = j.error ?? {};
@@ -455,6 +461,9 @@ export async function connectionHealth(pool, config, businessId, adAccountId) {
 // ---------- Campaign builds. Creates objects ONLY as PAUSED (campaigns, ad sets, ads), plus images and
 // creatives (which cannot spend). Activation is a separate call used only by an authorised launch.
 const BUILD_EDGES = new Set(['campaigns', 'adsets', 'adimages', 'adcreatives', 'ads']);
+// Video files go to Meta's video upload host (graph-video.facebook.com) as a multipart upload; a stand-in Graph
+// API (tests) is used as it is.
+const videoBase = (config) => config.metaGraphBase.replace('://graph.facebook.com', '://graph-video.facebook.com');
 export async function buildAccess(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
@@ -468,6 +477,15 @@ export async function buildAccess(pool, config, businessId, adAccountId) {
       if (!BUILD_EDGES.has(edge)) throw new MetaError('Unsupported build step.', 400);
       if (['campaigns', 'adsets', 'ads'].includes(edge) && body.status !== 'PAUSED') throw new MetaError('Skyfly creates campaigns, ad sets and ads only as PAUSED.', 400);
       return graph(config, token, `${act}/${edge}`, { method: 'POST', body });
+    },
+    // An APPROVED video from the business's own library, uploaded to its own ad account (used by a build only).
+    uploadVideo: async (buffer, name) => {
+      const url = new URL(`${videoBase(config)}/${act}/advideos`);
+      url.searchParams.set('access_token', token);
+      const form = new FormData();
+      form.set('name', String(name).slice(0, 100));
+      form.set('source', new Blob([buffer], { type: 'video/mp4' }), `${String(name).replace(/[^\w.-]/g, '_').slice(0, 60)}.mp4`);
+      return metaAnswer(await fetch(url, { method: 'POST', body: form, signal: AbortSignal.timeout(180000) }));
     },
     // Used only by launchBuild() after the owner's explicit authorisation.
     setStatus: (objectId, status) => {

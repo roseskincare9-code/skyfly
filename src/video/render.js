@@ -216,7 +216,7 @@ async function logoHeightFor(spec, format, sources) {
 }
 
 // Renders one format. sources: Map id → { path, kind } (files already on disk). Returns { video, poster, ... }.
-export async function renderFormat(rawSpec, format, sources, { timeoutMs = 600000 } = {}) {
+export async function renderFormat(rawSpec, format, sources, { timeoutMs = 600000, onProgress = null } = {}) {
   const spec = validateSpec(rawSpec);
   if (!FORMATS[format]) throw new VideoError('Unknown format.');
   for (const c of spec.clips) {
@@ -229,7 +229,7 @@ export async function renderFormat(rawSpec, format, sources, { timeoutMs = 60000
     await writeFile(path.join(dir, 'text.ass'), buildAss(spec, format, { logoHeight }));
     const out = path.join(dir, 'out.mp4');
     const t0 = Date.now();
-    const r = await runFfmpeg(buildRenderArgs(spec, format, sources, out, { logoHeight }), { timeoutMs, cwd: dir });
+    const r = await runFfmpeg(buildRenderArgs(spec, format, sources, out, { logoHeight }), { timeoutMs, cwd: dir, onProgress: onProgress ? (t) => onProgress(Math.min(0.99, t / spec.length)) : null });
     if (r.code !== 0) throw new VideoError(`The video could not be rendered: ${ffmpegError(r.stderr)}`, 422);
     const posterFile = path.join(dir, 'poster.jpg');
     const p = await runFfmpeg(['-ss', String(Math.min(1, spec.length / 3)), '-i', out, '-frames:v', '1', '-vf', 'scale=w=540:h=960:force_original_aspect_ratio=decrease', '-q:v', '4', posterFile], { timeoutMs: 60000, cwd: dir });

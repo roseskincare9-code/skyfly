@@ -54,7 +54,7 @@ if (process.env.RENDER_API_KEY) {
           report(null, `  Blueprint ${b.name} syncs`, syncs.map((x) => JSON.stringify(x).slice(0, 300)).join(' | ') || 'none');
         } catch (err) { report(null, `  Blueprint ${b.name} syncs`, err.message); }
       }
-      svc ||= services.find((x) => x.name === 'skyfly' || x.repo?.endsWith('/skyfly'));
+      svc ||= services.find((x) => x.name === 'skyfly') ?? services.find((x) => x.type === 'web_service' && x.repo?.endsWith('/skyfly')); // never the video worker (same repository)
       db ||= dbs.find((x) => x.name === 'skyfly-db');
     }
     report(Boolean(svc), 'Render: skyfly web service exists', svc ? `${svc.name} (${svc.type}${svc.suspended === 'suspended' ? ', SUSPENDED' : ''})` : 'not found in any workspace');
