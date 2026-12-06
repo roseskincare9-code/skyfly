@@ -20,6 +20,7 @@ import { notifyOwnersPaid } from './services/payments.js';
 import { senderReady } from './services/emailVerification.js';
 import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } from './routes/admin.js';
 import { csrf } from './lib/csrf.js';
+import { saveSessionBeforeRedirect } from './lib/sessionRedirect.js';
 import { mcpRoutes } from './routes/mcp.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { pageServer, sandboxPreview, pathPages } from './hosting/server.js';
@@ -170,6 +171,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
       },
     }),
   );
+  // Redirects wait until a changed session is stored (otherwise a fresh sign-in can be lost; see the file).
+  app.use(saveSessionBeforeRedirect);
   app.use(csrf);
 
   // A disabled account is signed out everywhere at once (Super Admin → Accounts), even with an old session.

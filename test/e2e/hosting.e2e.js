@@ -80,7 +80,14 @@ for (let i = 0; i < 50; i += 1) {
 }
 
 const browser = await chromium.launch();
-const step = async (name, fn) => { await fn(); console.log(`  ✓ ${name}`); };
+// On a failed step, print what the browser had: every open page's address, title and visible text.
+const dumpPages = async (b) => {
+  for (const ctx of b.contexts()) for (const pg of ctx.pages()) {
+    const t = await pg.evaluate(() => document.body?.innerText ?? '').catch((e) => `(unreadable: ${e.message})`);
+    console.log(`    [page at failure] ${pg.url()} — "${await pg.title().catch(() => '')}" — ${String(t).replace(/\s+/g, ' ').slice(0, 600)}`);
+  }
+};
+const step = async (name, fn) => { try { await fn(); } catch (e) { console.log(`  ✗ ${name}`); await dumpPages(browser); throw e; } console.log(`  ✓ ${name}`); };
 const noSideScroll = async (page, label) => {
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(w <= 390, `${label}: no horizontal scroll on mobile (got ${w}px)`);
@@ -109,7 +116,10 @@ try {
   });
 
   await step('import a ZIP landing page from the dashboard', async () => {
-    await dash.goto(`${DASH}/businesses/1/landing-pages`);
+    const r = await dash.goto(`${DASH}/businesses/1/landing-pages`);
+    // If this ever fails again (seen once on CI), say where the browser actually was.
+    assert.ok(r.status() === 200 && await dash.locator('#imp-name').count() === 1,
+      `landing pages: HTTP ${r.status()} at ${dash.url()} — ${(await dash.title().catch(() => ''))}`);
     await dash.fill('#imp-name', 'Glow Promo');
     await dash.setInputFiles('#imp-file', zipPath);
     await dash.click('button:has-text("Upload")');
