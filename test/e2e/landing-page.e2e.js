@@ -67,8 +67,15 @@ for (let i = 0; i < 50; i += 1) {
 
 const browser = await chromium.launch();
 const results = [];
+// On a failed step, print what the browser had: every open page's address, title and visible text.
+const dumpPages = async (b) => {
+  for (const ctx of b.contexts()) for (const pg of ctx.pages()) {
+    const t = await pg.evaluate(() => document.body?.innerText ?? '').catch((e) => `(unreadable: ${e.message})`);
+    console.log(`    [page at failure] ${pg.url()} — "${await pg.title().catch(() => '')}" — ${String(t).replace(/\s+/g, ' ').slice(0, 600)}`);
+  }
+};
 const step = async (name, fn) => {
-  await fn();
+  try { await fn(); } catch (e) { console.log(`  ✗ ${name}`); await dumpPages(browser); throw e; }
   results.push(name);
   console.log(`  ✓ ${name}`);
 };
