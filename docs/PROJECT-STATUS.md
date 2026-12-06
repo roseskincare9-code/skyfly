@@ -73,7 +73,10 @@ Full write-up: `docs/readiness-followup-2026-12-05.md`, section 3a.
 - 27 / 27 with 400 ms session writes (CI run 47661473234, temporary diagnostic PR #128, closed);
 - `npm audit` 0 vulnerabilities.
 
-**Deployment:** Render auto-deploy of `115fcdc` triggered by the merge; verification in progress (this line is updated once it is checked).
+**Deployment:** yes, one deployment, through the normal process (merge → Render auto-deploy). `115fcdc` is **live**:
+- Verify deployment 24 / 24 (runs 47663198496, and again after the live check's redeploy);
+- healthz 200; 78 migrations applied, 0 pending;
+- live connectors check 8 / 8 after the fix (run 47663343844), with four test accounts signing in on production.
 
 ## What is live and what still needs the owner
 
