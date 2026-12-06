@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-05. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-06. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -18,7 +18,7 @@ server, not only in tests or by reading code.
 | 6 | Merge PR #122 | Done | Squash-merged as `88c18ef`, pinned to the tested commit |
 | 7 | Deploy through the existing Render service | Done | Render auto-deploy (trigger `new_commit`) of `88c18ef` is **live** (Verify deployment run 47561627838). No new service or repository was created |
 | 8 | Production health | Verified in production | Re-checked after the live test's redeploy (Verify deployment run 47562121281): still `88c18ef`, all checks PASS; `GET /healthz` HTTP 200 `status ok` (app up, database connected); database `skyfly-db` available (basic_1gb, Frankfurt); all security checks of the verification script passed |
-| 8 | Database migrations | Applied (indirect evidence) | Render runs `npm run migrate` as the pre-deploy step and puts a deploy live only if it succeeds; `src/migrate.js` stops at the first failed migration. The `88c18ef` deploy went live, and the live WordPress and Telegram pages, which read the new tables, answer HTTP 200, and the minute background job reports its Telegram step (`"telegram":{"planned":0,"sent":0,...}`, last OK 2026-12-05 19:52 UTC), which queries the new tables. The read-only Database status workflow (run 47561852646) cannot list `schema_migrations` because the database refuses outside connections (IP allow list, by design) |
+| 8 | Database migrations | Applied — **confirmed directly** later the same day (see Readiness follow-up) | Render runs `npm run migrate` as the pre-deploy step and puts a deploy live only if it succeeds; `src/migrate.js` stops at the first failed migration. The `88c18ef` deploy went live, and the live WordPress and Telegram pages, which read the new tables, answer HTTP 200, and the minute background job reports its Telegram step (`"telegram":{"planned":0,"sent":0,...}`, last OK 2026-12-05 19:52 UTC), which queries the new tables. The read-only Database status workflow (run 47561852646) cannot list `schema_migrations` because the database refuses outside connections (IP allow list, by design) |
 | 9 | WordPress and Telegram, safe live test | Verified in production (8 / 8) | Live Buyer Research workflow, check `connectors`, run 47561890262 — see below |
 | 10 | This status file | Done | This file |
 
@@ -38,6 +38,46 @@ saved, no message was sent to anyone, no store, product or order was touched, no
 | Both pages fit a 390 px phone screen (no sideways scrolling) | PASS |
 | Larose staff (orders only) get 403 on both pages; another business owner gets 404 on the demo business's pages | PASS |
 
+## Readiness follow-up (5 Dec 2026, evening)
+
+Full report: `docs/readiness-followup-2026-12-05.md`.
+
+| PR | Change | Status |
+|----|--------|--------|
+| #124 | `/healthz` reports migrations; Verify deployment fails on any pending one | Merged `93cd959`; **live: 78 applied, latest `079_wordpress_telegram.sql`, 0 pending** |
+| #125 | Isolation sweep covers Cloudy, payments, WordPress and Telegram routes | Merged `6d383cc`; live 24 / 24 |
+| #126 | Browser end-to-end suites run in CI on every PR; two test-only fixes | Merged `705268c`; CI 9 / 9 e2e and 819 / 819 unit tests |
+
+Live production checks on `6d383cc`:
+- onboarding readiness, run 47569855277: tenancy, three-business isolation, staff limits, Cloudy and media all pass. The checks needing email, Meta or owner secrets are blocked; one false failure was a test pattern, now fixed;
+- lifecycle, run 47570380485: 8 / 8;
+- Cloudy Command Center and MCP, run 47570625164: 8 / 8;
+- abuse protection, run 47570819938: 4 / 4.
+
+Verdict: **GO** for invited businesses; **NO-GO** for public sign-up, online subscription payments and Meta ad building until the owner actions.
+
+## Intermittent browser-test failures: investigation and fix (6 Dec 2026)
+
+Full write-up: `docs/readiness-followup-2026-12-05.md`, section 3a.
+
+**Root cause:** an **application defect**. After sign-up or sign-in, the redirect reached the browser before the new session was stored. On a slower database the next request found no session, and the person was signed out. This was the cause of the CI failures in `hosting` and `landing-page`.
+
+**Fix:** PR #129, merged as `115fcdc`. Files:
+- `src/lib/sessionRedirect.js` (new) and `src/app.js` (mounts it);
+- `test/session-redirect.test.js` (new);
+- `test/e2e/hosting.e2e.js` and `test/e2e/landing-page.e2e.js`: page dumps on failure; assertions unchanged.
+
+**Tests:**
+- unit tests 821 / 821 (CI run 47661445429);
+- browser e2e 45 / 45 (5 CI runs of run 47661447443);
+- 27 / 27 with 400 ms session writes (CI run 47661473234, temporary diagnostic PR #128, closed);
+- `npm audit` 0 vulnerabilities.
+
+**Deployment:** yes, one deployment, through the normal process (merge → Render auto-deploy). `115fcdc` is **live**:
+- Verify deployment 24 / 24 (runs 47663198496, and again after the live check's redeploy);
+- healthz 200; 78 migrations applied, 0 pending;
+- live connectors check 8 / 8 after the fix (run 47663343844), with four test accounts signing in on production.
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
@@ -54,7 +94,7 @@ saved, no message was sent to anyone, no store, product or order was touched, no
 
 ## Known issues (not caused by this work)
 
-- The `packages` end-to-end pixel comparison fails on `main` before and after these changes (pre-existing).
+- The `packages` end-to-end screenshot comparison passes in CI (pinned browser). It fails only with this cloud session's substituted browser build. Not a defect.
 - Older open pull requests #83, #76 and #2 were left untouched.
 
 ## Next
