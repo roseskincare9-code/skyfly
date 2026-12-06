@@ -134,8 +134,12 @@ await step('Tag loaded: the page tells Skyfly that every pixel loaded here (dash
   return detail;
 });
 
+// The page's first "Order Now" button (the main offer). Since La Rose's 21–23 Nov 2026 package update there is
+// no "Order Power Glow" button any more; the order form and its fields are unchanged.
+const openOrderForm = () => page.locator('a.btng', { hasText: 'Order Now' }).first().click();
+
 await step('Starting the order form: InitiateCheckout once for each pixel', async () => {
-  await page.click('text=Order Power Glow');
+  await openOrderForm();
   await page.fill('#fn', 'Pixel Check (simulated, no order)');
   await page.fill('#ph', '08012345678');
   await waitFor(() => IDS.every((id) => count(0, id, 'InitiateCheckout') >= 1));
@@ -184,7 +188,7 @@ await step('Refresh, and the same reply again (retry / duplicate): no second Pur
     // Sandboxed hosting has no browser storage, so the page shows the form again after a refresh;
     // sending the same details again returns the same order ("replayed"): shown, never counted again.
     mode = 'replayed';
-    await page.click('text=Order Power Glow');
+    await openOrderForm();
     await page.fill('#fn', 'Pixel Check (simulated, no order)');
     await page.fill('#ph', '08012345678');
     await page.fill('#addr', 'TEST - simulated reply, no order is created');

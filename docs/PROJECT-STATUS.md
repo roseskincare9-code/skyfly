@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-06. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-06 (functionality verification audit). Production commit `82b531c`. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -77,6 +77,62 @@ Full write-up: `docs/readiness-followup-2026-12-05.md`, section 3a.
 - Verify deployment 24 / 24 (runs 47663198496, and again after the live check's redeploy);
 - healthz 200; 78 migrations applied, 0 pending;
 - live connectors check 8 / 8 after the fix (run 47663343844), with four test accounts signing in on production.
+
+## Functionality verification and production readiness audit (6 Dec 2026)
+
+Full report, with every feature's A–H status, evidence and run IDs: `docs/functional-verification-2026-12-06.md`.
+
+**Skyfly is not fully verified.** Everything that could run without outside accounts passed, in CI and on production. Advertising execution in Meta is **not verified**.
+
+| Classification | Features |
+|---|---|
+| **VERIFIED** | Buyer Research; landing-page builder; storefront and cash-on-delivery checkout; orders; customers and segments; MCP; staff permissions; analytics and reporting; media library; tracking and pixels (browser side, including La Rose's real page); sign-in abuse protection; deployment and health; tenant isolation |
+| **PARTIALLY VERIFIED** | Cloudy Command Center (execute tools in CI only); the six agents (Media Buyer's Meta tools blocked); AI Media Buyer and Claudia (full workflow with a stand-in Meta; real Meta blocked); Buyer Quality (real orders with real spend not yet); Audience Intelligence (Meta check blocked); creative briefs; hosting (custom domains not live-tested); lifecycle journeys (sending blocked); onboarding (public sign-up, T9); approvals and audit (Super Admin view); Google Sheets; abandoned checkouts; Super Admin |
+| **BLOCKED** | Meta Ads integration and campaign build, launch and changes (Meta app, connection; the read-only check of La Rose's account needs Render one-off jobs); email automation, password reset, public sign-up (email sender); subscription payments (Paystack); WordPress and Telegram end to end (real site and bot); WhatsApp audit and monitoring (Meta) |
+| **FAILED** | None open. One low defect found and fixed: a failed Claudia strategy had no "Run it again" button (#131) |
+| **NOT IMPLEMENTED** | Nothing in the requested list |
+
+| PR | Change | Status |
+|---|---|---|
+| #130 | Media Buyer browser suite (14 steps, stand-in Meta that refuses writes) in CI; access check expects the public homepage | Merged `562fd49`; CI 821 / 821, browser 10 / 10; deployed, 24 / 24 |
+| #131 | Fix: a failed Claudia strategy offers "Run it again" | Merged `82b531c`; CI 822 / 822, browser 10 / 10; deployed, 24 / 24; live strategy check 5 / 5 used the new button |
+| (this PR) | Audit report, this status, live pixel check updated to La Rose's current page | Live pixel check 7 / 7 |
+
+Live production checks on `562fd49` / `82b531c`:
+- access 10 / 10;
+- abuse 4 / 4;
+- onboarding: isolation of three businesses, Cloudy and media all pass; sign-up, T6, T6b, T9, C4, C5 blocked;
+- director and MCP 8 / 8;
+- research 4 / 4;
+- audiences 5 / 5;
+- strategy 5 / 5;
+- lifecycle 8 / 8;
+- connectors 8 / 8;
+- hosting A–I;
+- import, hosting and tenancy suite all pass;
+- La Rose pixels 7 / 7;
+- page speed measured;
+- OpenAI key accepted.
+
+The Meta read-only check could not run (Render free plan).
+
+**Verdict:**
+- **GO** for invited businesses on the verified features.
+- **NO-GO** for these, until the owner actions:
+  - Meta ad execution;
+  - public sign-up, password reset and email;
+  - subscription payments.
+- **Pilot only** for WordPress and Telegram (connect one real site or bot read-only first).
+
+**Owner actions:**
+1. Meta: create the Meta app and set `META_APP_ID` / `META_APP_SECRET` / `META_LOGIN_CONFIG_ID`, plus App Review; or connect La Rose with a System User token. Then run the read-only check (needs Render Starter for one-off jobs, which also stops the service sleeping).
+2. Email sender and bot check, then activate sign-up.
+3. `PAYSTACK_SECRET_KEY`.
+4. A real WooCommerce site and Telegram bot.
+5. The `SKYFLY_OWNER_EMAIL` / `SKYFLY_OWNER_PASSWORD` repository secrets, for the platform-owner checks.
+6. Optional: `ANTHROPIC_API_KEY`.
+
+Also, the temporary branches `diag/e2e-flake` and `test/hosting-e2e-diagnostics` can be deleted; this session cannot delete branches.
 
 ## What is live and what still needs the owner
 
