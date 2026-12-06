@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-05 (evening). Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-06. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -56,6 +56,25 @@ Live production checks on `6d383cc`:
 
 Verdict: **GO** for invited businesses; **NO-GO** for public sign-up, online subscription payments and Meta ad building until the owner actions.
 
+## Intermittent browser-test failures: investigation and fix (6 Dec 2026)
+
+Full write-up: `docs/readiness-followup-2026-12-05.md`, section 3a.
+
+**Root cause:** an **application defect**. After sign-up or sign-in, the redirect reached the browser before the new session was stored. On a slower database the next request found no session, and the person was signed out. This was the cause of the CI failures in `hosting` and `landing-page`.
+
+**Fix:** PR #129, merged as `115fcdc`. Files:
+- `src/lib/sessionRedirect.js` (new) and `src/app.js` (mounts it);
+- `test/session-redirect.test.js` (new);
+- `test/e2e/hosting.e2e.js` and `test/e2e/landing-page.e2e.js`: page dumps on failure; assertions unchanged.
+
+**Tests:**
+- unit tests 821 / 821 (CI run 47661445429);
+- browser e2e 45 / 45 (5 CI runs of run 47661447443);
+- 27 / 27 with 400 ms session writes (CI run 47661473234, temporary diagnostic PR #128, closed);
+- `npm audit` 0 vulnerabilities.
+
+**Deployment:** Render auto-deploy of `115fcdc` triggered by the merge; verification in progress (this line is updated once it is checked).
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
@@ -72,7 +91,7 @@ Verdict: **GO** for invited businesses; **NO-GO** for public sign-up, online sub
 
 ## Known issues (not caused by this work)
 
-- The `packages` end-to-end pixel comparison fails on `main` before and after these changes (pre-existing).
+- The `packages` end-to-end screenshot comparison passes in CI (pinned browser). It fails only with this cloud session's substituted browser build. Not a defect.
 - Older open pull requests #83, #76 and #2 were left untouched.
 
 ## Next

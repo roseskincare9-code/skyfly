@@ -16,6 +16,7 @@ All live checks used only the restricted live-test accounts (`e2e-…@skyfly.inv
 | #124 | `/healthz` reports applied migrations; Verify deployment fails when any shipped migration is pending | **live**: "78 applied, latest `079_wordpress_telegram.sql`, 0 pending" (run 47569339658). This closes the earlier "migration 079 inferred, not inspected" caveat |
 | #125 | The tenant isolation sweep did not cover `/cloudy`, `/payments`, `/wordpress`, `/telegram`; now it does | **local + CI** 819 / 819. Proven able to catch a leak: removing one business filter made it fail |
 | #126 | New CI workflow runs the 9 browser end-to-end suites on every PR and on `main` | **CI** 9 / 9 with the pinned browser. Fixed a sign-in race in the onboarding suite and a too-narrow pattern in the live Cloudy check (see section 3) |
+| #129 (6 Dec) | Fix: a changed session is stored before a redirect is sent (sign-in could be lost on a slower database) | **CI** 821 / 821 unit; browser e2e 45 / 45, and 27 / 27 with slow session writes. See section 3a |
 
 ## 2. Readiness matrix
 
@@ -49,9 +50,47 @@ All live checks used only the restricted live-test accounts (`e2e-…@skyfly.inv
 | 3 | Onboarding e2e: re-login waited for `load` on an already-loaded page, then raced the session (failed on the CI runner) | Low (test only) | **Fixed**, #126 |
 | 4 | Live Cloudy check C7 reported Cloudy's honest "No Meta ad account is connected" as a failure (pattern too narrow) | Low (test only) | **Fixed**, #126 |
 | 5 | `packages` e2e pixel difference | — | **Not a defect**: it passes in CI with the pinned browser; the difference came from this session's browser build |
+| 7 | **Sign-in could be lost after sign-up or sign-in on a slower database** (found 6 Dec while investigating intermittent CI browser failures) | **High (application defect)** | **Fixed**, #129. See section 3a |
 | 6 | The live isolation audit (`live-isolation.e2e.js`) has the same fixed route list (also no `/media-buyer`) and runs its full sweep only with Super Admin test secrets or open registration, neither of which production has | Low | **Open**: extend it when one of those exists. The live isolation checks above cover the new pages |
 
-No application defect was found.
+One application defect was found (finding 7) and fixed.
+
+## 3a. Investigation of the intermittent browser-test failures (6 Dec 2026)
+
+**Symptom.** PR #127 (docs only) had its browser e2e job fail in 3 of 3 runs, at two places:
+- `hosting` (twice): the import form was missing straight after sign-up;
+- `landing-page` (once): the business was missing on the dashboard.
+
+Both tests pass locally.
+
+**Root cause: an application defect in session handling.** express-session 1.19.0 sends the response headers (`302`, `Location`, `Set-Cookie`) *before* it writes a changed session to the store. Chromium follows a redirect as soon as the headers arrive, so after sign-up or sign-in the next request could reach Skyfly before the session row existed:
+1. Skyfly found no session.
+2. The CSRF middleware started a fresh signed-out session.
+3. Its cookie replaced the new one, so the person was signed out.
+
+The slower the database write, the more likely this is (CI runner disk, or production's database reached over the network).
+
+**Proof.**
+- With the session-store write delayed by 400 ms, both suites fail at exactly the CI lines. The browser is on `/login`.
+- A raw-HTTP regression test that follows the redirect on the headers, like a browser, fails without the fix ("HTTP 302 → /login").
+
+**What it was not.**
+- Not CPU or browser slowness: 6 local runs on one contended core passed.
+- Not the startup tasks: same order in passing and failing runs.
+- Not the docs: #127's merge commit differs from `main` only by two Markdown files.
+- Not test timing alone: 24 CI repeats without the delay passed, which is consistent with a race that depends on database write speed.
+
+**Fix (#129).**
+- `src/lib/sessionRedirect.js` (mounted in `src/app.js`): when the session changed or was replaced during a request, `res.redirect` waits for the store to save it. Unchanged sessions redirect as before.
+- New `test/session-redirect.test.js`.
+- The `hosting` and `landing-page` e2e suites print each open page's address, title and text when a step fails. No assertion was weakened.
+
+**Evidence after the fix:**
+- unit tests 821 / 821;
+- `npm audit` 0 vulnerabilities;
+- CI browser e2e 5 runs × 9 suites = 45 / 45;
+- CI with 400 ms session writes 3 × 9 = 27 / 27;
+- locally with the delay, all suites pass except `packages`, whose screenshot comparison differs only with this session's browser build (it passes in CI).
 
 ## 4. Still blocked by owner actions (unchanged)
 
