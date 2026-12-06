@@ -134,6 +134,27 @@ The Meta read-only check could not run (Render free plan).
 
 Also, the temporary branches `diag/e2e-flake` and `test/hosting-e2e-diagnostics` can be deleted; this session cannot delete branches.
 
+## Video studio, part 1: foundation (6 Dec 2026)
+
+The owner approved the architecture in `docs/video-creative-proposal.md`: a separate Render Background Worker
+(Starter, about $7/month), the job queue in the existing PostgreSQL, and the optional AI features off by default.
+This part adds, with no outside service and no AI:
+
+- `migrations/080_video_studio.sql`: `video_concepts`, `video_jobs`, `worker_heartbeats`; library items gain an
+  approval status (videos Skyfly makes start as drafts), lineage (source video, concept, format), the analysis,
+  a poster and a contact sheet, and an `audio` kind (licensed music, owner-recorded voiceover). Composite keys
+  make the database refuse any row that mixes two businesses.
+- `src/worker.js` (`npm run worker`) and `src/services/videoJobs.js`: claims one job at a time, puts back a job
+  cut off by a restart once, writes a heartbeat; daily limits of 30 analyses and 30 renders per business.
+- `src/video/analyze.js`: scenes, per-second light / movement / loudness / silence, the strongest moments, a
+  poster and a contact sheet. `src/video/render.js`: cuts, 9:16 / 4:5 / 1:1, captions, headline, call to action
+  (safe zones), logo, end card, music and voiceover, H.264/AAC MP4. Text is drawn with ASS subtitles (the bundled
+  FFmpeg has no drawtext) using the bundled DejaVu Sans Bold (it has ₦).
+- Creative Library: upload audio, "Analyse video", the analysis, approve / reject; a notice when the worker is
+  not running. The campaign builder uses approved images only.
+- Not live until the worker service is created (next step, with the normal approval); until then, queued videos
+  wait and the page says so.
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real

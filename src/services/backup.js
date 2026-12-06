@@ -8,13 +8,13 @@
 export const TABLE_ORDER = [
   'users', 'businesses', 'platform_settings', 'business_members', 'business_invites', 'api_keys', 'products',
   'landing_pages', 'landing_page_products', 'page_blobs', 'page_versions', 'page_files', 'pixel_settings', 'additional_pixels', 'tracking_pixels', 'tracking_pixel_pages',
-  'sheet_connections', 'orders', 'order_items', 'order_status_history', 'payment_connections', 'payment_transactions', 'payment_webhook_events', 'stripe_link_webhooks', 'stripe_link_payments', 'subscription_payments', 'subscription_reminders', 'ad_profiles', 'ad_connections', 'ad_creatives', 'ad_items', 'ad_messages', 'ad_analyses', 'ad_monitor_settings', 'ad_alerts', 'ad_action_log', 'wa_leads', 'ad_onboarding', 'ad_builds', 'research_reports', 'audience_plans', 'campaign_strategies', 'cloudy_permissions', 'cloudy_activity', 'cloudy_tasks', 'wordpress_connections', 'wordpress_changes', 'telegram_connections', 'telegram_chats', 'telegram_messages', 'conversion_events', 'sheet_recoveries', 'checkout_sessions',
+  'sheet_connections', 'orders', 'order_items', 'order_status_history', 'payment_connections', 'payment_transactions', 'payment_webhook_events', 'stripe_link_webhooks', 'stripe_link_payments', 'subscription_payments', 'subscription_reminders', 'ad_profiles', 'ad_connections', 'video_concepts', 'ad_creatives', 'video_jobs', 'ad_items', 'ad_messages', 'ad_analyses', 'ad_monitor_settings', 'ad_alerts', 'ad_action_log', 'wa_leads', 'ad_onboarding', 'ad_builds', 'research_reports', 'audience_plans', 'campaign_strategies', 'cloudy_permissions', 'cloudy_activity', 'cloudy_tasks', 'wordpress_connections', 'wordpress_changes', 'telegram_connections', 'telegram_chats', 'telegram_messages', 'conversion_events', 'sheet_recoveries', 'checkout_sessions',
   'email_settings', 'email_contacts', 'email_templates', 'email_automations', 'email_automation_steps', 'email_messages',
   'platform_domains', 'platform_domain_reminders', 'infra_services', 'infra_service_reminders', 'infra_service_renewals', 'account_requests', 'backup_runs',
   'audit_log',
 ];
-export const SKIPPED_TABLES = ['user_sessions', 'schema_migrations', 'password_resets', 'email_verifications', 'auth_attempts', 'admin_invites', 'payment_oauth_states', 'meta_oauth_states', 'meta_oauth_grants']; // sign-ins, migration bookkeeping, one-time links and short-lived sign-in attempt counts are not data
-const LATE = { users: ['last_business_id'], businesses: ['default_sheet_connection_id'], landing_pages: ['published_version_id'] };
+export const SKIPPED_TABLES = ['user_sessions', 'schema_migrations', 'password_resets', 'email_verifications', 'auth_attempts', 'admin_invites', 'payment_oauth_states', 'meta_oauth_states', 'meta_oauth_grants', 'worker_heartbeats']; // sign-ins, migration bookkeeping, one-time links and short-lived sign-in attempt counts are not data
+const LATE = { users: ['last_business_id'], businesses: ['default_sheet_connection_id'], landing_pages: ['published_version_id'], ad_creatives: ['source_creative_id'] };
 
 async function columnsOf(db, table) {
   const { rows } = await db.query(
