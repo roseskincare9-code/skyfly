@@ -114,7 +114,7 @@ export const validPlanShape = (p) => conforms(p, PLAN_SCHEMA);
 // ---------- Local validation (before any build)
 export async function planContext(pool, businessId) {
   const [{ rows: images }, { rows: [p] }, { rows: pages }] = await Promise.all([
-    pool.query("SELECT id, kind, name, mime, size_bytes, notes, ai_review FROM ad_creatives WHERE business_id = $1 AND mime ~ '^image/(png|jpeg)$' ORDER BY id DESC LIMIT 40", [businessId]),
+    pool.query("SELECT id, kind, name, mime, size_bytes, notes, ai_review FROM ad_creatives WHERE business_id = $1 AND mime ~ '^image/(png|jpeg)$' AND review_status = 'approved' ORDER BY id DESC LIMIT 40", [businessId]),
     pool.query('SELECT * FROM ad_profiles WHERE business_id = $1', [businessId]),
     pool.query("SELECT name, slug, url, status FROM landing_pages WHERE business_id = $1 AND status = 'active' ORDER BY id DESC LIMIT 10", [businessId]),
   ]);
@@ -319,7 +319,7 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
     for (const s of steps.filter((x) => x.key.startsWith('image:'))) {
       const cid = s.key.split(':')[1];
       await run(s, null, null, async () => {
-        const { rows: [c] } = await pool.query("SELECT name, data FROM ad_creatives WHERE id = $1 AND business_id = $2 AND mime ~ '^image/(png|jpeg)$'", [cid, businessId]);
+        const { rows: [c] } = await pool.query("SELECT name, data FROM ad_creatives WHERE id = $1 AND business_id = $2 AND mime ~ '^image/(png|jpeg)$' AND review_status = 'approved'", [cid, businessId]);
         if (!c) throw new BuildError(`Image #${cid} is no longer in the creative library.`, 400);
         const r = await acc.create('adimages', { bytes: c.data.toString('base64'), name: `${tag}-${cid}` });
         const hash = Object.values(r.images ?? {})[0]?.hash;

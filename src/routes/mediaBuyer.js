@@ -18,12 +18,15 @@ import { startStrategy, listStrategies, getStrategy, strategyBriefs, compareStra
 import { startAudiencePlan, listAudiencePlans, getAudiencePlan, recheckAudiencePlan, compareVersions, EVIDENCE as AUDIENCE_EVIDENCE, META_STATUS } from '../services/audiences.js';
 import { generatePlan, updatePlan, buildPlan, launchBuild, syncBuild, BuildError, planContext } from '../services/builder.js';
 import { startLogin, pendingGrant, connectFromGrant, cancelGrant, refreshDiscovery, metaLoginReady, metaLoginMissing, redirectUri } from '../services/metaLogin.js';
+import { enqueueAnalysis, workerStatus, VideoError } from '../services/videoJobs.js';
 import { onboardingState, onboardingTurn, completeOnboarding, startAutoWorkflow, engineFor, FIELDS as ONBOARDING_FIELDS } from '../services/mbOnboarding.js';
 
 export const TABS = ['overview', 'strategy', 'research', 'audiences', 'analysis', 'whatsapp', 'campaigns', 'creatives', 'recommendations', 'briefs', 'approvals', 'reports', 'settings'];
-const KINDS = ['image', 'video', 'logo', 'document', 'reference'];
-const MAX = { video: 40 * 1024 * 1024, other: 8 * 1024 * 1024 };
-const ALLOWED_MIME = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|quicktime|webm)|application\/pdf|text\/plain)$/;
+const KINDS = ['image', 'video', 'logo', 'document', 'reference', 'audio'];
+const MAX = { video: 40 * 1024 * 1024, audio: 15 * 1024 * 1024, other: 8 * 1024 * 1024 };
+// Audio: music the business has the rights to, or a voiceover the owner recorded (used in rendered videos).
+const ALLOWED_MIME = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|quicktime|webm)|audio\/(mpeg|mp4|x-m4a|wav|x-wav|wave)|application\/pdf|text\/plain)$/;
+const maxFor = (mime) => (mime.startsWith('video/') ? MAX.video : mime.startsWith('audio/') ? MAX.audio : MAX.other);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX.video, files: 1, fields: 10 } });
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 5 } });
 const PROFILE_FIELDS = ['industry', 'business_location', 'website', 'social_accounts', 'offer', 'prices', 'locations', 'audience', 'customer_profile', 'goals', 'platforms', 'fulfilment', 'payment_methods', 'constraints', 'brand_description', 'brand_voice'];
@@ -32,7 +35,7 @@ export function mediaBuyerRoutes({ pool, config }) {
   const router = Router();
   const base = (req) => `${res0(req)}/media-buyer`;
   const res0 = (req) => `/businesses/${req.business.id}`;
-  const known = (err) => err instanceof MetaError || err instanceof CloudyError || err instanceof AnalystError || err instanceof ActionError || err instanceof BuildError || err instanceof ResearchError || err instanceof StrategyError;
+  const known = (err) => err instanceof VideoError || err instanceof MetaError || err instanceof CloudyError || err instanceof AnalystError || err instanceof ActionError || err instanceof BuildError || err instanceof ResearchError || err instanceof StrategyError;
   const engineOn = Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.ready(config)]));
 
   async function page(req, res, extra = {}, status = 200) {
@@ -42,7 +45,12 @@ export function mediaBuyerRoutes({ pool, config }) {
       pool.query('SELECT * FROM ad_profiles WHERE business_id = $1', [id]),
       listConnections(pool, id),
       pool.query('SELECT id, kind, title, body, status, data_basis, meta_result, ad_account_id, created_at, decided_at FROM ad_items WHERE business_id = $1 ORDER BY id DESC LIMIT 60', [id]),
-      pool.query('SELECT id, kind, name, mime, size_bytes, notes, ai_review, created_at FROM ad_creatives WHERE business_id = $1 ORDER BY id DESC LIMIT 60', [id]),
+      pool.query(`SELECT c.id, c.kind, c.name, c.mime, c.size_bytes, c.notes, c.ai_review, c.created_at, c.review_status, c.reviewed_at, c.format, c.duration_ms, c.width, c.height,
+        c.source_creative_id, c.concept_id, c.analyzed_at, c.poster IS NOT NULL AS has_poster, c.contact_sheet IS NOT NULL AS has_sheet,
+        c.video_analysis->'moments' AS moments, jsonb_array_length(coalesce(c.video_analysis->'scenes', '[]')) AS scene_count, (c.video_analysis->>'has_audio')::boolean AS has_audio,
+        j.status AS job_status, j.error AS job_error
+      FROM ad_creatives c LEFT JOIN LATERAL (SELECT status, error FROM video_jobs WHERE business_id = c.business_id AND creative_id = c.id AND kind = 'analyze' ORDER BY id DESC LIMIT 1) j ON true
+      WHERE c.business_id = $1 ORDER BY c.id DESC LIMIT 60`, [id]),
       pool.query("SELECT role, content, created_at FROM ad_messages WHERE business_id = $1 AND topic = 'ask' ORDER BY id DESC LIMIT 20", [id]),
     ]);
     // Live Meta numbers only on the pages that show them (each page load reads Meta; nothing is cached).
@@ -88,6 +96,7 @@ export function mediaBuyerRoutes({ pool, config }) {
       perf, items, creatives, messages: messages.reverse(), aiOn: cloudyReady(config), aiProvider: cloudyProvider(config), analystOn: analystReady(config), cloudyHandles: (task) => cloudyHandles(config, task), alerts, analysis, research, audiences, strategy, whatsapp, actionLog, engineOn, onb, onbMessages, onboardingFields: ONBOARDING_FIELDS, builds, activity, aiEngine: engineFor(config), mbBase: base(req),
       lastConnectFailure: tab === 'settings' ? (await pool.query("SELECT details, created_at FROM audit_log WHERE business_id = $1 AND action = 'media_buyer.meta_connect_failed' AND created_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM audit_log s WHERE s.business_id = $1 AND s.action = 'media_buyer.meta_connected' AND s.id > audit_log.id) ORDER BY id DESC LIMIT 1", [id])).rows[0] ?? null : null,
       metaLogin: { ready: metaLoginReady(config), missing: metaLoginMissing(config), redirectUri: config.publicBaseUrl ? redirectUri(config) : null, grant: tab === 'settings' && req.role === 'owner' ? await pendingGrant(pool, { businessId: id, userId: req.session.userId }) : null },
+      videoWorker: tab === 'creatives' ? await workerStatus(pool) : null,
       notice: typeof req.query.done === 'string' ? req.query.done : null, fbError: typeof req.query.fb_error === 'string' ? req.query.fb_error.slice(0, 300) : null, error: null, answer: null, ...extra,
     });
   }
@@ -200,8 +209,9 @@ export function mediaBuyerRoutes({ pool, config }) {
   }), asyncHandler(async (req, res) => {
     const f = req.file;
     const kind = KINDS.includes(req.body.kind) ? req.body.kind : 'image';
-    const error = req.uploadError ?? (!f ? 'Choose a file.' : !ALLOWED_MIME.test(f.mimetype) ? 'Upload an image (PNG, JPG, WebP, GIF), a video (MP4, MOV, WebM), a PDF or a text file.'
-      : f.size > (f.mimetype.startsWith('video/') ? MAX.video : MAX.other) ? `That file is too large (images and documents up to 8 MB, videos up to 40 MB).` : null);
+    const error = req.uploadError ?? (!f ? 'Choose a file.' : !ALLOWED_MIME.test(f.mimetype) ? 'Upload an image (PNG, JPG, WebP, GIF), a video (MP4, MOV, WebM), audio (MP3, M4A, WAV), a PDF or a text file.'
+      : f.size > maxFor(f.mimetype) ? 'That file is too large (images and documents up to 8 MB, audio up to 15 MB, videos up to 40 MB).'
+      : (kind === 'audio') !== f.mimetype.startsWith('audio/') ? 'Choose the type "Music or voiceover" for audio files (MP3, M4A, WAV), and only for them.' : null);
     if (error) return page(req, res, { tab: 'creatives', error }, 400);
     const { rows: [c] } = await pool.query(
       'INSERT INTO ad_creatives (business_id, kind, name, mime, size_bytes, data, notes, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id',
@@ -217,6 +227,37 @@ export function mediaBuyerRoutes({ pool, config }) {
     res.set({ 'Content-Type': c.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `inline; filename="${c.name.replace(/[^\w.-]/g, '_')}"` });
     sendWithRanges(req, res, c.data);
   }));
+
+  // Video studio (the separate video worker does the work; see src/services/videoJobs.js). Analysing a video
+  // runs FFmpeg on Skyfly's own worker: nothing is sent to an outside service.
+  const creativeIdOk = (req, res) => (/^\d{1,19}$/.test(req.params.creativeId) ? true : (res.status(404).render('error', { message: 'Not found.' }), false));
+  router.post('/creatives/:creativeId/analyze', asyncHandler(async (req, res) => {
+    if (!creativeIdOk(req, res)) return;
+    try {
+      const { job, existing } = await enqueueAnalysis(pool, { businessId: req.business.id, creativeId: req.params.creativeId, userId: req.session.userId });
+      if (!existing) await audit(pool, req, { action: 'media_buyer.video_analysis_queued', businessId: req.business.id, entityType: 'ad_creative', entityId: job.creative_id });
+    } catch (err) { if (!known(err)) throw err; return page(req, res, { tab: 'creatives', error: err.message }, err.status); }
+    res.redirect(`${base(req)}?tab=creatives&done=analysis_queued`);
+  }));
+  for (const [route, column] of [['poster', 'poster'], ['contact-sheet', 'contact_sheet']]) {
+    router.get(`/creatives/:creativeId/${route}`, asyncHandler(async (req, res) => {
+      if (!creativeIdOk(req, res)) return;
+      const { rows: [c] } = await pool.query(`SELECT ${column} AS img FROM ad_creatives WHERE id = $1 AND business_id = $2`, [req.params.creativeId, req.business.id]);
+      if (!c?.img) return res.status(404).render('error', { message: 'Not found.' });
+      res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).send(c.img);
+    }));
+  }
+  // Approval: a video Skyfly made starts as a draft and reaches the Media Buyer only once approved.
+  for (const [route, status] of [['approve', 'approved'], ['reject', 'rejected']]) {
+    router.post(`/creatives/:creativeId/${route}`, asyncHandler(async (req, res) => {
+      if (!creativeIdOk(req, res)) return;
+      const { rowCount } = await pool.query('UPDATE ad_creatives SET review_status = $3, reviewed_by = $4, reviewed_at = now() WHERE id = $1 AND business_id = $2',
+        [req.params.creativeId, req.business.id, status, req.session.userId]);
+      if (!rowCount) return res.status(404).render('error', { message: 'Not found.' });
+      await audit(pool, req, { action: `media_buyer.creative_${status}`, businessId: req.business.id, entityType: 'ad_creative', entityId: Number(req.params.creativeId) });
+      res.redirect(`${base(req)}?tab=creatives&done=${status}`);
+    }));
+  }
 
   router.post('/creatives/:creativeId/review', asyncHandler(async (req, res) => {
     if (!/^\d+$/.test(req.params.creativeId)) return res.status(404).render('error', { message: 'Not found.' });
