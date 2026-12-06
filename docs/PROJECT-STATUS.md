@@ -194,6 +194,43 @@ Built on part 1 (same approved architecture; optional AI features not built, so 
 - Tests: `test/video-studio-flow.test.js` (12), `test/video-studio.test.js` (15), and 4 new video tests in
   `test/media-buyer-builder.test.js`, all with real FFmpeg and a stand-in Meta.
 
+### Production verification (6 Dec 2026): video editing works in production
+
+- **Deploy**: PR #134 merged as `03e2477`; Render web service `skyfly` live on `03e2477`; "Verify deployment" run
+  47700260616: 24 checks PASS, migrations up to `081_video_studio_progress.sql`, 0 pending.
+- **Worker**: "Video worker (Render)" dry run 47700127594 (plan shown, nothing created), then run 47700318481
+  created Background Worker **`skyfly-video`** (`srv-dcasm3ivcj2c73b4onag`, Starter, Frankfurt, `npm run worker`),
+  deploy **live** on `03e2477`. The database address was copied from the web service and never printed; the web
+  service and the database were not changed.
+- **Live video studio check**, run **47700411497** on https://getskyfly.com, in the dedicated demo business
+  "Skyfly Video Demo (test)" (business #78, no Meta ad account), with a synthetic 10 s video (two coloured scenes
+  and a tone) and a synthetic logo. **12 of 12 PASS**:
+  1. Upload → video #7 and logo #8, stored in the demo business only.
+  2. Cloudy analyses on the production worker in 7 s: 2 scenes, strongest moments 0.5–4.5 s and 5.0–9.0 s,
+     poster and contact sheet.
+  3. Cloudy's three video ideas created from the analysis (Story, 6-second, Hook first).
+  4. Creative Studio edit (two trimmed moments combined, captions, headline, call to action, logo) rendered in
+     **9:16 and 1:1 in 29 s**, progress seen 0 → 12 → 19 → 23 → 47 → 60 → 84 %.
+  5. **Exported MP4s downloaded, reopened and checked**: H.264 + AAC; 9:16 1080×1920, 8.00 s, 1.6 MB; 1:1
+     1080×1080, 8.00 s, 1.0 MB; caption band differs from the source frame (difference 15.2), so the captions
+     were drawn.
+  6. Finished videos start as drafts, and a draft is refused for a campaign.
+  7. Isolation: another test business's owner was refused (HTTP 404/400) on all 15 requests for the demo
+     business's videos, plans, jobs, retries, approvals and downloads.
+  8. Owner previews and **approves** the 9:16 video; the 1:1 stays a draft.
+  9. **Media Buyer receives the approved video**: campaign draft #1 created with video #9. Building is refused
+     (HTTP 409) because the demo business has no ad account, so nothing was sent to Meta, launched or spent.
+  10. `/healthz`: video worker alive, commit `03e2477`, FFmpeg bundled, 2 jobs processed, 0 failed.
+  The run's artifact `video-evidence` (exported MP4s, frames, screenshots, `evidence.json`) is kept for 30 days.
+- Demonstrated workflow: upload → Cloudy analyses → Creative Studio edits → export → owner approves → Media Buyer
+  receives the creative → campaign draft created. Launching and any spend still need the owner's separate
+  authorisation of the exact daily budget; that was not done.
+- **Not yet verified in production**: uploading a video to a real Meta ad account (`advideos`) and creating a
+  video ad there. It is covered by tests with a stand-in Meta only, because no business has connected an ad account
+  for this check and no spend was authorised.
+- **Cost**: the worker exists from 6 Dec 2026 and is billed by Render at the Starter price ($7/month list). Check
+  the exact amount in Render's billing page; this session cannot reach render.com.
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
