@@ -216,7 +216,7 @@ Built on part 1 (same approved architecture; optional AI features not built, so 
      were drawn.
   6. Finished videos start as drafts, and a draft is refused for a campaign.
   7. Isolation: another test business's owner was refused (HTTP 404/400) on all 15 requests for the demo
-     business's videos, plans, jobs, retries, approvals and downloads.
+     business's videos, plans, jobs and approvals.
   8. Owner previews and **approves** the 9:16 video; the 1:1 stays a draft.
   9. **Media Buyer receives the approved video**: campaign draft #1 created with video #9. Building is refused
      (HTTP 409) because the demo business has no ad account, so nothing was sent to Meta, launched or spent.
