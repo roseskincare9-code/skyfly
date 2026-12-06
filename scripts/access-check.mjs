@@ -37,7 +37,9 @@ async function routes(base) {
   const login = await get(base, '/login');
   check(login.status === 200 && /action="\/login"/.test(login.body) && /name="password"/.test(login.body), 'Business owner login  /login', `HTTP ${login.status}${/href="\/forgot-password"/.test(login.body) ? ', has "Forgot your password?"' : ''}${/href="\/signup"/.test(login.body) ? ', links to sign-up' : ', no sign-up link (sign-up closed)'}`);
   const home = await get(base, '/');
-  check(home.status === 302 && /\/login$/.test(home.location || ''), 'Dashboard  / (signed out)', `HTTP ${home.status} → ${home.location}`);
+  // Signed out, / is the public homepage (since #67): it must offer sign-in and show no account or dashboard.
+  const publicHome = home.status === 200 && /data-home-login/.test(home.body) && !/action="\/logout"/.test(home.body);
+  check(publicHome, 'Home  / (signed out)', home.status === 200 ? `HTTP 200, ${publicHome ? 'public homepage with "Sign in", no dashboard' : 'unexpected page'}` : `HTTP ${home.status} → ${home.location}`);
   const biz = await get(base, '/businesses/1');
   check(biz.status === 302 && /\/login$/.test(biz.location || ''), 'A business dashboard  /businesses/1 (signed out)', `HTTP ${biz.status} → ${biz.location}`);
   const signup = await get(base, '/signup');
