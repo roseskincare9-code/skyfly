@@ -15,7 +15,9 @@
   <% if (notice === 'approved') { %><div class="notice" data-approved-notice>Approved. Cloudy and the campaign plan writer now follow this strategy. Nothing was created or launched in Meta.</div><% } %>
   <% if (error) { %><div class="error" role="alert" data-strategy-error><%= error %></div><% } %>
   <% if (st.status === 'running') { %><div class="notice" data-running>Claudia is writing the strategy (usually 1–3 minutes). This page refreshes by itself.</div>
-  <% } else if (st.status === 'failed') { %><div class="error" role="alert" data-failed>This strategy did not complete: <%= st.error %></div><% } %>
+  <% } else if (st.status === 'failed') { %><div class="error" role="alert" data-failed>This strategy did not complete: <%= st.error %></div>
+    <div class="card" data-run-again><% if (st.previous?.length) { %><p class="muted">The previous version (<%= st.previous[0].version %>) is kept.</p><% } %>
+      <form method="post" action="<%= mbBase %>/strategy/<%= st.id %>/update"><%- include('partials/csrf') %><input type="hidden" name="focus" value="<%= st.focus || '' %>"><button class="btn" type="submit" data-update>Run it again</button></form></div><% } %>
 
   <% if (st.status === 'ok') { %>
     <div class="card" data-summary><h2>Summary</h2><p><%= x.summary %></p>

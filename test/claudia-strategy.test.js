@@ -171,6 +171,24 @@ test('update keeps the same strategy (version + 1, earlier version kept, changes
   assert.ok(page.text.includes('data-changes') && page.text.includes('Retargeting'));
 });
 
+test('a strategy interrupted by a server restart offers "Run it again" on its page; it reruns the same strategy and keeps earlier versions', async () => {
+  const { rows: [s] } = await pool.query('SELECT id, version FROM campaign_strategies WHERE business_id = $1 ORDER BY id LIMIT 1', [A]);
+  // A run that was still "running" when the server restarted (15 minutes old): listing it marks it failed.
+  await pool.query("UPDATE campaign_strategies SET status = 'running', updated_at = now() - interval '20 minutes' WHERE id = $1", [s.id]);
+  await ownerA.get(`${mb(A)}?tab=strategy`).expect(200);
+  const failed = await ownerA.get(`${mb(A)}/strategy/${s.id}`).expect(200);
+  assert.match(failed.text, /data-failed>This strategy did not complete: The strategy did not finish \(the server restarted\)/);
+  assert.match(failed.text, new RegExp(`action="/businesses/${A}/media-buyer/strategy/${s.id}/update"[\\s\\S]*data-update>Run it again`));
+  assert.match(failed.text, new RegExp(`The previous version \\(${s.version - 1}\\) is kept`));
+  const r = await form(ownerA, A, `/strategy/${s.id}/update`, {}, `${mb(A)}/strategy/${s.id}`);
+  assert.equal(strategyIdOf(r), String(s.id), 'the same strategy, not a new one');
+  assert.equal(await settle(s.id), 'ok');
+  const { rows: [x] } = await pool.query('SELECT version, previous FROM campaign_strategies WHERE id = $1', [s.id]);
+  assert.equal(x.version, s.version + 1);
+  assert.equal(x.previous[0].version, s.version - 1, 'the last completed version is kept; the failed run adds nothing');
+  assert.doesNotMatch((await ownerA.get(`${mb(A)}/strategy/${s.id}`)).text, /data-run-again/, 'no "Run it again" once it has completed');
+});
+
 test('isolation and permissions', async () => {
   const { rows: [s] } = await pool.query('SELECT id FROM campaign_strategies WHERE business_id = $1 ORDER BY id LIMIT 1', [A]);
   assert.ok([403, 404].includes((await ownerB.get(`${mb(A)}/strategy/${s.id}`)).status));
