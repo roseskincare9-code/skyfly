@@ -47,7 +47,7 @@ export const PLAN_INSTRUCTIONS = `You are the media buyer inside Skyfly, buildin
 - Budget: each ad set's daily_budget must be at least account.min_daily_budget_per_ad_set (Meta's minimum) when given; if the business's budget cannot cover that, use ONE ad set at that minimum and say so in rationale. The sum of ad set daily_budget must not exceed the business's daily budget (profile.daily_budget) and must respect approved_daily_limit when set. Use the account currency. Prefer 1 ad set (2 only if the budget allows a real test); 2 to 3 ads per ad set.
 - Targeting: country as a 2-letter code; cities only where the business delivers; ages and gender only when the product requires it. advantage_audience true lets Meta widen the audience (recommended for small budgets) — then use age_min 18 and age_max 65.
 - destination_url must be one of the business's own pages (skyfly_landing_pages url or profile.website), https.
-- creative_id: the id of an IMAGE from creative_library that fits the angle; "" if no suitable image exists (then describe the needed image in creative_brief).
+- creative_id: the id of an approved IMAGE or VIDEO from creative_library that fits the angle (videos made for the format are often stronger for Reels and Stories); "" if none fits (then describe the needed creative in creative_brief).
 - Copy: primary_text (under 600 characters), headline (under 40), description (under 30), using real products and prices from the data. No invented testimonials, guarantees, discounts or medical claims; cosmetic products only claim appearance.
 - duration_days: the test length before deciding (usually 7). testing_strategy: what is tested and how a winner is chosen. optimization_strategy: what to change after the test, with numbers.
 - This is a plan: nothing is created until the owner approves the build, and nothing spends until the owner authorises the launch.
@@ -112,15 +112,19 @@ function conforms(v, s) {
 export const validPlanShape = (p) => conforms(p, PLAN_SCHEMA);
 
 // ---------- Local validation (before any build)
+// Only APPROVED library items can be used in a plan: images (PNG / JPEG) and MP4 videos with a poster frame (a
+// video Skyfly rendered is a draft until the owner approves it, and never reaches a plan before that).
 export async function planContext(pool, businessId) {
-  const [{ rows: images }, { rows: [p] }, { rows: pages }] = await Promise.all([
+  const [{ rows: images }, { rows: videos }, { rows: [p] }, { rows: pages }] = await Promise.all([
     pool.query("SELECT id, kind, name, mime, size_bytes, notes, ai_review FROM ad_creatives WHERE business_id = $1 AND mime ~ '^image/(png|jpeg)$' AND review_status = 'approved' ORDER BY id DESC LIMIT 40", [businessId]),
+    pool.query(`SELECT id, kind, name, mime, size_bytes, notes, ai_review, format, duration_ms, width, height, concept_id FROM ad_creatives
+      WHERE business_id = $1 AND kind = 'video' AND mime = 'video/mp4' AND review_status = 'approved' AND poster IS NOT NULL ORDER BY id DESC LIMIT 40`, [businessId]),
     pool.query('SELECT * FROM ad_profiles WHERE business_id = $1', [businessId]),
     pool.query("SELECT name, slug, url, status FROM landing_pages WHERE business_id = $1 AND status = 'active' ORDER BY id DESC LIMIT 10", [businessId]),
   ]);
-  return { images, profile: p ?? {}, pages };
+  return { images, videos, profile: p ?? {}, pages };
 }
-export function validatePlan(plan, { images, profile, pages, health, publicBaseUrl, connection = null, targeting = null }) {
+export function validatePlan(plan, { images, videos = [], profile, pages, health, publicBaseUrl, connection = null, targeting = null }) {
   const errors = []; const warnings = [];
   (targeting ?? []).forEach((t, i) => { for (const n of t?.not_applied ?? []) warnings.push(`Ad set ${i + 1}: audience "${n.name}" is not applied (${n.reason}).`); });
   const identity = resolveIdentity(connection, health);
@@ -142,7 +146,7 @@ export function validatePlan(plan, { images, profile, pages, health, publicBaseU
   }
   if (!plan.ad_sets.length || plan.ad_sets.length > 5) errors.push('A plan needs 1 to 5 ad sets.');
   const total = plan.ad_sets.reduce((s, x) => s + x.daily_budget, 0);
-  const imageIds = new Set(images.map((i) => String(i.id)));
+  const imageIds = new Set([...images, ...videos].map((i) => String(i.id)));
   plan.ad_sets.forEach((s, i) => {
     const n = `Ad set ${i + 1}`;
     if (!(s.daily_budget > 0)) errors.push(`${n}: set a daily budget.`);
@@ -154,7 +158,7 @@ export function validatePlan(plan, { images, profile, pages, health, publicBaseU
     if (!s.ads.length || s.ads.length > 6) errors.push(`${n}: 1 to 6 ads.`);
     s.ads.forEach((a, j) => {
       const m = `${n}, ad ${j + 1}`;
-      if (!imageIds.has(String(a.creative_id))) errors.push(`${m}: choose an image from the Creative Library (PNG or JPG)${a.creative_brief ? `; needed: ${a.creative_brief.slice(0, 120)}` : ''}.`);
+      if (!imageIds.has(String(a.creative_id))) errors.push(`${m}: choose an approved image (PNG or JPG) or approved video from the Creative Library${a.creative_brief ? `; needed: ${a.creative_brief.slice(0, 120)}` : ''}.`);
       if (!a.primary_text.trim() || a.primary_text.length > 2000) errors.push(`${m}: primary text is required (under 2,000 characters).`);
       if (!a.headline.trim() || a.headline.length > 255) errors.push(`${m}: a headline is required (under 255 characters).`);
     });
@@ -189,7 +193,8 @@ export async function generatePlan(pool, config, { businessId, userId, adAccount
     approved_daily_limit: p.approved_daily_limit_minor ? Number(p.approved_daily_limit_minor) / 100 : null,
     products: products.map((x) => ({ name: x.name, price: Number(x.price_minor) / 100 })),
     skyfly_landing_pages: ctx.pages.map((x) => ({ name: x.name, url: x.url ?? `${config.publicBaseUrl ?? ''}/p/${x.slug}/` })),
-    creative_library: ctx.images.map((i) => ({ id: String(i.id), kind: i.kind, name: i.name, notes: i.notes, review: i.ai_review?.slice(0, 300) ?? null })),
+    creative_library: [...ctx.images.map((i) => ({ id: String(i.id), type: 'image', kind: i.kind, name: i.name, notes: i.notes, review: i.ai_review?.slice(0, 300) ?? null })),
+      ...ctx.videos.map((v) => ({ id: String(v.id), type: 'video', name: v.name, format: v.format, seconds: v.duration_ms ? Math.round(v.duration_ms / 100) / 10 : null, notes: v.notes }))],
     last_30_days: perf.connected && !perf.error ? { totals: perf.totals, campaigns: perf.campaigns.slice(0, 20).map((c) => ({ name: c.name, status: c.status, objective: c.objective, stats: c.stats ?? null })) } : null,
     latest_analysis: latest ? { summary: latest.result.summary, priority_actions: latest.result.priority_actions } : null,
     approved_buyer_research: await approvedResearch(pool, businessId),
@@ -208,6 +213,51 @@ export async function generatePlan(pool, config, { businessId, userId, adAccount
   const { rows: [item] } = await pool.query(
     "INSERT INTO ad_items (business_id, kind, title, body, status, data_basis, created_by, ad_account_id) VALUES ($1, 'campaign_draft', $2, $3, 'proposed', $4, $5, $6) RETURNING id",
     [businessId, `Campaign plan: ${String(plan.name).slice(0, 150)}`, JSON.stringify(body), `${ENGINES[e].label} plan from Meta data read ${health.checked_at}`, userId ?? null, acct.ad_account_id]);
+  return item.id;
+}
+
+// A campaign draft built around ONE approved creative (image or video), without AI: Skyfly fills the plan from the
+// business's own profile and pages; the owner edits it, then approves the build (PAUSED) and, separately, the
+// launch and its exact daily budget. Works before Meta is connected (the plan then lists what is missing).
+export async function draftPlanWithCreative(pool, config, { businessId, userId, creativeId }) {
+  const ctx = await planContext(pool, businessId);
+  const c = [...ctx.videos, ...ctx.images].find((x) => String(x.id) === String(creativeId));
+  if (!c) throw new BuildError('Only an approved image or video from this business\'s library can be used in a campaign.', 400);
+  const [{ rows: [biz] }, conns] = await Promise.all([
+    pool.query('SELECT name, currency FROM businesses WHERE id = $1', [businessId]),
+    pool.query("SELECT ad_account_id, status, pixel_id, selected FROM ad_connections WHERE business_id = $1 ORDER BY selected DESC, id LIMIT 1", [businessId]),
+  ]);
+  const conn = conns.rows[0] ?? null;
+  const p = ctx.profile;
+  const page = ctx.pages[0];
+  const dest = page ? (page.url ?? `${config.publicBaseUrl ?? ''}/p/${page.slug}/`) : (p.website ?? '');
+  const budget = p.daily_budget_minor ? Number(p.daily_budget_minor) / 100 : 0;
+  const { rows: [concept] } = c.concept_id ? await pool.query('SELECT spec FROM video_concepts WHERE id = $1 AND business_id = $2', [c.concept_id, businessId]) : { rows: [] };
+  const headline = String(concept?.spec?.headline?.text ?? p.offer ?? biz.name).slice(0, 40);
+  const sales = Boolean(conn?.pixel_id);
+  const plan = {
+    name: `${biz.name} · ${c.name.replace(/\.mp4$/i, '')}`.slice(0, 150),
+    objective: sales ? 'OUTCOME_SALES' : 'OUTCOME_TRAFFIC', conversion_event: sales ? 'PURCHASE' : 'NONE',
+    rationale: `Draft built by Skyfly around your approved ${c.kind === 'video' ? 'video' : 'image'} "${c.name}" (no AI). ${sales ? 'The ad account has a pixel, so it optimises for purchases.' : 'No pixel is connected yet, so it optimises for landing page views; connect a pixel to optimise for purchases.'}`,
+    why_this_structure: 'One ad set with Advantage+ audience and automatic placements: the simplest structure for a small budget. Edit the budget, destination and text before building.',
+    destination_url: dest, duration_days: 7,
+    testing_strategy: 'Run 7 days, then compare cost per result with your other ads.',
+    optimization_strategy: 'Keep it if the cost per delivered customer is below your target; otherwise pause it and test another creative.',
+    ad_sets: [{
+      name: 'Broad · Advantage+', audience_hypothesis: 'Broad audience; Meta finds buyers from the creative.', daily_budget: budget,
+      country: biz.currency === 'GBP' ? 'GB' : biz.currency === 'USD' ? 'US' : 'NG', cities: [], age_min: 18, age_max: 65, gender: 'all',
+      advantage_audience: true, audience_names: [], exclusion_names: [],
+      ads: [{ name: c.name.replace(/\.mp4$/i, '').slice(0, 80), angle: c.kind === 'video' ? 'Video' : 'Image', creative_id: String(c.id), creative_brief: '',
+        primary_text: String(p.offer ?? `${biz.name}: order today.`).slice(0, 600), headline, description: '', call_to_action: 'SHOP_NOW' }],
+    }],
+  };
+  const connection = conn ? await connectionFor(pool, businessId, conn.ad_account_id) : null;
+  const check = validatePlan(plan, { ...ctx, health: connection?.health ?? null, publicBaseUrl: config.publicBaseUrl, connection, targeting: null });
+  if (!conn) check.errors.unshift('Connect this business\'s Meta ad account (Advertising Settings) before building.');
+  const body = { format: 'plan', plan, check, targeting: null, engine: 'skyfly', model: null, usage: null, creative_id: String(c.id) };
+  const { rows: [item] } = await pool.query(
+    "INSERT INTO ad_items (business_id, kind, title, body, status, data_basis, created_by, ad_account_id) VALUES ($1, 'campaign_draft', $2, $3, 'proposed', $4, $5, $6) RETURNING id",
+    [businessId, `Campaign plan: ${plan.name}`.slice(0, 200), JSON.stringify(body), `Built by Skyfly from approved creative #${c.id} (no AI)`, userId ?? null, conn?.ad_account_id ?? null]);
   return item.id;
 }
 
@@ -250,10 +300,13 @@ export const adsetSettings = (plan, pixel) => {
     ...(a.pixel && pixel && plan.conversion_event !== 'NONE' ? { promoted_object: { pixel_id: String(pixel.id), custom_event_type: plan.conversion_event } } : {}) };
 };
 const uncertain = (err) => !(err instanceof MetaError) || err.status >= 500;
-function stepsFor(plan) {
+function stepsFor(plan, videoIds = new Set()) {
   const s = [{ key: 'campaign', label: `Campaign "${plan.name}"` }];
-  const imgs = [...new Set(plan.ad_sets.flatMap((x) => x.ads.map((a) => String(a.creative_id))))];
-  imgs.forEach((id) => s.push({ key: `image:${id}`, label: `Image #${id}` }));
+  const ids = [...new Set(plan.ad_sets.flatMap((x) => x.ads.map((a) => String(a.creative_id))))];
+  ids.forEach((id) => {
+    if (videoIds.has(id)) { s.push({ key: `video:${id}`, label: `Video #${id}` }); s.push({ key: `thumb:${id}`, label: `Video #${id} cover image` }); }
+    else s.push({ key: `image:${id}`, label: `Image #${id}` });
+  });
   plan.ad_sets.forEach((x, i) => {
     s.push({ key: `adset:${i}`, label: `Ad set "${x.name}"` });
     x.ads.forEach((a, j) => { s.push({ key: `creative:${i}:${j}`, label: `Creative for "${a.name}"` }); s.push({ key: `ad:${i}:${j}`, label: `Ad "${a.name}"` }); });
@@ -265,6 +318,7 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
   const { rows: [item] } = await pool.query("SELECT * FROM ad_items WHERE id = $1 AND business_id = $2 AND kind = 'campaign_draft'", [itemId, businessId]);
   if (!item || item.body?.format !== 'plan') throw new BuildError('Not found.', 404);
   if (!['proposed', 'approved'].includes(item.status)) throw new BuildError('This plan has already been decided.', 409);
+  if (!item.ad_account_id) throw new BuildError('Connect this business\'s Meta ad account (Advertising Settings), then draft the campaign again: this draft has no ad account.', 409);
   const plan = item.body.plan;
   const ctx = await planContext(pool, businessId);
   let acc;
@@ -277,7 +331,7 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
   const { rows: [created] } = await pool.query(
     `INSERT INTO ad_builds (business_id, ad_item_id, ad_account_id, tag, status, steps, daily_budget_minor, created_by) VALUES ($1, $2, $3, $4, 'building', $5, $6, $7)
      ON CONFLICT (business_id, ad_item_id) DO NOTHING RETURNING *`,
-    [businessId, item.id, item.ad_account_id, tag, JSON.stringify(stepsFor(plan)), Math.round(check.total_daily_budget * 100), userId]);
+    [businessId, item.id, item.ad_account_id, tag, JSON.stringify(stepsFor(plan, new Set(ctx.videos.map((v) => String(v.id))))), Math.round(check.total_daily_budget * 100), userId]);
   // A failed build is resumed (completed steps are kept); anything else is returned as it is.
   const claimed = created ?? (await pool.query(
     "UPDATE ad_builds SET status = 'building', error = NULL, updated_at = now() WHERE business_id = $1 AND ad_item_id = $2 AND status = 'failed' RETURNING *", [businessId, item.id])).rows[0];
@@ -327,6 +381,40 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
         return hash;
       });
     }
+    // Approved videos: uploaded to the business's own ad account, with their poster frame as the cover image.
+    for (const s of steps.filter((x) => x.key.startsWith('video:'))) {
+      const cid = s.key.split(':')[1];
+      await run(s, null, null, async () => {
+        const { rows: [c] } = await pool.query("SELECT name, data FROM ad_creatives WHERE id = $1 AND business_id = $2 AND kind = 'video' AND mime = 'video/mp4' AND review_status = 'approved'", [cid, businessId]);
+        if (!c) throw new BuildError(`Video #${cid} is no longer approved in the creative library.`, 400);
+        const r = await acc.uploadVideo(c.data, `${tag}-v${cid}`);
+        if (!r.id) throw new MetaError('Meta did not return a video ID.', 502);
+        return String(r.id);
+      });
+    }
+    for (const s of steps.filter((x) => x.key.startsWith('thumb:'))) {
+      const cid = s.key.split(':')[1];
+      await run(s, null, null, async () => {
+        const { rows: [c] } = await pool.query("SELECT poster FROM ad_creatives WHERE id = $1 AND business_id = $2 AND kind = 'video' AND review_status = 'approved' AND poster IS NOT NULL", [cid, businessId]);
+        if (!c) throw new BuildError(`Video #${cid} has no cover image.`, 400);
+        const r = await acc.create('adimages', { bytes: c.poster.toString('base64'), name: `${tag}-t${cid}` });
+        const hash = Object.values(r.images ?? {})[0]?.hash;
+        if (!hash) throw new MetaError('Meta did not return an image hash.', 502);
+        return hash;
+      });
+    }
+    // Meta must finish processing an uploaded video before an ad can use it (checked, never assumed).
+    for (const s of steps.filter((x) => x.key.startsWith('video:') && x.status === 'done')) {
+      let state = null;
+      for (let k = 0; k < 12; k += 1) {
+        const v = await acc.get(String(s.meta_id), { fields: 'id,status' }).catch(() => null);
+        state = v?.status?.video_status ?? null;
+        if (state === 'ready' || state === 'error') break;
+        await new Promise((r) => { setTimeout(r, config.metaVideoPollMs ?? 5000); });
+      }
+      if (state === 'error') throw Object.assign(new BuildError(`Meta could not process ${s.label}. Try another video.`, 400), { step: s.key });
+      if (state !== 'ready') throw new BuildError(`Meta is still processing ${s.label}. Press Retry in a minute: finished steps are kept.`, 409);
+    }
     for (const [i, x] of plan.ad_sets.entries()) {
       const sName = `${x.name} · ${tag}-s${i}`;
       const cities = [];
@@ -351,7 +439,9 @@ export async function buildPlan(pool, config, { businessId, userId, itemId }) {
           name: aName, url_tags: URL_TAGS, // orders from this ad carry its campaign / ad set / ad IDs (Buyer quality)
           object_story_spec: {
             page_id: page.id, ...(instagram ? { instagram_user_id: instagram.id } : {}),
-            link_data: { image_hash: id(`image:${a.creative_id}`), link: plan.destination_url, message: a.primary_text, name: a.headline, description: a.description, call_to_action: { type: a.call_to_action, value: { link: plan.destination_url } } },
+            ...(id(`video:${a.creative_id}`)
+              ? { video_data: { video_id: id(`video:${a.creative_id}`), image_hash: id(`thumb:${a.creative_id}`), message: a.primary_text, title: a.headline, link_description: a.description, call_to_action: { type: a.call_to_action, value: { link: plan.destination_url } } } }
+              : { link_data: { image_hash: id(`image:${a.creative_id}`), link: plan.destination_url, message: a.primary_text, name: a.headline, description: a.description, call_to_action: { type: a.call_to_action, value: { link: plan.destination_url } } } }),
           },
         })).id);
         await run(steps.find((st) => st.key === `ad:${i}:${j}`), 'ads', aName, async () => (await acc.create('ads', {

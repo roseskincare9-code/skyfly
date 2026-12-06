@@ -21,7 +21,7 @@
 
 <div class="card" data-plan-summary><h2>Campaign plan</h2>
   <dl class="kv">
-    <dt>Ad account</dt><dd><strong>act_<%= item.ad_account_id %></strong><%= conn?.ad_account_name ? ` (${conn.ad_account_name})` : '' %></dd>
+    <dt>Ad account</dt><dd><% if (item.ad_account_id) { %><strong>act_<%= item.ad_account_id %></strong><%= conn?.ad_account_name ? ` (${conn.ad_account_name})` : '' %><% } else { %><strong data-no-account>Not connected yet</strong> <span class="muted">(connect it in Advertising Settings; nothing can be built before)</span><% } %></dd>
     <dt>Campaign</dt><dd><%= P.name %> · objective <strong><%= P.objective.replace('OUTCOME_', '') %></strong> · optimises for <strong data-plan-event><%= EV[P.conversion_event] || P.conversion_event %></strong><%= pixel && P.conversion_event !== 'NONE' ? ` · pixel ${pixel.name ? `${pixel.name} ` : ''}(${pixel.id})` : '' %></dd>
     <dt>Destination</dt><dd><%= P.destination_url %></dd>
     <dt>Daily budget (total)</dt><dd><strong data-plan-daily><%= money(total) %></strong> · test of <%= P.duration_days %> days ≈ <%= money(total * P.duration_days) %> planned</dd>
@@ -30,7 +30,7 @@
     <dt>Why this plan</dt><dd style="white-space:pre-wrap"><%= P.rationale %>
 <%= P.why_this_structure %></dd>
     <dt>Testing</dt><dd><%= P.testing_strategy %></dd><dt>Optimisation</dt><dd><%= P.optimization_strategy %></dd>
-    <dt>Prepared by</dt><dd><%= item.body.engine === 'claude' ? 'Claude' : 'ChatGPT' %> (<%= item.body.model %>)</dd>
+    <dt>Prepared by</dt><dd><%= item.body.engine === 'skyfly' ? 'Skyfly, from your approved creative (no AI)' : `${item.body.engine === 'claude' ? 'Claude' : 'ChatGPT'} (${item.body.model})` %></dd>
   </dl>
   <% if (C.errors.length) { %><div class="error" data-plan-errors><strong>To fix before building:</strong><ul><% C.errors.forEach((e) => { %><li><%= e %></li><% }) %></ul></div><% } %>
   <% if (C.warnings.length) { %><div class="warn-box" data-plan-warnings><ul style="margin:0"><% C.warnings.forEach((e) => { %><li><%= e %></li><% }) %></ul></div><% } %>
@@ -47,8 +47,8 @@
     <% s.ads.forEach((a, j) => { const im = img[String(a.creative_id)]; %><div class="card" style="margin:8px 0" data-ad="<%= i %>-<%= j %>">
       <strong><%= a.name %></strong> <span class="muted">· <%= a.angle %></span>
       <div class="row" style="gap:12px;align-items:flex-start;flex-wrap:wrap;margin-top:6px">
-        <div style="min-width:120px"><% if (im) { %><img src="<%= mbBase %>/creatives/<%= im.id %>/file" alt="<%= im.name %>" style="max-width:140px;border-radius:8px"><br><span class="muted" style="font-size:12px"><%= im.name %></span><% } else { %><span class="pill cancelled">no image chosen</span><br><span class="muted" style="font-size:12px"><%= a.creative_brief %></span><% } %>
-          <% if (editable) { %><br><select name="creative_id_<%= i %>_<%= j %>"><option value="">— choose an image —</option><% (images || []).forEach((x) => { %><option value="<%= x.id %>" <%= String(x.id) === String(a.creative_id) ? 'selected' : '' %>><%= x.name %></option><% }) %></select><% } %></div>
+        <div style="min-width:120px"><% if (im && im.kind === 'video') { %><video data-plan-video="<%= im.id %>" controls playsinline preload="metadata" poster="<%= mbBase %>/creatives/<%= im.id %>/poster" src="<%= mbBase %>/creatives/<%= im.id %>/file" style="max-width:180px;max-height:320px;border-radius:8px;background:#000"></video><br><span class="muted" style="font-size:12px">Approved video · <%= im.name %></span><% } else if (im) { %><img src="<%= mbBase %>/creatives/<%= im.id %>/file" alt="<%= im.name %>" style="max-width:140px;border-radius:8px"><br><span class="muted" style="font-size:12px"><%= im.name %></span><% } else { %><span class="pill cancelled">no image or video chosen</span><br><span class="muted" style="font-size:12px"><%= a.creative_brief %></span><% } %>
+          <% if (editable) { %><br><select name="creative_id_<%= i %>_<%= j %>" data-creative-select><option value="">— choose an approved image or video —</option><optgroup label="Approved videos"><% (images || []).filter((x) => x.kind === 'video').forEach((x) => { %><option value="<%= x.id %>" <%= String(x.id) === String(a.creative_id) ? 'selected' : '' %>><%= x.name %></option><% }) %></optgroup><optgroup label="Images"><% (images || []).filter((x) => x.kind !== 'video').forEach((x) => { %><option value="<%= x.id %>" <%= String(x.id) === String(a.creative_id) ? 'selected' : '' %>><%= x.name %></option><% }) %></optgroup></select><% } %></div>
         <div style="flex:1;min-width:220px">
           <% if (editable) { %>
             <label>Primary text<textarea name="primary_text_<%= i %>_<%= j %>" rows="4"><%= a.primary_text %></textarea></label>
@@ -64,7 +64,7 @@
 
 <% if (editable) { %>
   <div class="card" data-build-panel><h2>Build in Meta</h2>
-    <p>Creates this campaign, its ad sets, images, creatives and ads in <strong>act_<%= item.ad_account_id %></strong>, <strong>all PAUSED</strong>. Nothing spends. You review it in Ads Manager or here, then launch separately.</p>
+    <p>Creates this campaign, its ad sets, images and videos, creatives and ads in <strong>act_<%= item.ad_account_id || '(not connected)' %></strong>, <strong>all PAUSED</strong>. Nothing spends. You review it in Ads Manager or here, then launch separately.</p>
     <div class="row" style="gap:8px">
       <form method="post" action="<%= mbBase %>/items/<%= item.id %>/approve"><%- include('csrf') %><button class="btn" type="submit" data-approve <%= C.errors.length ? 'disabled title="Fix the plan first"' : '' %>>Approve: build in Meta as PAUSED drafts</button></form>
       <form method="post" action="<%= mbBase %>/items/<%= item.id %>/reject"><%- include('csrf') %><button class="btn secondary" type="submit" data-reject>Reject</button></form>

@@ -109,8 +109,14 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
       } catch {
         migrations = { applied: 0, latest: null, pending: shippedMigrations.length };
       }
+      // The separate video worker's last sign of life (time, commit and job counts only; no business data).
+      let videoWorker = null;
+      try {
+        const { rows: [w] } = await pool.query("SELECT seen_at, info, now() - seen_at < interval '2 minutes' AS alive FROM worker_heartbeats WHERE name = 'video'");
+        videoWorker = w ? { alive: w.alive, seenAt: w.seen_at, commit: w.info?.commit ?? null, ffmpeg: w.info?.ffmpeg ?? null, processed: w.info?.processed ?? null, failed: w.info?.failed ?? null } : { alive: false, seenAt: null };
+      } catch { /* table not there yet */ }
       // Background jobs' last runs (times and counts only, no business data).
-      res.json(workers ? { status: 'ok', migrations, workers } : { status: 'ok', migrations });
+      res.json(workers ? { status: 'ok', migrations, workers, videoWorker } : { status: 'ok', migrations, videoWorker });
     } catch {
       res.status(503).json({ status: 'database_unavailable' });
     }

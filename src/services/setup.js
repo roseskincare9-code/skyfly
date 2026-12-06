@@ -233,6 +233,9 @@ export const E2E_LAROSE = 'e2e-iso-larose@skyfly.invalid';
 export const E2E_3IN1 = 'e2e-iso-3in1@skyfly.invalid';
 export const E2E_NEWBIZ = 'e2e-iso-new@skyfly.invalid';
 export const E2E_NEW_BUSINESS = { slug: 'skyfly-isolation-new-test', name: 'Isolation New Business (test)' };
+// Dedicated demo business for the live Creative Studio check (synthetic videos only; no ad account, no customers).
+export const E2E_VIDEO = 'e2e-video-owner@skyfly.invalid';
+export const E2E_VIDEO_BUSINESS = { slug: 'skyfly-video-demo', name: 'Skyfly Video Demo (test)' };
 export const E2E_EMAIL_LIKE = 'e2e-%@skyfly.invalid';
 export const isE2eEmail = (email) => /^e2e-[a-z0-9.-]+@skyfly\.invalid$/.test(String(email || '').toLowerCase());
 const E2E_ACCOUNTS = [
@@ -242,6 +245,7 @@ const E2E_ACCOUNTS = [
   { email: E2E_LAROSE, name: 'Isolation check (Larose staff)', role: 'staff', businesses: ['larose-nigeria'] },
   { email: E2E_3IN1, name: 'Isolation check (3-in-1 staff)', role: 'staff', businesses: ['3-in-1-exfoliating-package-e71584'] },
   { email: E2E_NEWBIZ, name: 'Isolation check (new business owner)', role: 'owner', businesses: [E2E_NEW_BUSINESS.slug] },
+  { email: E2E_VIDEO, name: 'Video studio check (demo owner)', role: 'owner', businesses: [E2E_VIDEO_BUSINESS.slug] },
 ];
 // Each sign-in the test workflow sets (a new random password per run, given here only as its
 // hash) works for E2E_WINDOW_MS after it is first seen, once: a later start with the same hash
@@ -293,6 +297,9 @@ export async function ensureE2eAccount(pool, log = console, { now = Date.now() }
     await pool.query(
       `INSERT INTO businesses (owner_id, name, slug, currency, subscription_status) VALUES ($1, $2, $3, 'NGN', 'internal')
        ON CONFLICT (slug) DO NOTHING`, [first.id, E2E_NEW_BUSINESS.name, E2E_NEW_BUSINESS.slug]);
+    await pool.query(
+      `INSERT INTO businesses (owner_id, name, slug, currency, subscription_status) VALUES ($1, $2, $3, 'NGN', 'internal')
+       ON CONFLICT (slug) DO NOTHING`, [first.id, E2E_VIDEO_BUSINESS.name, E2E_VIDEO_BUSINESS.slug]);
   }
   for (const u of users) {
     // Platform-made test accounts (@skyfly.invalid, no mailbox): marked confirmed so the email gate never locks them out.

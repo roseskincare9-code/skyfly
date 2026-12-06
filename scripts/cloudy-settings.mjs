@@ -11,7 +11,7 @@ async function render(p) {
 if (!process.env.RENDER_API_KEY) throw new Error('RENDER_API_KEY is not set');
 let svc = null;
 for (const o of (await render('/owners?limit=20')).map((x) => x.owner ?? x)) {
-  svc = (await render(`/services?ownerId=${encodeURIComponent(o.id)}&limit=100`)).map((x) => x.service ?? x).find((x) => x.name === 'skyfly' || x.repo?.endsWith('/skyfly'));
+  svc = (await render(`/services?ownerId=${encodeURIComponent(o.id)}&limit=100`)).map((x) => x.service ?? x).filter((x) => x.name === 'skyfly' || (x.type === 'web_service' && x.repo?.endsWith('/skyfly'))).sort((a, b) => (b.name === 'skyfly') - (a.name === 'skyfly'))[0]; // the web service, never the video worker
   if (svc) break;
 }
 if (!svc) throw new Error('Skyfly service not found');

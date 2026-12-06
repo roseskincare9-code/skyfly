@@ -10,6 +10,7 @@ import path from 'node:path';
 import { runFfmpeg, ffmpegError, VideoError } from './ffmpeg.js';
 
 export const MAX_ANALYSED_SECONDS = 180;
+export const MAX_SOURCE_SECONDS = 600; // longer videos are refused (they would not fit the upload limit at a usable quality anyway)
 const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 
 // Reads what FFmpeg says about the file (no ffprobe needed). Throws when it is not a readable video.
@@ -112,16 +113,17 @@ export function summarise({ duration, hasAudio, frames, audioFrames, silences })
 }
 
 // Full analysis of one file. Returns { analysis, poster (JPEG), contactSheet (JPEG) }.
-export async function analyzeVideo(file, { timeoutMs = 180000 } = {}) {
+export async function analyzeVideo(file, { timeoutMs = 180000, onProgress = null } = {}) {
   const info = await probe(file);
   if (!info.has_video || !info.duration) throw new VideoError('This file has no picture Skyfly can read.', 422);
+  if (info.duration > MAX_SOURCE_SECONDS) throw new VideoError(`This video is ${Math.round(info.duration / 60)} minutes long; Skyfly works with videos up to ${MAX_SOURCE_SECONDS / 60} minutes.`, 422);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'skyfly-analyse-'));
   try {
     const seconds = Math.min(info.duration, MAX_ANALYSED_SECONDS);
     const v = path.join(dir, 'v.txt'); const a = path.join(dir, 'a.txt');
     const graph = [`[0:v:0]fps=4,scale=160:-2,signalstats,scdet=threshold=10,metadata=print:file=${v}[vo]`];
     if (info.has_audio) graph.push(`[0:a:0]aresample=16000,asetnsamples=n=4000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=${a},silencedetect=noise=-35dB:d=0.6[ao]`);
-    const r = await runFfmpeg(['-t', String(seconds), '-i', file, '-filter_complex', graph.join(';'), '-map', '[vo]', ...(info.has_audio ? ['-map', '[ao]'] : []), '-f', 'null', '-'], { timeoutMs });
+    const r = await runFfmpeg(['-t', String(seconds), '-i', file, '-filter_complex', graph.join(';'), '-map', '[vo]', ...(info.has_audio ? ['-map', '[ao]'] : []), '-f', 'null', '-'], { timeoutMs, onProgress: onProgress ? (t) => onProgress(Math.min(0.9, (t / seconds) * 0.9)) : null });
     if (r.code !== 0) throw new VideoError(`The video could not be analysed: ${ffmpegError(r.stderr)}`, 422);
     const silences = [];
     for (const m of r.stderr.matchAll(/silence_(start|end): (-?\d+(?:\.\d+)?)/g)) {

@@ -1,0 +1,26 @@
+# Creates Skyfly's video worker on Render ("skyfly-video": Background Worker, Starter plan, about $7/month,
+# approved by the owner). Dry run unless the confirm input is exactly "create-video-worker". Never changes the
+# web service or the database; if the worker already exists it only reports its state.
+name: Video worker (Render)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: create-video-worker (Starter, ~$7/month) — anything else is a dry run
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Plan or create
+        run: node scripts/provision-video-worker.mjs ${{ inputs.confirm == 'create-video-worker' && '--apply' || '' }}
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

@@ -19,7 +19,8 @@ const meta = { calls: [], objects: {}, seq: 1000, failNext: {}, loseNext: {}, ac
 const metaServer = createServer(async (req, res) => {
   let raw = ''; for await (const c of req) raw += c;
   const u = new URL(req.url, 'http://x'); const token = (u.searchParams.get('access_token') ?? '').slice(0, 4); const p = u.pathname.replace(/^\/v\d+\.\d+/, '');
-  const body = raw ? JSON.parse(raw) : null;
+  const multipart = /multipart\/form-data/.test(req.headers['content-type'] ?? '');
+  const body = raw && !multipart ? JSON.parse(raw) : multipart ? { multipart: true, size: raw.length, name: /name="name"\r\n\r\n([^\r]*)/.exec(raw)?.[1] ?? null, hasSource: /name="source"; filename="[^"]+\.mp4"/.test(raw) } : null;
   meta.calls.push({ method: req.method, path: p, token, body, filtering: u.searchParams.get('filtering') });
   const send = (o, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
   const allowed = { tokA: '111111111', tokB: '222222222' }[token];
@@ -32,6 +33,7 @@ const metaServer = createServer(async (req, res) => {
     if (!o || o.account !== allowed) return send({ error: { message: 'Unsupported get request', code: 100 } }, 400);
     if (req.method === 'POST' && meta.failStatus === o.edge) { delete meta.failStatus; return send({ error: { message: 'Ad set is not ready', code: 100 } }, 400); }
     if (req.method === 'POST') { o.status = body.status; o.effective_status = body.status === 'ACTIVE' ? 'PENDING_REVIEW' : body.status; return send({ success: true }); }
+    if (o.edge === 'advideos') return send({ id: o.id, status: { video_status: meta.videoStatus ?? 'ready' } });
     return send({ id: o.id, name: o.name, status: o.status, effective_status: o.effective_status });
   }
   const m = /^\/act_(\d+)(\/[a-z_]+)?$/.exec(p);
@@ -41,6 +43,11 @@ const metaServer = createServer(async (req, res) => {
   if (edge === 'promote_pages') return send({ data: [{ id: `page${act}`, name: 'Glow Page', instagram_business_account: { id: `ig${act}`, username: 'glowng' } }] });
   if (edge === 'adspixels') return send({ data: [{ id: `px${act}`, name: 'Glow pixel', last_fired_time: new Date().toISOString() }] });
   if (edge === 'insights') return send({ data: [] });
+  if (req.method === 'POST' && edge === 'advideos') {
+    const id = String(meta.seq++);
+    meta.objects[id] = { id, edge, account: act, name: body.name, status: null, body };
+    return send({ id });
+  }
   if (req.method === 'POST' && ['campaigns', 'adsets', 'adimages', 'adcreatives', 'ads'].includes(edge)) {
     if (meta.failNext[edge]) { delete meta.failNext[edge]; return send({ error: { message: 'Invalid parameter', error_user_msg: 'The link is not valid', code: 100 } }, 400); }
     if (edge === 'adimages') return send({ images: { bytes: { hash: `hash${body.bytes.length}` } } });
@@ -83,7 +90,7 @@ const openaiServer = createServer(async (req, res) => {
 await Promise.all([metaServer, openaiServer].map((s) => new Promise((r) => s.listen(0, r))));
 
 const encryptionKey = randomBytes(32);
-const base = { metaGraphBase: `http://127.0.0.1:${metaServer.address().port}/v26.0`, encryptionKey };
+const base = { metaGraphBase: `http://127.0.0.1:${metaServer.address().port}/v26.0`, encryptionKey, metaVideoPollMs: 5 };
 const { pool, app: expressApp, config } = setup({ ...base, analyst: { apiKey: OPENAI_KEY, model: 'gpt-test', apiBase: `http://127.0.0.1:${openaiServer.address().port}`, timeoutMs: 3000, dailyLimit: 50 } });
 const noAi = setup(base);
 const app = expressApp.listen(0); const app2 = noAi.app.listen(0);
@@ -182,7 +189,7 @@ describe('plan → build (PAUSED) → launch', () => {
     const r = await post(ownerA, `${mb(A)}/plan`);
     planId = idOf(r);
     const page = await ownerA.get(`${mb(A)}/items/${planId}`).expect(200);
-    for (const s of ['Campaign plan', 'OUTCOME_SALES'.replace('OUTCOME_', ''), 'Purchase', 'https://glow.test/serum', 'Lagos women', 'Glow in 7 days', 'data-plan-errors', 'choose an image from the Creative Library']) assert.ok(page.text.includes(s), s);
+    for (const s of ['Campaign plan', 'OUTCOME_SALES'.replace('OUTCOME_', ''), 'Purchase', 'https://glow.test/serum', 'Lagos women', 'Glow in 7 days', 'data-plan-errors', 'choose an approved image (PNG or JPG) or approved video from the Creative Library']) assert.ok(page.text.includes(s), s);
     assert.match(page.text, /data-approve disabled/);
     const refused = await post(ownerA, `${mb(A)}/items/${planId}/approve`);
     assert.equal(refused.status, 400); assert.equal(posts('campaigns').length, 0);
@@ -335,5 +342,73 @@ describe('approved audience plan → paused build targeting', () => {
     assert.deepEqual(s.body.targeting.excluded_custom_audiences, [{ id: '23800000000001' }]);
     assert.ok(meta.calls.slice(callsBefore).every((x) => x.method !== 'POST' || !x.body?.status || x.body.status === 'PAUSED'), 'nothing activated');
     ai.audienceNames = null; ai.exclusionNames = null;
+  });
+});
+
+describe('approved videos in campaigns', () => {
+  let draftVideo; let approvedVideo; let planId;
+  test('only APPROVED videos reach the Media Buyer; a draft or another business\'s video cannot be used', async () => {
+    const ins = (status, name) => pool.query("INSERT INTO ad_creatives (business_id, kind, name, mime, size_bytes, data, review_status, format, duration_ms, width, height, poster) VALUES ($1, 'video', $2, 'video/mp4', 4, '\\x00000020', $3, '9x16', 6000, 1080, 1920, '\\xffd8ffe0') RETURNING id", [A, name, status]);
+    draftVideo = (await ins('draft', 'Draft cut.mp4')).rows[0].id;
+    approvedVideo = (await ins('approved', 'Glow 9x16.mp4')).rows[0].id;
+    const { planContext } = await import('../src/services/builder.js');
+    const ctx = await planContext(pool, A);
+    assert.deepEqual(ctx.videos.map((v) => String(v.id)), [String(approvedVideo)]);
+    assert.equal((await post(ownerA, `${mb(A)}/creatives/${draftVideo}/campaign-draft`)).status, 400);
+    assert.equal((await post(ownerB, `${mb(B)}/creatives/${approvedVideo}/campaign-draft`)).status, 400, "another business's video is not in its library");
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM ad_items WHERE body->>'creative_id' IS NOT NULL")).rows[0].n, 0);
+  });
+
+  test('a campaign draft is created from the approved video (no AI, nothing in Meta); a draft video cannot be swapped in', async () => {
+    const aiCalls = ai.requests.length; const metaPosts = meta.calls.filter((c) => c.method === 'POST').length;
+    const r = await post(ownerA, `${mb(A)}/creatives/${approvedVideo}/campaign-draft`);
+    planId = idOf(r);
+    const { rows: [it] } = await pool.query('SELECT status, ad_account_id, body FROM ad_items WHERE id = $1 AND business_id = $2', [planId, A]);
+    assert.equal(it.status, 'proposed'); assert.equal(it.ad_account_id, '111111111');
+    assert.equal(it.body.engine, 'skyfly'); assert.equal(it.body.plan.ad_sets[0].ads[0].creative_id, String(approvedVideo));
+    assert.equal(it.body.plan.objective, 'OUTCOME_SALES', 'the account has a pixel');
+    assert.deepEqual(it.body.check.errors, []);
+    assert.equal(ai.requests.length, aiCalls, 'no AI used'); assert.equal(meta.calls.filter((c) => c.method === 'POST').length, metaPosts, 'nothing created in Meta');
+    const page = await ownerA.get(`${mb(A)}/items/${planId}`).expect(200);
+    assert.match(page.text, new RegExp(`data-plan-video="${approvedVideo}"`)); assert.match(page.text, /from your approved creative \(no AI\)/);
+    assert.doesNotMatch(page.text, new RegExp(`<option value="${draftVideo}"`), 'draft videos are not offered');
+    await post(ownerA, `${mb(A)}/items/${planId}/plan`, { creative_id_0_0: String(draftVideo) });
+    const { rows: [bad] } = await pool.query('SELECT body FROM ad_items WHERE id = $1', [planId]);
+    assert.match(bad.body.check.errors.join(' '), /approved image .* or approved video/);
+    assert.equal((await post(ownerA, `${mb(A)}/items/${planId}/approve`)).status, 400, 'a plan with a draft video cannot be built');
+    await post(ownerA, `${mb(A)}/items/${planId}/plan`, { creative_id_0_0: String(approvedVideo) });
+  });
+
+  test('the owner approves the build: the video is uploaded to the business\'s own account and the ad is a PAUSED video ad', async () => {
+    const activations = meta.calls.filter((x) => x.method === 'POST' && x.body?.status === 'ACTIVE').length;
+    const r = await post(ownerA, `${mb(A)}/items/${planId}/approve`);
+    assert.match(r.headers.location, /done=built/);
+    const up = meta.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/advideos'));
+    assert.equal(up.length, 1); assert.equal(up[0].path, '/act_111111111/advideos'); assert.equal(up[0].token, 'tokA');
+    assert.ok(up[0].body.multipart && up[0].body.hasSource, 'sent as a file upload');
+    const cr = posts('adcreatives').at(-1).body.object_story_spec;
+    assert.ok(cr.video_data && !cr.link_data);
+    assert.equal(cr.video_data.call_to_action.value.link, 'https://glow.test');
+    assert.match(cr.video_data.image_hash, /^hash/); assert.ok(meta.objects[cr.video_data.video_id]);
+    const { rows: [b] } = await pool.query('SELECT status, steps FROM ad_builds WHERE ad_item_id = $1', [planId]);
+    assert.equal(b.status, 'built');
+    assert.ok(['video:', 'thumb:'].every((k) => b.steps.some((s) => s.key === `${k}${approvedVideo}` && s.status === 'done')));
+    assert.equal(posts('ads').at(-1).body.status, 'PAUSED');
+    assert.equal(meta.calls.filter((x) => x.method === 'POST' && x.body?.status === 'ACTIVE').length, activations, 'nothing launched: launch still needs the exact budget and LAUNCH');
+  });
+
+  test('a video Meta is still processing stops the build with a retry, without uploading it again', async () => {
+    meta.videoStatus = 'processing';
+    const p3 = idOf(await post(ownerA, `${mb(A)}/creatives/${approvedVideo}/campaign-draft`));
+    const before = meta.calls.filter((c) => c.path.endsWith('/advideos')).length;
+    const r = await post(ownerA, `${mb(A)}/items/${p3}/approve`);
+    assert.match(r.headers.location, /done=build_failed/);
+    const { rows: [b] } = await pool.query('SELECT id, error FROM ad_builds WHERE ad_item_id = $1', [p3]);
+    assert.match(b.error, /still processing/);
+    meta.videoStatus = 'ready';
+    await post(ownerA, `${mb(A)}/builds/${b.id}/retry`);
+    assert.equal((await pool.query('SELECT status FROM ad_builds WHERE id = $1', [b.id])).rows[0].status, 'built');
+    assert.equal(meta.calls.filter((c) => c.path.endsWith('/advideos')).length, before + 1, 'uploaded once');
+    await post(ownerA, `${mb(A)}/items/${p3}/reject`);
   });
 });

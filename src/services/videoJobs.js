@@ -2,7 +2,7 @@
 // separate background worker (src/worker.js) claims them one at a time, runs FFmpeg (src/video/) and saves the
 // result to the business's own library. Every query is scoped to the job's business: a job can only read and
 // write library items of the business that queued it (also enforced by composite foreign keys).
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { analyzeVideo } from '../video/analyze.js';
@@ -10,16 +10,41 @@ import { renderFormat, validateSpec, specCreativeIds, FORMATS } from '../video/r
 import { VideoError } from '../video/ffmpeg.js';
 
 export { VideoError };
+// Limits per business, so one business can never use up the worker or the database for the others:
+//   - at most 30 analyses and 30 renders a day, and at most 6 jobs waiting or running at once;
+//   - the worker takes the waiting job of the business whose last job started longest ago (fair turns);
+//   - its library (uploads and finished videos) may hold at most 500 MB.
 export const DAILY_LIMITS = { analyze: 30, render: 30 };
+export const MAX_ACTIVE_JOBS = 6;
+export const LIBRARY_LIMIT_BYTES = 500 * 1024 * 1024;
 export const WORKER_NAME = 'video';
-const STALE_MINUTES = 15; // a job "running" this long without finishing was cut off (worker restarted)
+// A running job reports progress (and refreshes locked_at) at least every 30 s; one silent for 3 minutes was cut
+// off (the worker restarted or crashed) and is put back in the queue once, then failed.
+const STALE_MINUTES = 3;
 const MAX_ATTEMPTS = 2;
+export const TEMP_PREFIX = 'skyfly-';
 const EXT = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav' };
 
 async function underDailyLimit(db, businessId, kind, adding = 1) {
-  const { rows: [r] } = await db.query("SELECT count(*)::int AS n FROM video_jobs WHERE business_id = $1 AND kind = $2 AND created_at > now() - interval '1 day'", [businessId, kind]);
-  if (r.n + adding > DAILY_LIMITS[kind]) {
+  const { rows: [r] } = await db.query(`SELECT count(*) FILTER (WHERE kind = $2 AND created_at > now() - interval '1 day')::int AS today,
+      count(*) FILTER (WHERE status IN ('queued', 'running'))::int AS active FROM video_jobs WHERE business_id = $1`, [businessId, kind]);
+  if (r.today + adding > DAILY_LIMITS[kind]) {
     throw new VideoError(`This business has reached today's limit of ${DAILY_LIMITS[kind]} video ${kind === 'analyze' ? 'analyses' : 'renders'}. Try again tomorrow.`, 429);
+  }
+  if (r.active + adding > MAX_ACTIVE_JOBS) {
+    throw new VideoError(`This business already has ${r.active} videos waiting or being processed (at most ${MAX_ACTIVE_JOBS} at a time). Wait for them to finish.`, 429);
+  }
+}
+
+// How much of its library allowance a business uses (uploads and finished videos).
+export async function libraryUsage(db, businessId) {
+  const { rows: [r] } = await db.query('SELECT coalesce(sum(size_bytes), 0)::bigint AS used FROM ad_creatives WHERE business_id = $1', [businessId]);
+  return { used: Number(r.used), limit: LIBRARY_LIMIT_BYTES };
+}
+export async function assertLibraryRoom(db, businessId, adding) {
+  const { used, limit } = await libraryUsage(db, businessId);
+  if (used + adding > limit) {
+    throw new VideoError(`This business's creative library is full (${Math.round(used / 1048576)} of ${Math.round(limit / 1048576)} MB used). Delete videos you no longer need first.`, 413);
   }
 }
 
@@ -102,8 +127,12 @@ export async function claimNextJob(pool) {
       error = CASE WHEN attempts >= $1 THEN 'The worker stopped while processing this video (tried ${MAX_ATTEMPTS} times).' ELSE error END,
       finished_at = CASE WHEN attempts >= $1 THEN now() ELSE NULL END, locked_at = NULL
     WHERE status = 'running' AND locked_at < now() - make_interval(mins => $2)`, [MAX_ATTEMPTS, STALE_MINUTES]);
-  const { rows: [job] } = await pool.query(`UPDATE video_jobs SET status = 'running', attempts = attempts + 1, started_at = now(), locked_at = now()
-    WHERE id = (SELECT id FROM video_jobs WHERE status = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`);
+  // Fair turns: the waiting job of the business whose last job started longest ago (never started: first).
+  const { rows: [job] } = await pool.query(`UPDATE video_jobs SET status = 'running', attempts = attempts + 1, started_at = now(), locked_at = now(),
+      progress = 0, progress_at = now(), error = NULL
+    WHERE id = (SELECT j.id FROM video_jobs j WHERE j.status = 'queued'
+      ORDER BY (SELECT max(x.started_at) FROM video_jobs x WHERE x.business_id = j.business_id) ASC NULLS FIRST, j.id
+      FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`);
   return job ?? null;
 }
 
@@ -120,9 +149,21 @@ async function materialise(pool, businessId, ids, dir) {
   return sources;
 }
 
+// Writes a running job's progress at most every 2 s (and keeps its lock fresh).
+function progressWriter(pool, job) {
+  let last = 0;
+  return (fraction) => {
+    const now = Date.now();
+    if (now - last < 2000) return;
+    last = now;
+    pool.query('UPDATE video_jobs SET progress = $2, progress_at = now(), locked_at = now() WHERE id = $1 AND status = \'running\'',
+      [job.id, Math.max(0, Math.min(1, Number(fraction) || 0))]).catch(() => {});
+  };
+}
+
 async function runAnalysis(pool, job, dir) {
   const sources = await materialise(pool, job.business_id, [job.creative_id], dir);
-  const r = await analyzeVideo(sources.get(String(job.creative_id)).path);
+  const r = await analyzeVideo(sources.get(String(job.creative_id)).path, { onProgress: progressWriter(pool, job) });
   const a = r.analysis;
   await pool.query(`UPDATE ad_creatives SET video_analysis = $3, analyzed_at = now(), poster = $4, contact_sheet = $5,
       duration_ms = $6, width = $7, height = $8 WHERE id = $1 AND business_id = $2`,
@@ -137,7 +178,8 @@ async function runRender(pool, job, dir) {
   await checkSpecSources(pool, job.business_id, spec);
   const ids = specCreativeIds(spec);
   const sources = await materialise(pool, job.business_id, [...new Set([...ids.video, ...ids.image, ...ids.audio])], dir);
-  const r = await renderFormat(spec, job.format, sources);
+  const r = await renderFormat(spec, job.format, sources, { onProgress: progressWriter(pool, job) });
+  await assertLibraryRoom(pool, job.business_id, r.video.length);
   const label = { '9x16': '9:16', '4x5': '4:5', '1x1': '1:1' }[job.format];
   const { rows: [saved] } = await pool.query(
     `INSERT INTO ad_creatives (business_id, kind, name, mime, size_bytes, data, notes, created_by, review_status, source_creative_id, concept_id, format, duration_ms, width, height, poster)
@@ -150,11 +192,11 @@ async function runRender(pool, job, dir) {
 
 // Processes one claimed job and records the result (done or failed, with a short reason).
 export async function processJob(pool, job, { log = console } = {}) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'skyfly-job-'));
+  const dir = await mkdtemp(path.join(os.tmpdir(), `${TEMP_PREFIX}job-`));
   const t0 = Date.now();
   try {
     const out = job.kind === 'analyze' ? await runAnalysis(pool, job, dir) : await runRender(pool, job, dir);
-    await pool.query("UPDATE video_jobs SET status = 'done', error = NULL, result_creative_id = $2, finished_at = now(), locked_at = NULL WHERE id = $1", [job.id, out.result_creative_id]);
+    await pool.query("UPDATE video_jobs SET status = 'done', error = NULL, result_creative_id = $2, progress = 1, progress_at = now(), finished_at = now(), locked_at = NULL WHERE id = $1", [job.id, out.result_creative_id]);
     log.log?.(`Video job ${job.id} (${job.kind}) done in ${Date.now() - t0} ms`);
     return { ...job, status: 'done', ...out };
   } catch (err) {
@@ -174,6 +216,30 @@ export async function processJob(pool, job, { log = console } = {}) {
     }
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+// The owner asks again for a job that failed: a new job for the same video / plan and format (the failed one is
+// kept as history). Counts towards the daily limit like any other job.
+export async function retryJob(pool, { businessId, jobId, userId = null }) {
+  const { rows: [j] } = await pool.query('SELECT * FROM video_jobs WHERE id = $1 AND business_id = $2', [jobId, businessId]);
+  if (!j) throw new VideoError('That job is not in this business.', 404);
+  if (j.status !== 'failed') throw new VideoError('Only a failed job can be tried again.', 409);
+  if (j.kind === 'analyze') return (await enqueueAnalysis(pool, { businessId, creativeId: j.creative_id, userId })).job;
+  const [n] = await enqueueRender(pool, { businessId, conceptId: j.concept_id, formats: [j.format], userId });
+  if (!n) throw new VideoError('This format is already waiting or being made.', 409);
+  return n;
+}
+
+// Removes temporary folders left behind by a worker that was stopped mid-job (they hold copies of videos).
+export async function cleanTempFiles({ olderThanMs = 60 * 60 * 1000, dir = os.tmpdir() } = {}) {
+  let removed = 0;
+  for (const name of await readdir(dir).catch(() => [])) {
+    if (!name.startsWith(TEMP_PREFIX)) continue;
+    const full = path.join(dir, name);
+    const st = await stat(full).catch(() => null);
+    if (st?.isDirectory() && Date.now() - st.mtimeMs > olderThanMs) { await rm(full, { recursive: true, force: true }); removed += 1; }
+  }
+  return removed;
 }
 
 export async function runNextJob(pool, opts) {
@@ -196,7 +262,12 @@ export async function workerStatus(pool) {
 export function startVideoWorker(pool, { pollMs = 3000, heartbeatMs = 30000, log = console, info = {} } = {}) {
   let stopping = false; let busy = null; let current = null;
   const status = { startedAt: new Date().toISOString(), processed: 0, failed: 0, lastJobAt: null };
-  const beat = () => heartbeat(pool, { ...info, ...status, busy: current }).catch((err) => log.error('Video worker heartbeat failed:', err.message));
+  const beat = () => {
+    if (current) pool.query("UPDATE video_jobs SET locked_at = now() WHERE id = $1 AND status = 'running'", [current.id]).catch(() => {});
+    return heartbeat(pool, { ...info, ...status, busy: current }).catch((err) => log.error('Video worker heartbeat failed:', err.message));
+  };
+  // Folders left by an earlier run that was stopped mid-job (none are in use at start).
+  cleanTempFiles({ olderThanMs: 0 }).then((n) => { if (n) log.log(`Video worker: removed ${n} leftover temporary folder(s)`); }).catch(() => {});
   const tick = async () => {
     if (stopping || busy) return;
     busy = (async () => {

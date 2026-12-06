@@ -283,6 +283,7 @@
         <button class="btn" type="submit" style="margin-top:10px">Upload</button>
       </form></div>
     <% if (videoWorker && !videoWorker.alive) { %><div class="notice" data-video-worker-off role="status"><strong>Video processing is not running right now.</strong> Videos you queue for analysis wait in line and are processed as soon as Skyfly's video worker is back<%= videoWorker.seenAt ? ` (last seen ${formatDate(videoWorker.seenAt)})` : '' %>.</div><% } %>
+    <div class="card" data-studio-link><strong>Creative Studio:</strong> turn your videos into finished ads (cuts, captions, logo, end card, music, 9:16 / 4:5 / 1:1) with Cloudy's ideas. <a class="btn secondary" href="<%= mbBase %>/studio">Open Creative Studio</a></div>
     <div class="card"><h2>Library</h2><% if (!creatives.length) { %><p class="muted">No creatives yet.</p><% } else { %>
       <div class="table-wrap"><table data-creatives><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Cloudy's review</th><th></th></tr></thead><tbody>
       <% const REVIEW = { draft: ['pending', 'Draft: waiting for your approval'], approved: ['confirmed', 'Approved'], rejected: ['cancelled', 'Rejected'] };

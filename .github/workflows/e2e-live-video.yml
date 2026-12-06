@@ -1,0 +1,46 @@
+# Live Creative Studio check on the deployed Skyfly, in the dedicated demo business "Skyfly Video Demo (test)"
+# with synthetic videos: upload → analysis → Cloudy's ideas → edit → render → download and verify the MP4s →
+# approval → Media Buyer campaign draft, plus isolation from another test business. The demo business has no
+# Meta ad account: nothing is created in Meta, launched or spent. Manual only.
+name: Live video studio check
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Verified Skyfly service address
+        required: true
+        default: https://getskyfly.com
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Upload, analyse, edit, render, verify, approve, draft a campaign (demo business only)
+        run: node test/e2e/live-video-studio.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+          OUT: video-evidence
+      - name: Evidence (exported videos, frames, screenshots)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-evidence
+          path: video-evidence
+          retention-days: 30
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
