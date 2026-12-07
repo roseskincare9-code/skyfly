@@ -11,6 +11,7 @@
 // Every tool reads and writes ONLY the business in ctx.businessId (loaded by ID, never from tool arguments).
 import { cloudyProvider, CloudyError } from './cloudy.js';
 import { performance, listConnections } from './metaAds.js';
+import { metaLoginReady } from './metaLogin.js';
 import { buyerQuality, buyerQualityForAI, daysAgo } from './buyerQuality.js';
 import { approvedResearch } from './research.js';
 import { approvedAudiencePlan } from './audiences.js';
@@ -49,10 +50,10 @@ export const CONNECTORS = {
   },
   meta_ads: {
     name: 'Meta Ads Manager', category: 'Marketing and advertising', auth: 'Facebook Login (OAuth) or a System User token, per business', defaultLevel: 'prepare',
-    status: async (pool, businessId) => {
+    status: async (pool, businessId, config) => {
       const accounts = await listConnections(pool, businessId);
       const sel = accounts.find((a) => a.selected) ?? accounts[0];
-      if (!sel) return { status: 'not_connected', detail: 'No Meta ad account connected (AI Media Buyer → Settings).' };
+      if (!sel) return { status: 'not_connected', detail: config && metaLoginReady(config) ? 'No Meta ad account connected. The owner connects it in AI Media Buyer → Advertising Settings → "Connect with Facebook" (also linked from Integrations).' : 'No Meta ad account connected. Facebook sign-in is not available yet (Skyfly\'s Meta app is not set up on the server), so the owner connects it in AI Media Buyer → Advertising Settings with a Meta System User token (also linked from Integrations).' };
       const expired = sel.token_expires_at && new Date(sel.token_expires_at) <= new Date();
       if (sel.status !== 'verified' || expired) return { status: 'needs_attention', detail: `Ad account act_${sel.ad_account_id} must be reconnected${sel.last_error ? `: ${sel.last_error}` : ''}.`, verified_at: sel.verified_at };
       return { status: 'connected', detail: `${sel.ad_account_name ?? 'Ad account'} (act_${sel.ad_account_id})${accounts.length > 1 ? ` + ${accounts.length - 1} more` : ''}`, verified_at: sel.verified_at };
@@ -120,13 +121,13 @@ export const PLANNED = [
   { key: 'crm', name: 'CRM (HubSpot and others)', category: 'Business operations', requires: 'A developer app per CRM (OAuth).' },
 ];
 
-export async function connectorStatuses(pool, businessId) {
+export async function connectorStatuses(pool, businessId, config = null) {
   const { rows } = await pool.query('SELECT connector, level FROM cloudy_permissions WHERE business_id = $1', [businessId]);
   const set = Object.fromEntries(rows.map((r) => [r.connector, r.level]));
   const out = [];
   for (const [key, c] of Object.entries(CONNECTORS)) {
     let st;
-    try { st = await c.status(pool, businessId); } catch (err) { st = { status: 'needs_attention', detail: `Status check failed: ${err.message}` }; }
+    try { st = await c.status(pool, businessId, config); } catch (err) { st = { status: 'needs_attention', detail: `Status check failed: ${err.message}` }; }
     out.push({ key, name: c.name, category: c.category, auth: c.auth, level: set[key] ?? c.defaultLevel, ...st });
   }
   return out;
@@ -266,7 +267,7 @@ const TOOLS = [
     name: 'connections_status', agent: 'cloudy', connector: 'skyfly', level: 'read',
     description: 'Which accounts are connected (verified), which need attention and which are not available yet, with Cloudy\'s permission level for each.',
     inputSchema: { type: 'object', properties: {} },
-    run: async ({ pool, businessId }) => ({ connected: await connectorStatuses(pool, businessId), not_available_yet: PLANNED.map((p) => ({ name: p.name, requires: p.requires })) }),
+    run: async ({ pool, config, businessId }) => ({ connected: await connectorStatuses(pool, businessId, config), not_available_yet: PLANNED.map((p) => ({ name: p.name, requires: p.requires })) }),
   },
   {
     name: 'create_task', agent: 'operations', connector: 'skyfly', level: 'prepare',
@@ -455,7 +456,7 @@ export async function callTool(ctx, name, rawArgs = {}) {
   const level = await levelFor(pool, businessId, tool.connector);
   if (RANK[level] < RANK[tool.level]) return refuse(`Cloudy's permission for ${CONNECTORS[tool.connector].name} is "${level}"; this needs "${tool.level}". The owner can change it in Cloudy Command Center → Connections.`);
   if (tool.connector !== 'skyfly') {
-    const st = await CONNECTORS[tool.connector].status(pool, businessId);
+    const st = await CONNECTORS[tool.connector].status(pool, businessId, ctx.config);
     if (st.status !== 'connected') return refuse(`${CONNECTORS[tool.connector].name} is not connected: ${st.detail}`);
   }
   try {
@@ -528,7 +529,7 @@ export async function direct(pool, config, { businessId, userId, message }) {
   if (!q) throw new CloudyError('Type an instruction for Cloudy.');
   const ctx = { pool, config, businessId, userId, source: 'chat' };
   const b = await one(pool, 'SELECT name, currency, timezone FROM businesses WHERE id = $1', [businessId]);
-  const connections = await connectorStatuses(pool, businessId);
+  const connections = await connectorStatuses(pool, businessId, config);
   const system = `${DIRECTOR_RULES}\n\nBusiness: ${b.name} (currency ${b.currency}, time zone ${b.timezone}). Today: ${new Date().toISOString().slice(0, 10)}.\nConnections now: ${JSON.stringify(connections.map((c) => ({ key: c.key, name: c.name, status: c.status, permission: c.level })))}\nNot available yet: ${PLANNED.map((p) => p.name).join(', ')}.`;
   const tools = TOOLS;
   const { rows: history } = await pool.query("SELECT role, content FROM ad_messages WHERE business_id = $1 AND topic = 'director' ORDER BY id DESC LIMIT 8", [businessId]);

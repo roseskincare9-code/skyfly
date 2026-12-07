@@ -2,6 +2,7 @@
 // advertising profile, its own Meta account's live numbers, its creative library and its own conversation),
 // loaded by business ID here, so one business's data can never reach another business's answer.
 // Cloudy recommends and drafts; it never spends money, activates anything or changes live campaigns.
+import { metaLoginReady } from './metaLogin.js';
 import { performance, listConnections } from './metaAds.js';
 import { analystReady, latestAnalysis } from './analyst.js';
 import { buyerQuality, buyerQualityForAI, daysAgo } from './buyerQuality.js';
@@ -52,7 +53,11 @@ async function context(pool, config, businessId) {
   // An account that is connected but whose token Meta no longer accepts (revoked, expired, password changed) is
   // described as such, so Cloudy tells the owner to RECONNECT it rather than to "connect a Meta account".
   const expired = sel?.token_expires_at && new Date(sel.token_expires_at) <= new Date();
-  const perf = !sel ? { connected: false }
+  // Where and how the owner connects one, as it really is on this server (Facebook Login only when Skyfly's Meta
+  // app is set up), so Cloudy never points to a button that does not work.
+  const perf = !sel ? { connected: false, how_to_connect: metaLoginReady(config)
+    ? 'The business owner opens AI Media Buyer → Advertising Settings (also linked from Integrations → Meta Ads Manager) and clicks "Connect with Facebook", then picks the ad account.'
+    : 'Facebook sign-in is NOT available yet: Skyfly\'s Meta app is not set up on the server, so the "Connect with Facebook" button is switched off. The business owner can connect now with a Meta System User token in AI Media Buyer → Advertising Settings (also linked from Integrations → Meta Ads Manager).' }
     : sel.status !== 'verified' || expired ? { connected: true, error: `Ad account act_${sel.ad_account_id} is connected but needs to be reconnected (${expired ? 'its Facebook Login access expired' : sel.last_error || 'Meta no longer accepts its token'}); no advertising data can be read until the owner reconnects it in Advertising Settings.` }
       : await performance(pool, config, businessId, 'last_7d', sel.ad_account_id);
   const today = perf.connected && !perf.error ? await performance(pool, config, businessId, 'today', sel.ad_account_id) : null;
@@ -87,7 +92,7 @@ async function context(pool, config, businessId) {
     creative_library: creatives.map((c) => ({ id: c.id, kind: c.kind, name: c.name, notes: c.notes, review: c.ai_review?.slice(0, 400) ?? null })),
     selected_ad_account: sel ? { id: sel.ad_account_id, name: sel.ad_account_name, currency: sel.currency, facebook_page: sel.page_name, pixel: sel.pixel_id } : null,
     other_connected_ad_accounts: accounts.filter((a) => a !== sel).map((a) => ({ id: a.ad_account_id, name: a.ad_account_name })),
-    meta_ads: perf.connected ? (perf.error ? { connected: true, error: perf.error } : { last_7_days: perf, today: today?.error ? { error: today.error } : today?.totals }) : 'No Meta ad account connected: no advertising data is available.',
+    meta_ads: perf.connected ? (perf.error ? { connected: true, error: perf.error } : { last_7_days: perf, today: today?.error ? { error: today.error } : today?.totals }) : `No Meta ad account connected: no advertising data is available. How to connect: ${perf.how_to_connect}`,
   };
 }
 

@@ -316,3 +316,48 @@ test('connection health: if Meta refuses the Page\'s Instagram field, the Page i
   assert.equal(h2.capabilities.instagram, true);
 });
 
+
+// The connection must be findable where owners look for it: Integrations lists "Meta Ads Manager" with its REAL
+// state and links to the Advertising Settings section that holds the Connect with Facebook button.
+test('Integrations lists Meta Ads Manager with its real state and links to the connect button; never another business\'s account', async () => {
+  const ownerC = await signUp(on.app, { name: 'Owner C', email: 'c@fresh.test', business: 'Fresh Shop' });
+  const C = (await pool.query("SELECT id FROM businesses WHERE name = 'Fresh Shop'")).rows[0].id;
+  // Facebook Login switched on, nothing connected yet.
+  const pageC = await ownerC.get(`/businesses/${C}/integrations`).expect(200);
+  assert.match(pageC.text, /<a class="card"[^>]*href="\/businesses\/\d+\/media-buyer\?tab=settings#meta-connection"[^>]*data-integration="meta-ads" data-meta-state="not_connected" data-meta-login="on"/);
+  assert.match(pageC.text, /Meta Ads Manager/);
+  assert.match(pageC.text, /Connect with Facebook in AI Media Buyer → Advertising Settings/);
+  assert.doesNotMatch(pageC.text, /No ad-account login is ever needed/);
+  assert.doesNotMatch(pageC.text, /111111111/, 'no other business\'s ad account');
+  // The link lands on the section with the working Connect with Facebook button.
+  const settings = await ownerC.get(`/businesses/${C}/media-buyer?tab=settings`).expect(200);
+  assert.match(settings.text, /id="meta-connection"/);
+  assert.match(settings.text, /<button class="btn" type="submit"  data-fb-start>Connect with Facebook/);
+  // Business A (connected earlier in this file) shows its own connected account.
+  const pageA = await ownerA.get(`/businesses/${A}/integrations`).expect(200);
+  assert.match(pageA.text, /data-meta-state="connected"/);
+  assert.match(pageA.text, /act_(111111111|999999999)/);
+  // Another business's Integrations page cannot be opened.
+  assert.ok([403, 404].includes((await ownerC.get(`/businesses/${A}/integrations`)).status));
+  // Without Skyfly's Meta app on the server, the card says so and points to the System User token form instead.
+  const agent = request.agent(off.app);
+  const _csrf = await csrfToken(agent, '/login');
+  await agent.post('/login').type('form').send({ _csrf, email: 'c@fresh.test', password: 'correct-horse-battery' }).expect(302);
+  const offPage = await agent.get(`/businesses/${C}/integrations`).expect(200);
+  assert.match(offPage.text, /data-meta-state="not_connected" data-meta-login="off"/);
+  assert.match(offPage.text, /Facebook sign-in is not available yet: Skyfly's Meta app is not set up on the server/);
+  assert.match(offPage.text, /System User token/);
+});
+
+test('Cloudy\'s connection status tells the owner where to connect Meta, matching what the server can really do', async () => {
+  const { connectorStatuses } = await import('../src/services/director.js');
+  const C = (await pool.query("SELECT id FROM businesses WHERE name = 'Fresh Shop'")).rows[0].id;
+  const withLogin = (await connectorStatuses(pool, C, on.config)).find((c) => c.key === 'meta_ads');
+  assert.equal(withLogin.status, 'not_connected');
+  assert.match(withLogin.detail, /AI Media Buyer → Advertising Settings → "Connect with Facebook"/);
+  const withoutLogin = (await connectorStatuses(pool, C, off.config)).find((c) => c.key === 'meta_ads');
+  assert.match(withoutLogin.detail, /Facebook sign-in is not available yet .* System User token/);
+  assert.doesNotMatch(withoutLogin.detail, /AI Media Buyer → Settings\b/);
+  const connected = (await connectorStatuses(pool, A, on.config)).find((c) => c.key === 'meta_ads');
+  assert.equal(connected.status, 'connected');
+});

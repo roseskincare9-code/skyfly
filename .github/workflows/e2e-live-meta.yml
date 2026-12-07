@@ -1,0 +1,46 @@
+# Live check of the Meta Ads Manager connection path as an owner sees it, in the demo business "Skyfly Video Demo
+# (test)" (no Meta ad account): Integrations → Meta Ads Manager → Advertising Settings → Connect with Facebook (up to
+# Meta's dialog address, never followed), the OAuth callback's refusals, Cloudy's description, and isolation from
+# another test business. Nothing in Meta is read, created, changed, launched or spent. Manual only.
+name: Live Meta connection check
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Verified Skyfly service address
+        required: true
+        default: https://getskyfly.com
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Integrations → Advertising Settings → Connect with Facebook (demo business only)
+        run: node test/e2e/live-meta-connection.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+          OUT: meta-evidence
+      - name: Evidence (screenshots, evidence.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meta-evidence
+          path: meta-evidence
+          retention-days: 30
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

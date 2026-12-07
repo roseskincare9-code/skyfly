@@ -21,6 +21,8 @@ import { adminVerified } from '../lib/adminSession.js';
 import { workspaceAccess, subscriptionState, expireSubscriptions, platformSettings, can } from '../services/tenancy.js';
 import { teamRoutes } from './team.js';
 import { mediaBuyerRoutes } from './mediaBuyer.js';
+import { listConnections } from '../services/metaAds.js';
+import { metaLoginReady } from '../services/metaLogin.js';
 import { PLANS } from '../lib/plans.js';
 import { billingReady, startCheckout, BillingError } from '../services/billing.js';
 import { checkoutRoutes } from './checkouts.js';
@@ -214,7 +216,22 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
       return res.status(err.status).render('subscription', { active: 'subscription', payments, billingOn: billingReady(config), isOwner: true, outcome: null, error: err.message });
     }
   }));
-  scoped.get('/integrations', need('integrations'), (req, res) => res.render('integrations', { active: 'integrations' }));
+  // Integrations also lists the Meta Ads Manager connection (it lives in AI Media Buyer → Advertising Settings),
+  // with its real state: connected account, needs reconnection, or not connected, and whether Facebook Login is
+  // switched on on this server. Names and status only; tokens never leave the database.
+  scoped.get('/integrations', need('integrations'), asyncHandler(async (req, res) => {
+    const accounts = await listConnections(pool, req.business.id);
+    const sel = accounts.find((a) => a.selected) ?? accounts[0] ?? null;
+    const expired = sel?.token_expires_at && new Date(sel.token_expires_at) <= new Date();
+    const meta = {
+      state: !sel ? 'not_connected' : sel.status !== 'verified' || expired ? 'reconnect' : 'connected',
+      account: sel ? { id: sel.ad_account_id, name: sel.ad_account_name ?? null, via: sel.connected_via ?? null } : null,
+      more: Math.max(0, accounts.length - 1),
+      loginReady: metaLoginReady(config),
+      canOpen: can(req.role, 'marketing'),
+    };
+    res.render('integrations', { active: 'integrations', meta, isOwner: req.role === 'owner' });
+  }));
 
   router.use('/businesses/:businessId', scoped);
   // Readable address by business name, e.g. /b/larose-nigeria/google-sheets → /businesses/<id>/google-sheets.

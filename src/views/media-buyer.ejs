@@ -332,7 +332,7 @@
   <% } %>
 
   <% if (tab === 'settings') { const p = profile; %>
-    <div class="card"><h2>Meta ad accounts (this business's own)</h2>
+    <div class="card" id="meta-connection" data-meta-connection><h2>Meta ad accounts (this business's own)</h2>
       <% if (!accounts.length) { %><p class="muted">No ad account connected yet.</p><% } else { %>
       <div class="table-wrap"><table data-accounts><thead><tr><th>Ad account</th><th>Status</th><th>Facebook Page</th><th>Pixel / dataset</th><th>Token</th><th></th></tr></thead><tbody>
       <% accounts.forEach((a) => { %><tr data-account="<%= a.ad_account_id %>">

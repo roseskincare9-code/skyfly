@@ -14,7 +14,7 @@ export function directorRoutes({ pool, config }) {
   async function render(req, res, { error = null, notice = null, steps = null, status = 200 } = {}) {
     const b = req.business.id;
     const [connections, pending, summary, { rows: activity }, { rows: messages }, { rows: agentUse }, { rows: [running] }] = await Promise.all([
-      connectorStatuses(pool, b), pendingWork(pool, b), periodSummary(pool, b, 7),
+      connectorStatuses(pool, b, config), pendingWork(pool, b), periodSummary(pool, b, 7),
       pool.query('SELECT source, agent, tool, level, outcome, summary, created_at FROM cloudy_activity WHERE business_id = $1 ORDER BY id DESC LIMIT 25', [b]),
       pool.query("SELECT role, content, created_at FROM ad_messages WHERE business_id = $1 AND topic = 'director' ORDER BY id DESC LIMIT 6", [b]),
       pool.query("SELECT agent, count(*)::int AS n FROM cloudy_activity WHERE business_id = $1 AND created_at > now() - interval '30 days' GROUP BY agent", [b]),
