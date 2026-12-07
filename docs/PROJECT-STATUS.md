@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-06 (functionality verification audit). Production commit `82b531c`. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-08 (public-launch, mobile and store-preparation phases). Production commit: see the latest section. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -314,6 +314,22 @@ The owner found no Meta / Facebook Ads Manager entry on the Integrations page. C
 3. While the app is in Development mode, only people with a role on the app (admins, developers, testers) can sign in. That is enough for La Rose's owner to connect La Rose's own ad account. Other businesses need **App Review** for `ads_management`, `ads_read`, `business_management`, `pages_show_list` and `pages_read_engagement`, plus Business Verification.
 4. Alternatively, connect La Rose today with a System User token on Advertising Settings. This needs no review of Skyfly's app. The token is generated for a system user in La Rose's own Business Manager that has access to the ad account; Meta requires an app in that Business Manager for this, which can be La Rose's own.
 5. After either step, re-run "Live Meta connection check": it then verifies the start up to Meta's dialog. Then run the read-only "Media Buyer validation" against the connected account to prove Cloudy reads real campaign data. That validation previously could not run because it uses a Render one-off job, which the free web plan does not offer. Whether it can run from the paid video worker has not been tried.
+
+## Public launch preparation, mobile app and stores (7–8 Dec 2026)
+
+Status words: **built** (code written) · **tested** (automated tests pass) · **merged** (on `main`) ·
+**deployed** (live on Render) · **verified live** (checked on https://getskyfly.com by a workflow).
+
+| Phase | Work | Built | Tested | Merged | Deployed | Verified live |
+|---|---|---|---|---|---|---|
+| 1 Paystack configuration | Live key ignored until `PAYSTACK_LIVE_APPROVED=yes`; admin shows mode and last 4 characters only; owner steps in `docs/paystack-key-setup.md` (key set only through the existing GitHub-secret workflow; no in-app key form, see doc for why) | ✅ | ✅ 5 new tests + billing suites | ✅ PR #141 `65ed0d1` | ✅ | ✅ deploy check 24/24. **Key itself not set yet** (owner) |
+| 2 Email and bot protection | Branded email layout (verification, reset, password changed), "workspace ready" email, Turnstile on forgot-password; setup in `docs/email-bot-setup.md` | ✅ | ✅ 5 new tests (stand-in Resend, simulated Turnstile) | ✅ PR #142 `cf6582d` | ✅ | ✅ deploy check 24/24. **No real email sent / no real Turnstile yet**: needs `RESEND_API_KEY` + `CLOUDFLARE_API_TOKEN` (owner) |
+| 3 Registration journey | `test/e2e/journey.e2e.js`: register → bot check → verification email → verify → log in → onboarding (abandon and resume) → six agents → permission → integrations → plan → Paystack checkout (test mode) → dashboard; invalid email, duplicate, failed bot check, expired link, password recovery, session persistence, isolation; Pixel 7, iPhone 13, desktop; CI in Chromium **and WebKit** | ✅ | ✅ all checks on Pixel 7, iPhone 13 and desktop (Chromium, local); full suite 909 tests, 2 inventory tests updated for the new page and table | PR #143 | — | **Not yet live**: public sign-up stays closed until the email and bot keys are set; then run it against production in a "(test)" business |
+| 4 Functionality audit A–W | `docs/functional-audit-2026-12-08.md`: classification of every area, 7 findings (3 fixed, 1 mitigated, 3 need decisions) | ✅ | — | PR #143 | — | Based on the live runs of 5–7 Dec plus today's tests |
+| 5 Mobile API + branding | `/api/v1` (off unless `MOBILE_API_ENABLED=yes`): per-device rotating tokens, reuse detection, same roles/isolation/plan gate, no Super Admin; business branding (name, profile line, colours with contrast check, logo with real type check) on web and app | ✅ | ✅ 20 API + 5 branding tests | PR #143 | — | **Off in production** until you approve `MOBILE_API_ENABLED=yes` |
+| 5 Mobile app | `mobile/`: Expo SDK 58, native screens (sign-in, dashboard, orders + status, Cloudy, account: businesses, tools, plan, devices, deletion), push registration, Skyfly icons, EAS profiles | ✅ | ✅ typecheck, 6 unit tests, config, Android + iOS bundle; CI `mobile-ci.yml` | PR #144 | n/a | **Not run on a device yet** (needs Expo account; store accounts for TestFlight / Play internal) |
+| 6 Store preparation | `docs/store-readiness.md` (identity, accounts, signing, tracks, listing drafts, privacy declarations, review prep) and `docs/mobile-white-label.md` (branded apps under each customer's own accounts) | ✅ docs | — | PR #144 | — | Nothing submitted, no paid account opened |
+| 7 Meta | `docs/meta-integration-report.md` | ✅ docs | — | PR #144 | — | ⛔ No Meta app exists; nothing verified against real Meta |
 
 ## What is live and what still needs the owner
 
