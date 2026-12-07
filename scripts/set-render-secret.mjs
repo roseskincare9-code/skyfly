@@ -8,7 +8,7 @@
 // It never prints, writes or returns the value: only its name, length and status codes.
 const API = 'https://api.render.com/v1';
 const SERVICE_ID = 'srv-db8dgdhsrm7s73e959qg';
-const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN'];
+const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN', 'PAYSTACK_SECRET_KEY'];
 const NAME = String(process.env.SECRET_NAME ?? '');
 const VALUE = String(process.env.SECRET_VALUE ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,6 +29,8 @@ async function providerCheck(name, value) {
   if (name === 'OPENAI_API_KEY') return { provider: 'OpenAI', status: await get('https://api.openai.com/v1/models', { Authorization: `Bearer ${value}` }) };
   if (name === 'ANTHROPIC_API_KEY') return { provider: 'Anthropic', status: await get('https://api.anthropic.com/v1/models', { 'x-api-key': value, 'anthropic-version': '2023-06-01' }) };
   if (name === 'RESEND_API_KEY') return { provider: 'Resend', status: await get('https://api.resend.com/domains', { Authorization: `Bearer ${value}` }) };
+  // Paystack: lists one transaction with the key (read-only); 401 means the key is wrong.
+  if (name === 'PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/transaction?perPage=1', { Authorization: `Bearer ${value}` }) };
   if (name === 'CLOUDFLARE_API_TOKEN') return { provider: 'Cloudflare', status: await get('https://api.cloudflare.com/client/v4/user/tokens/verify', { Authorization: `Bearer ${value}` }) };
   return null;
 }
@@ -38,6 +40,12 @@ if (!ALLOWED.includes(NAME)) throw new Error(`Not an allowed name: ${NAME || '(e
 if (!VALUE) {
   console.log(`MISSING: there is no GitHub Actions secret named ${NAME} (Settings → Secrets and variables → Actions → New repository secret; the name must be exactly ${NAME}). Nothing was changed.`);
   process.exit(1);
+}
+// Paystack: only a TEST secret key may be set here. Live billing needs the owner's explicit approval and a
+// separate, deliberate change; a public key (pk_…) is not what the server needs.
+if (NAME === 'PAYSTACK_SECRET_KEY') {
+  if (/^sk_live_/.test(VALUE)) { console.log('REFUSED: this is a Paystack LIVE secret key. Only a test key (sk_test_…) can be set until live billing is approved. Nothing was changed.'); process.exit(1); }
+  if (!/^sk_test_[A-Za-z0-9]+$/.test(VALUE)) { console.log(`REFUSED: PAYSTACK_SECRET_KEY must be the Paystack TEST secret key (starts with "sk_test_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`); process.exit(1); }
 }
 if (/\s/.test(VALUE)) throw new Error(`${NAME} contains spaces or line breaks; save it again without them. Nothing was changed.`);
 // Shape hints only (never the value): help the owner fix a mis-pasted secret. The provider decides validity.

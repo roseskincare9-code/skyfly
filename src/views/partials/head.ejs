@@ -60,6 +60,8 @@
     .side-art p { margin:4px 0 0; font-family:"Playfair Display", Georgia, serif; color:#8A2650; font-size:14px; }
 
     /* ---------- top bar ---------- */
+    .sub-banner { margin:12px 28px 0 calc(var(--side) + 28px); padding:10px 14px; border-radius:12px; background:#FFF4DC; border:1px solid #F0D58C; color:#5C4200; font-size:14px; }
+    .sub-banner a { font-weight:600; margin-left:6px; }
     .topbar { position:sticky; top:0; z-index:30; display:flex; align-items:center; gap:12px; height:68px; padding:0 28px; margin-left:var(--side);
               background:rgba(255,248,245,.82); backdrop-filter:saturate(1.4) blur(10px); -webkit-backdrop-filter:saturate(1.4) blur(10px); border-bottom:1px solid var(--line); }
     .top-title { font-weight:600; flex:1; }
@@ -192,6 +194,7 @@
       .nav-scrim { position:fixed; inset:0; z-index:35; background:rgba(43,34,41,.35); opacity:0; pointer-events:none; transition:opacity .2s; }
       .nav-toggle:checked ~ .nav-scrim { opacity:1; pointer-events:auto; }
       .topbar { margin-left:0; padding:0 14px; gap:8px; }
+      .sub-banner { margin:10px 14px 0; }
       .menu-btn { display:grid; }
       .sidebar ~ main { margin-left:0; padding:18px 14px 40px; }
       .two { grid-template-columns:1fr; }

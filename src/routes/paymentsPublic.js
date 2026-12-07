@@ -3,7 +3,7 @@
 // the gateway server-to-server (Stripe session / PayPal capture) and only that answer counts.
 import express, { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
-import { verifyWebhook as verifyPaystack, applyPayment as applyPlanPayment } from '../services/billing.js';
+import { verifyWebhook as verifyPaystack, applyPayment as applyPlanPayment, refundPayment as refundPlanPayment } from '../services/billing.js';
 import {
   stripe, paypal, markPaid, markFailed, markRefunded, checkTransaction, capturePaypal, startPayment, firstDelivery, noteOutcome, PaymentError,
 } from '../services/payments.js';
@@ -24,6 +24,14 @@ export function paymentWebhookRoutes({ pool, config, onPaid = null }) {
     if (['charge.success', 'charge.failed'].includes(event.event) && typeof tx.reference === 'string' && tx.reference.startsWith('SKY-SUB-')) {
       const r = await applyPlanPayment(pool, { ...tx, status: event.event === 'charge.success' ? tx.status : 'failed' }, { source: 'Paystack webhook (signature verified)' });
       return res.json({ received: true, outcome: r.outcome });
+    }
+    // Refunds: only a processed refund changes anything (pending / failed refunds are informational).
+    if (event.event === 'refund.processed') {
+      const ref = tx.transaction_reference ?? tx.transaction?.reference;
+      if (typeof ref === 'string' && ref.startsWith('SKY-SUB-')) {
+        const r = await refundPlanPayment(pool, { reference: ref, amountMinor: tx.amount, source: 'Paystack webhook (signature verified)' });
+        return res.json({ received: true, outcome: r.outcome });
+      }
     }
     return res.json({ received: true, outcome: 'ignored' });
   }));

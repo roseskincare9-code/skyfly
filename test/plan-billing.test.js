@@ -28,6 +28,7 @@ const mock = createServer(async (req, res) => {
   }
   const v = /^\/transaction\/verify\/(.+)$/.exec(p);
   if (v) { const t = ps.tx[decodeURIComponent(v[1])]; return t ? send({ status: true, message: 'Verification successful', data: { ...t, paid_at: t.status === 'success' ? new Date().toISOString() : null, gateway_response: t.status === 'failed' ? 'Declined' : 'Approved' } }) : send({ status: false, message: 'Transaction reference not found' }, 400); }
+  if (p === '/transaction' && req.method === 'GET') return send({ status: true, data: [] });
   send({ status: false, message: 'not mocked' }, 404);
 });
 await new Promise((r) => mock.listen(0, r));
@@ -42,7 +43,8 @@ globalThis.fetch = async (url, opts) => {
 
 const SECRET = 'sk_test_skyfly_platform';
 const notifyEmail = { provider: 'resend', apiKey: 're_test_not_real_000', fromEmail: 'no-reply@skyfly.test', fromName: 'Skyfly' };
-const { pool, config, app: expressApp } = setup({ payments: { paystack: { secretKey: SECRET, mode: 'test', apiBase: PS } }, notifyEmail });
+// The stand-in Paystack plays the LIVE mode here (real businesses can pay); test mode is covered at the end.
+const { pool, config, app: expressApp } = setup({ payments: { paystack: { secretKey: SECRET, mode: 'live', apiBase: PS } }, notifyEmail });
 const off = setup({ allowedOrigins: [] });
 const app = expressApp.listen(0);
 const offApp = off.app.listen(0);
@@ -247,5 +249,120 @@ describe('expiry alerts for the Super Admin', () => {
       seen.push(...(await remindSubscriptions(pool, config)).filter((r) => r.business === A).map((r) => r.threshold));
     }
     assert.deepEqual(seen, ['14d', '7d', '3d', '0d']);
+  });
+});
+
+describe('test mode, refunds and expiry warnings', () => {
+  let T; let ownerT;
+  before(async () => {
+    ownerT = await signUp(app, { name: 'Owner T', email: 'owner@billing-test.test', business: 'Billing Check (test)' });
+    T = await sql1("SELECT id FROM businesses WHERE name = 'Billing Check (test)'");
+  });
+  const withMode = async (mode, fn) => { const was = config.payments.paystack.mode; config.payments.paystack.mode = mode; try { return await fn(); } finally { config.payments.paystack.mode = was; } };
+
+  test('Paystack TEST mode: a real business cannot start a payment (nothing recorded, Paystack not called); its page says so', async () => {
+    await withMode('test', async () => {
+      await pool.query("UPDATE businesses SET subscription_status = 'trial', subscription_expires_on = current_date + 5 WHERE id = $1", [A]);
+      const rows = await sql1('SELECT count(*)::int FROM subscription_payments WHERE business_id = $1', [A]);
+      const calls = ps.calls.length;
+      const r = await checkout(ownerA, A, 'business_pro');
+      assert.equal(r.status, 409);
+      assert.match(r.text, /being tested and is not open to businesses yet/);
+      assert.equal(await sql1('SELECT count(*)::int FROM subscription_payments WHERE business_id = $1', [A]), rows);
+      assert.equal(ps.calls.length, calls);
+      const page = await ownerA.get(`/businesses/${A}/subscription`).expect(200);
+      assert.match(page.text, /data-billing-off/); assert.doesNotMatch(page.text, /data-pay=/);
+      assert.match((await request(app).get('/pricing')).text, /data-billing-off/, 'pricing does not advertise test-mode payment');
+    });
+  });
+
+  test('Paystack TEST mode: a labelled test business pays with a test card and is activated; the page warns it is test mode', async () => {
+    await withMode('test', async () => {
+      const page = await ownerT.get(`/businesses/${T}/subscription`).expect(200);
+      assert.match(page.text, /data-billing-test/); assert.match(page.text, /data-pay="business_pro"/);
+      assert.equal((await checkout(ownerT, T, 'business_pro')).status, 303);
+      const ref = await lastRef(T);
+      assert.equal(await sql1('SELECT mode FROM subscription_payments WHERE reference = $1', [ref]), 'test');
+      ps.tx[ref].status = 'success';
+      const r = await hook({ event: 'charge.success', data: { ...ps.tx[ref] } });
+      assert.equal(r.body.outcome, 'activated');
+      assert.equal((await biz(T)).subscription_status, 'active');
+    });
+  });
+
+  test('a test-mode payment confirmed for a real business (e.g. created before the rule) never activates it', async () => {
+    await pool.query("UPDATE businesses SET subscription_status = 'trial', plan = NULL, subscription_expires_on = current_date + 5 WHERE id = $1", [A]);
+    const ref = `SKY-SUB-${A}-AAAAAAAAAAAA`;
+    await pool.query("INSERT INTO subscription_payments (business_id, plan, amount_minor, currency, mode, reference, status) VALUES ($1, 'business_pro', 19900000, 'NGN', 'test', $2, 'pending')", [A, ref]);
+    const before = await biz(A);
+    const r = await hook({ event: 'charge.success', data: { reference: ref, amount: 19900000, currency: 'NGN', status: 'success' } });
+    assert.equal(r.body.outcome, 'test_mode_refused');
+    assert.deepEqual(await biz(A), before);
+    assert.equal(await sql1('SELECT status FROM subscription_payments WHERE reference = $1', [ref]), 'failed');
+  });
+
+  test('a full refund (signed webhook) removes the paid month; repeated refund events change nothing more', async () => {
+    await pool.query("UPDATE businesses SET subscription_status = 'trial', plan = NULL, subscription_expires_on = current_date + 2 WHERE id = $1", [A]);
+    await checkout(ownerA, A, 'business_pro');
+    const ref = await lastRef(A);
+    ps.tx[ref].status = 'success';
+    assert.equal((await hook({ event: 'charge.success', data: { ...ps.tx[ref] } })).body.outcome, 'activated');
+    const paid = await biz(A);
+    assert.equal(paid.expires, await addMonth(paid.today));
+    const r = await hook({ event: 'refund.processed', data: { status: 'processed', transaction_reference: ref, amount: 19900000, currency: 'NGN' } });
+    assert.equal(r.body.outcome, 'refunded');
+    const after = await biz(A);
+    assert.equal(after.subscription_status, 'expired', 'the only paid period was refunded');
+    assert.ok(after.expires < after.today);
+    assert.deepEqual(await pool.query('SELECT status, refunded_minor::int AS r FROM subscription_payments WHERE reference = $1', [ref]).then((x) => x.rows[0]), { status: 'refunded', r: 19900000 });
+    assert.equal((await hook({ event: 'refund.processed', data: { status: 'processed', transaction_reference: ref, amount: 19900000 } })).body.outcome, 'already_refunded');
+    assert.equal((await biz(A)).expires, after.expires);
+    assert.equal(await sql1("SELECT count(*)::int FROM audit_log WHERE action = 'subscription.refunded' AND details->>'reference' = $1", [ref]), 1);
+    // A refund event that is not "processed", or is unsigned, changes nothing.
+    assert.equal((await hook({ event: 'refund.pending', data: { transaction_reference: ref, amount: 1 } })).body.outcome, 'ignored');
+  });
+
+  test('a refund of a renewal shortens the plan by that month only; a partial refund is recorded and flagged, plan unchanged', async () => {
+    await pool.query("UPDATE businesses SET subscription_status = 'trial', plan = NULL, subscription_expires_on = current_date + 2 WHERE id = $1", [A]);
+    const pay = async () => { await checkout(ownerA, A, 'business_pro'); const ref = await lastRef(A); ps.tx[ref].status = 'success'; await hook({ event: 'charge.success', data: { ...ps.tx[ref] } }); return ref; };
+    const first = await pay();
+    const one = (await biz(A)).expires;
+    const second = await pay();
+    const two = (await biz(A)).expires;
+    assert.ok(two > one);
+    assert.equal((await hook({ event: 'refund.processed', data: { transaction_reference: second, amount: 19900000 } })).body.outcome, 'refunded');
+    const b = await biz(A);
+    assert.deepEqual([b.subscription_status, b.expires], ['active', one]);
+    assert.equal((await hook({ event: 'refund.processed', data: { transaction_reference: first, amount: 5000000 } })).body.outcome, 'partially_refunded');
+    assert.deepEqual(await biz(A), b);
+    assert.match(await sql1('SELECT failure_reason FROM subscription_payments WHERE reference = $1', [first]), /Partly refunded/);
+    const page = await ownerA.get(`/businesses/${A}/subscription`).expect(200);
+    assert.match(page.text, />Refunded</); assert.match(page.text, />Partly refunded</);
+  });
+
+  test('Paystack reports a confirmed payment as reversed: treated as a refund', async () => {
+    await pool.query("UPDATE businesses SET subscription_status = 'trial', plan = NULL, subscription_expires_on = current_date + 2 WHERE id = $1", [A]);
+    await checkout(ownerA, A, 'business_pro');
+    const ref = await lastRef(A);
+    ps.tx[ref].status = 'success';
+    await hook({ event: 'charge.success', data: { ...ps.tx[ref] } });
+    ps.tx[ref].status = 'reversed';
+    const { verifyReference } = await import('../src/services/billing.js');
+    assert.equal((await verifyReference(pool, config, ref)).outcome, 'refunded');
+    assert.equal((await biz(A)).subscription_status, 'expired');
+  });
+
+  test('the owner is warned on every page in the last 7 days; staff see who to ask; nothing before that', async () => {
+    await pool.query("UPDATE businesses SET subscription_status = 'trial', subscription_expires_on = (now() AT TIME ZONE timezone)::date + 3 WHERE id = $1", [A]);
+    const o = await ownerA.get(`/businesses/${A}/orders`).expect(200);
+    assert.match(o.text, /data-sub-notice="trial" data-days-left="3"/);
+    assert.match(o.text, /Your free trial ends in 3 days/);
+    assert.match(o.text, new RegExp(`href="/businesses/${A}/subscription">Choose or renew your plan`));
+    const s = await staffA.get(`/businesses/${A}/orders`).expect(200);
+    assert.match(s.text, /Ask the business owner to renew it/);
+    await pool.query("UPDATE businesses SET subscription_status = 'active', subscription_expires_on = (now() AT TIME ZONE timezone)::date WHERE id = $1", [A]);
+    assert.match((await ownerA.get(`/businesses/${A}`).expect(200)).text, /Your plan ends today/);
+    await pool.query("UPDATE businesses SET subscription_expires_on = (now() AT TIME ZONE timezone)::date + 20 WHERE id = $1", [A]);
+    assert.doesNotMatch((await ownerA.get(`/businesses/${A}`).expect(200)).text, /data-sub-notice/);
   });
 });

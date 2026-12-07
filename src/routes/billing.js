@@ -22,7 +22,7 @@ export function billingRoutes({ pool, config }) {
   router.get('/pricing', asyncHandler(async (req, res) => {
     const settings = await platformSettings(pool);
     res.set('Cache-Control', 'no-store');
-    res.render('pricing', { PLANS, limits: settings.planLimits, billingOn: billingReady(config), signedIn: Boolean(req.session.userId) });
+    res.render('pricing', { PLANS, limits: settings.planLimits, billingOn: billingReady(config) && config.payments.paystack.mode === 'live', signedIn: Boolean(req.session.userId) });
   }));
 
   router.get('/billing/paystack/callback', asyncHandler(async (req, res) => {

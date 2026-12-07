@@ -9,7 +9,7 @@ on:
       name:
         description: Which key (a GitHub Actions secret with exactly this name must exist)
         type: choice
-        options: [OPENAI_API_KEY, ANTHROPIC_API_KEY, META_APP_ID, META_APP_SECRET, META_LOGIN_CONFIG_ID, RESEND_API_KEY, CLOUDFLARE_API_TOKEN]
+        options: [OPENAI_API_KEY, ANTHROPIC_API_KEY, META_APP_ID, META_APP_SECRET, META_LOGIN_CONFIG_ID, RESEND_API_KEY, CLOUDFLARE_API_TOKEN, PAYSTACK_SECRET_KEY]
       confirm:
         description: Type "set" to apply
         required: true

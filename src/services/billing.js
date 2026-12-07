@@ -12,6 +12,11 @@ export class BillingError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 export const billingReady = (config) => Boolean(config.payments?.paystack?.secretKey);
+export const billingMode = (config) => config.payments?.paystack?.mode ?? null;
+// A Paystack TEST key must never give a real business a real plan: test-mode payments are only for businesses
+// labelled "(test)". Real businesses see that online payment is not open yet.
+export const isTestBusiness = (b) => /\(test\)\s*$/.test(String(b?.name ?? ''));
+export const canPayOnline = (config, b) => billingReady(config) && (billingMode(config) === 'live' || isTestBusiness(b));
 const ps = (config) => {
   const c = config.payments?.paystack;
   if (!c) throw new BillingError('Online plan payment is not switched on yet. Contact the Skyfly team.', 503);
@@ -33,8 +38,9 @@ export async function startCheckout(pool, config, { businessId, plan, userId, em
   const p = PLANS[plan];
   if (!p) throw new BillingError('Choose Business Pro or Agency VIP.');
   const c = ps(config);
-  const { rows: [b] } = await pool.query('SELECT id, subscription_status FROM businesses WHERE id = $1', [businessId]);
+  const { rows: [b] } = await pool.query('SELECT id, name, subscription_status FROM businesses WHERE id = $1', [businessId]);
   if (!b) throw new BillingError('Business not found.', 404);
+  if (c.mode === 'test' && !isTestBusiness(b)) throw new BillingError('Online plan payment is being tested and is not open to businesses yet. Contact the Skyfly team to activate your plan.', 409);
   if (b.subscription_status === 'locked') throw new BillingError('This account is paused by the Skyfly team. Contact them to continue.', 403);
   const reference = `SKY-SUB-${businessId}-${randomBytes(6).toString('hex').toUpperCase()}`;
   await pool.query(
@@ -60,8 +66,9 @@ export async function applyPayment(pool, tx, { source }) {
     await client.query('BEGIN');
     const { rows: [pay] } = await client.query('SELECT * FROM subscription_payments WHERE reference = $1 FOR UPDATE', [tx.reference]);
     if (!pay) { await client.query('ROLLBACK'); return { outcome: 'unknown_reference' }; }
-    if (pay.status === 'success') { await client.query('COMMIT'); return { outcome: 'already_applied', businessId: pay.business_id }; }
     const gw = String(tx.status ?? '').toLowerCase();
+    if (pay.status === 'success' && gw === 'reversed') { await client.query('COMMIT'); return refundPayment(pool, { reference: pay.reference, amountMinor: pay.amount_minor, source }); }
+    if (['success', 'refunded', 'partially_refunded'].includes(pay.status)) { await client.query('COMMIT'); return { outcome: 'already_applied', businessId: pay.business_id }; }
     if (gw !== 'success') {
       const status = gw === 'abandoned' ? 'abandoned' : gw === 'failed' || gw === 'reversed' ? 'failed' : null;
       if (status) {
@@ -77,6 +84,15 @@ export async function applyPayment(pool, tx, { source }) {
         [pay.id, `Paid amount ${tx.amount} ${tx.currency} does not match ${pay.amount_minor} ${pay.currency}: not activated; check in Paystack.`]);
       await client.query('COMMIT');
       return { outcome: 'mismatch', businessId: pay.business_id };
+    }
+    // A test-mode payment never activates a real business (defence in depth: checkout already refuses it).
+    if (pay.mode === 'test') {
+      const { rows: [biz] } = await client.query('SELECT name FROM businesses WHERE id = $1', [pay.business_id]);
+      if (!isTestBusiness(biz)) {
+        await client.query("UPDATE subscription_payments SET status = 'failed', gateway_status = 'success', failure_reason = 'Paystack test-mode payment: test payments never activate a real business.', updated_at = now() WHERE id = $1", [pay.id]);
+        await client.query('COMMIT');
+        return { outcome: 'test_mode_refused', businessId: pay.business_id };
+      }
     }
     // Period: a renewal continues from the current paid-until date; otherwise it starts today (business's time zone).
     const { rows: [period] } = await client.query(
@@ -98,6 +114,42 @@ export async function applyPayment(pool, tx, { source }) {
       [pay.business_id, String(pay.business_id), JSON.stringify({ reference: pay.reference, plan: pay.plan, amount: Number(pay.amount_minor), currency: 'NGN', from: before, until: end, source, mode: pay.mode })]);
     await client.query('COMMIT');
     return { outcome: 'activated', businessId: pay.business_id, plan: pay.plan, start: period.start, end };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally { client.release(); }
+}
+
+// A refund (or reversal) confirmed by Paystack. A full refund takes the payment's paid period back off the
+// subscription (the paid-until date moves back by that many days; if it is then in the past, the plan expires).
+// A partial refund is recorded and flagged for the Super Admin; the plan is left as it is. Applies once.
+export async function refundPayment(pool, { reference, amountMinor, source }) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [pay] } = await client.query('SELECT * FROM subscription_payments WHERE reference = $1 FOR UPDATE', [reference]);
+    if (!pay) { await client.query('ROLLBACK'); return { outcome: 'unknown_reference' }; }
+    if (pay.status === 'refunded') { await client.query('COMMIT'); return { outcome: 'already_refunded', businessId: pay.business_id }; }
+    if (!['success', 'partially_refunded'].includes(pay.status)) { await client.query('COMMIT'); return { outcome: 'not_paid', businessId: pay.business_id }; }
+    const amount = Number(amountMinor);
+    if (!Number.isFinite(amount) || amount <= 0) { await client.query('ROLLBACK'); return { outcome: 'ignored' }; }
+    const total = Math.min(Number(pay.amount_minor), Number(pay.refunded_minor) + amount);
+    const full = total >= Number(pay.amount_minor);
+    await client.query("UPDATE subscription_payments SET status = $2, refunded_minor = $3, refunded_at = now(), failure_reason = $4, updated_at = now() WHERE id = $1",
+      [pay.id, full ? 'refunded' : 'partially_refunded', total, full ? 'Refunded at Paystack: its paid period was removed.' : `Partly refunded at Paystack (${total} of ${pay.amount_minor}): the plan was not changed; the Skyfly team reviews it.`]);
+    let until = null;
+    if (full && pay.period_start && pay.period_end) {
+      const { rows: [b] } = await client.query(
+        `UPDATE businesses SET subscription_expires_on = subscription_expires_on - ($2::date - $3::date + 1), subscription_updated_at = now()
+          WHERE id = $1 AND subscription_status IN ('active', 'expired') AND subscription_expires_on IS NOT NULL
+          RETURNING subscription_expires_on::text AS until, (subscription_expires_on < (now() AT TIME ZONE timezone)::date) AS past`, [pay.business_id, pay.period_end, pay.period_start]);
+      if (b?.past) await client.query("UPDATE businesses SET subscription_status = 'expired' WHERE id = $1 AND subscription_status = 'active'", [pay.business_id]);
+      until = b?.until ?? null;
+    }
+    await client.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'subscription.refunded', 'business', $2, $3)",
+      [pay.business_id, String(pay.business_id), JSON.stringify({ reference, refunded: total, of: Number(pay.amount_minor), full, until, source })]);
+    await client.query('COMMIT');
+    return { outcome: full ? 'refunded' : 'partially_refunded', businessId: pay.business_id, until };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
