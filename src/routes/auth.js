@@ -1,3 +1,4 @@
+import { startWelcome } from '../services/welcome.js';
 import { Router } from 'express';
 import { hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
@@ -312,7 +313,8 @@ export function authRoutes({ pool, config }) {
         const settings = await platformSettings(pool);
         const b = await createBusiness(pool, { userId: user.id, name: businessName, slug: slugify(businessName), trialDays: settings.trialDays });
         await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'business.created', businessId: b.id, details: { status: b.status, via: 'signup' } });
-        to = `/businesses/${b.id}`;
+        await startWelcome(pool, b.id); // guided setup (/welcome) for the new business
+        to = `/businesses/${b.id}/welcome`;
       }
       // With Skyfly's email sender set up, the address is confirmed before the dashboard opens.
       const { rows: [u] } = await pool.query('SELECT id, name, email, email_verified_at, is_platform_admin FROM users WHERE id = $1', [user.id]);

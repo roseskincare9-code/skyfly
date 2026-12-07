@@ -153,7 +153,7 @@ describe('disabling and reactivating accounts (Super Admin → Accounts)', () =>
     await clearAttempts();
     const { agent, res } = await register(server, { email: 'disable-me@x.test', business_name: 'Disable Shop', accept_terms: 'on' });
     owner = agent;
-    bizId = Number(res.headers.location.match(/(\d+)$/)[1]);
+    bizId = Number(res.headers.location.match(/\/businesses\/(\d+)/)[1]);
     ownerId = (await pool.query("SELECT id FROM users WHERE email = 'disable-me@x.test'")).rows[0].id;
     await pool.query("INSERT INTO products (business_id, code, name, price_minor) VALUES ($1, 'kept', 'Kept Product', 100)", [bizId]);
   });

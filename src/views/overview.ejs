@@ -35,6 +35,14 @@
     </svg>
   </section>
 
+  <% if (typeof welcomeDone !== 'undefined' && welcomeDone) { %><div class="notice" role="status" data-welcome-done>Setup finished. Cloudy and your AI team are ready: open <a href="<%= base %>/cloudy">Cloudy Command Center</a> to give them work.</div><% } %>
+  <% if (typeof welcomeCard !== 'undefined' && welcomeCard) { %>
+  <div class="card" data-welcome-card>
+    <h2 style="margin-top:0">Finish setting up <%= business.name %></h2>
+    <p class="muted" style="margin:4px 0 10px"><%= welcomeCard.done %> of 6 steps done: your business, goals, Cloudy, your AI team, your tools and your plan.</p>
+    <a class="btn" href="<%= base %>/welcome">Continue setup</a>
+  </div>
+  <% } %>
   <% if (pixelStep) { %>
   <div class="card" data-pixel-step>
     <h2 style="margin-top:0">Connect your Meta Pixel <span class="pill pending" style="font-size:12px">optional</span></h2>
