@@ -24,7 +24,7 @@ import { mediaBuyerRoutes } from './mediaBuyer.js';
 import { listConnections } from '../services/metaAds.js';
 import { metaLoginReady } from '../services/metaLogin.js';
 import { PLANS } from '../lib/plans.js';
-import { billingReady, startCheckout, BillingError } from '../services/billing.js';
+import { billingMode, canPayOnline, startCheckout, BillingError } from '../services/billing.js';
 import { checkoutRoutes } from './checkouts.js';
 import { emailRoutes, emailContactRoutes } from './email.js';
 
@@ -57,6 +57,13 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     res.locals.base = `/businesses/${b.id}`;
     const sub = subscriptionState(b);
     res.locals.subscription = sub;
+    // The owner is warned on every page during the last 7 days of a trial or paid period (and Skyfly says
+    // plainly when it has ended), so a plan never stops without notice.
+    if (sub.open && ['trial', 'active'].includes(b.subscription_status) && b.subscription_expires_on && b.local_today) {
+      const day = (d) => Date.parse(`${String(d instanceof Date ? d.toISOString().slice(0, 10) : d).slice(0, 10)}T00:00:00Z`);
+      const daysLeft = Math.round((day(b.subscription_expires_on) - day(b.local_today)) / 864e5);
+      if (daysLeft >= 0 && daysLeft <= 7) res.locals.subNotice = { status: b.subscription_status, daysLeft };
+    }
     if (sub.becameExpired) await expireSubscriptions(pool);
     if (access.viaAdmin) {
       // Support access is logged once per sign-in and business.
@@ -193,7 +200,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
          FROM subscription_payments WHERE business_id = $1 ORDER BY id DESC LIMIT 24`, [req.business.id]);
     res.set('Cache-Control', 'no-store');
     res.render('subscription', {
-      active: 'subscription', payments, billingOn: billingReady(config), isOwner: req.role === 'owner',
+      active: 'subscription', payments, billingOn: canPayOnline(config, req.business), billingTest: billingMode(config) === 'test', isOwner: req.role === 'owner',
       outcome: typeof req.query.payment === 'string' ? req.query.payment : null, error: null,
     });
   }));
@@ -213,7 +220,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
       const { rows: payments } = await pool.query(
         `SELECT reference, plan, amount_minor, currency, mode, status, period_start::text, period_end::text, failure_reason, paid_at, created_at
            FROM subscription_payments WHERE business_id = $1 ORDER BY id DESC LIMIT 24`, [req.business.id]);
-      return res.status(err.status).render('subscription', { active: 'subscription', payments, billingOn: billingReady(config), isOwner: true, outcome: null, error: err.message });
+      return res.status(err.status).render('subscription', { active: 'subscription', payments, billingOn: canPayOnline(config, req.business), billingTest: billingMode(config) === 'test', isOwner: true, outcome: null, error: err.message });
     }
   }));
   // Integrations also lists the Meta Ads Manager connection (it lives in AI Media Buyer → Advertising Settings),

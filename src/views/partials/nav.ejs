@@ -76,3 +76,9 @@
   <a class="avatar" href="/account" title="Your account<%= user ? ' · ' + user.name + ' · ' + user.email : '' %>" aria-label="Your account"><%= initials(user ? user.name : '') %></a>
   <form class="logout" method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="link" type="submit"><%- include('icon', { name: 'logout', size: 16 }) %> Log out</button></form>
 </header>
+<% if (hasBiz && typeof subNotice !== 'undefined' && subNotice) { const N = subNotice; %>
+<div class="sub-banner" role="status" data-sub-notice="<%= N.status %>" data-days-left="<%= N.daysLeft %>">
+  <%= N.status === 'trial' ? 'Your free trial' : 'Your plan' %> <%= N.daysLeft === 0 ? 'ends today' : N.daysLeft === 1 ? 'ends tomorrow' : `ends in ${N.daysLeft} days` %>.
+  <% if (typeof role !== 'undefined' && role === 'owner') { %><a href="<%= base %>/subscription">Choose or renew your plan</a><% } else { %>Ask the business owner to renew it.<% } %>
+</div>
+<% } %>

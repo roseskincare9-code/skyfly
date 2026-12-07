@@ -10,6 +10,7 @@
        failed: ['warn', 'The payment did not go through. Nothing was charged for the plan; you can try again.'],
        abandoned: ['warn', 'The payment was not completed. You can try again.'],
        mismatch: ['warn', 'Paystack reported a different amount than the plan price, so the plan was not changed. The Skyfly team has been shown this payment.'],
+       test_mode_refused: ['warn', 'This was a Paystack test-mode payment, so it did not activate the plan. No real money moved.'],
        check_failed: ['warn', 'Skyfly could not reach Paystack to confirm the payment just now. It is checked again automatically within minutes.'],
      }; %>
   <% if (outcome && notes[outcome]) { %><div class="<%= notes[outcome][0] === 'ok' ? 'notice' : 'warn-box' %>" role="status" data-payment-outcome="<%= outcome %>"><%= notes[outcome][1] %></div><% } %>
@@ -31,10 +32,11 @@
     <h2><%= subscription.open && business.plan ? 'Renew or change plan' : 'Choose a plan' %></h2>
     <p class="muted">Paid securely on Paystack. A renewal starts the day after your current paid-until date, so no days are lost. <a href="/pricing">Compare plans</a></p>
     <% if (!billingOn) { %>
-      <p class="warn-box" data-billing-off>Online payment is not switched on yet. Contact the Skyfly team to renew.</p>
+      <p class="warn-box" data-billing-off>Online payment is not switched on yet<%= typeof billingTest !== 'undefined' && billingTest ? ' (it is being tested)' : '' %>. Contact the Skyfly team to renew.</p>
     <% } else if (!isOwner) { %>
       <p class="muted" data-owner-only>Only the business owner can pay for the subscription.</p>
     <% } else { %>
+      <% if (typeof billingTest !== 'undefined' && billingTest) { %><p class="warn-box" data-billing-test>Paystack TEST mode: use Paystack's test cards only. No real money moves, and this works only for businesses labelled "(test)".</p><% } %>
       <div class="row" data-checkout>
         <% Object.entries(PLANS).forEach(([k, p]) => { %>
         <form method="post" action="<%= base %>/subscription/checkout">
@@ -58,7 +60,7 @@
           <td><%= new Date(p.created_at).toISOString().slice(0, 10) %></td>
           <td><%= PLANS[p.plan]?.label ?? p.plan %><%= p.mode === 'test' ? ' (test)' : '' %></td>
           <td><%= formatMoney(p.amount_minor, p.currency) %></td>
-          <td><span class="pill <%= p.status === 'success' ? 'delivered' : p.status === 'pending' ? 'pending' : 'cancelled' %>"><%= { success: 'Paid', pending: 'Awaiting confirmation', failed: 'Failed', abandoned: 'Not completed' }[p.status] %></span></td>
+          <td><span class="pill <%= p.status === 'success' ? 'delivered' : p.status === 'pending' ? 'pending' : 'cancelled' %>"><%= { success: 'Paid', pending: 'Awaiting confirmation', failed: 'Failed', abandoned: 'Not completed', refunded: 'Refunded', partially_refunded: 'Partly refunded' }[p.status] ?? p.status %></span><% if (['refunded', 'partially_refunded'].includes(p.status) || (p.status === 'failed' && p.failure_reason)) { %><br><span class="muted" style="font-size:12px" data-payment-note><%= p.failure_reason %></span><% } %></td>
           <td><%= p.period_start ? `${p.period_start} → ${p.period_end}` : '—' %></td>
           <td><code><%= p.reference %></code></td>
         </tr>
