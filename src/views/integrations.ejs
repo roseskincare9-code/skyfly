@@ -1,7 +1,15 @@
 <%- include('partials/head', { title: 'Integrations' }) %>
 <%- include('partials/nav', { active: 'integrations' }) %>
 <main class="narrow">
-  <div class="page-head"><div><h1>Integrations</h1><p>Tracking &amp; Pixels, Google Sheets, WordPress / WooCommerce, Telegram and order API keys for <%= business.name %>. No ad-account login is ever needed.</p></div></div>
+  <div class="page-head"><div><h1>Integrations</h1><p>Meta Ads Manager, Tracking &amp; Pixels, Google Sheets, WordPress / WooCommerce, Telegram, email sending and order API keys for <%= business.name %>.</p></div></div>
+  <% const M = meta; const metaHref = base + '/media-buyer?tab=settings#meta-connection'; %>
+  <<%= M.canOpen ? 'a' : 'div' %> class="card" style="display:block;text-decoration:none;color:inherit" <% if (M.canOpen) { %>href="<%= metaHref %>"<% } %> data-integration="meta-ads" data-meta-state="<%= M.state %>" data-meta-login="<%= M.loginReady ? 'on' : 'off' %>">
+    <h2 style="margin-top:0">Meta Ads Manager <span class="pill <%= M.state === 'connected' ? 'delivered' : M.state === 'reconnect' ? 'cancelled' : 'pending' %>" style="font-size:12px;vertical-align:middle"><%= M.state === 'connected' ? 'Connected' : M.state === 'reconnect' ? 'Needs reconnection' : 'Not connected' %></span></h2>
+    <p class="muted" style="margin:0">This business's own Meta ad account, for the AI Media Buyer: campaign results, paused drafts and launches you approve.
+      <% if (M.account) { %><br><strong><%= M.account.name || 'Ad account' %></strong> (act_<%= M.account.id %>)<%= M.more ? ` + ${M.more} more` : '' %> · <%= M.account.via === 'facebook_login' ? 'Facebook Login' : 'System User token' %><% } %>
+      <br><span data-meta-login-note><% if (M.loginReady) { %>Connect with Facebook in AI Media Buyer → Advertising Settings.<% } else { %>Facebook sign-in is not available yet: Skyfly's Meta app is not set up on the server. Meanwhile, the owner can connect with a Meta System User token in AI Media Buyer → Advertising Settings.<% } %></span>
+      <% if (!M.canOpen) { %><br>Ask the business owner: your role cannot open the AI Media Buyer.<% } %></p>
+  </<%= M.canOpen ? 'a' : 'div' %>>
   <a class="card" style="display:block;text-decoration:none;color:inherit" href="<%= base %>/pixels"><h2 style="margin-top:0">Tracking &amp; Pixels</h2><p class="muted" style="margin:0">Any number of Meta, TikTok and X tracking IDs: assign them to landing pages, enable, disable and verify them.</p></a>
   <a class="card" style="display:block;text-decoration:none;color:inherit" href="<%= base %>/google-sheets"><h2 style="margin-top:0">Google Sheets</h2><p class="muted" style="margin:0">Copy every order to your spreadsheet, with sync status and retries.</p></a>
   <a class="card" style="display:block;text-decoration:none;color:inherit" href="<%= base %>/api-keys"><h2 style="margin-top:0">Order API keys</h2><p class="muted" style="margin:0">For servers that send orders to Skyfly. Keep keys on the server: never in a web page.</p></a>
