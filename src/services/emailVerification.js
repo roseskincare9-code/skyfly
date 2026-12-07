@@ -3,10 +3,10 @@
 // no way to send the link, so accounts work unverified (the dashboard says so).
 import { createHash, randomBytes } from 'node:crypto';
 import { sendEmail } from './emailProviders.js';
+import { skyflyEmail } from '../lib/emailLayout.js';
 
 const HOURS = 48;
 const sha256 = (v) => createHash('sha256').update(v).digest('hex');
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const senderReady = (config) => Boolean(config.notifyEmail?.apiKey && config.notifyEmail?.fromEmail);
 export const needsVerification = (config, user) => senderReady(config) && Boolean(user) && !user.email_verified_at;
@@ -26,8 +26,12 @@ export async function sendVerification(pool, config, user, base) {
     to: user.email, fromEmail: sender.fromEmail, fromName: sender.fromName || 'Skyfly', replyTo: null, headers: {},
     idempotencyKey: `verify-email:${sha256(token).slice(0, 32)}`,
     subject: 'Confirm your email for Skyfly',
-    text: `Hi ${user.name},\n\nConfirm your email address to open your Skyfly dashboard (the link works once, for ${HOURS} hours):\n\n${link}\n\nIf you didn't create a Skyfly account, ignore this email.`,
-    html: `<p>Hi ${esc(user.name)},</p><p>Confirm your email address to open your Skyfly dashboard (the link works once, for ${HOURS} hours):</p><p><a href="${esc(link)}">Confirm my email</a></p><p>If you didn't create a Skyfly account, ignore this email.</p>`,
+    ...skyflyEmail({
+      greeting: `Hi ${user.name},`,
+      paragraphs: [`Welcome to Skyfly. Confirm your email address to open your dashboard. The link works once, for ${HOURS} hours.`],
+      button: { label: 'Confirm my email', url: link },
+      after: ["If you didn't create a Skyfly account, ignore this email: nothing will happen."],
+    }),
   });
 }
 
