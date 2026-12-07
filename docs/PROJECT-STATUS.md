@@ -231,6 +231,48 @@ Built on part 1 (same approved architecture; optional AI features not built, so 
 - **Cost**: the worker exists from 6 Dec 2026 and is billed by Render at the Starter price ($7/month list). Check
   the exact amount in Render's billing page; this session cannot reach render.com.
 
+## Launch phases A–B: Paystack billing and guided onboarding (7 Dec 2026)
+
+The audit before implementation is in `docs/launch-audit-2026-12-07.md`. Paystack plan billing **already
+existed**: hosted checkout, server-side verification, a signed webhook, applied once, with amount and currency
+checks. It was hardened, not rebuilt. Meta stays a separate workstream (see the next section); nothing here
+depends on it.
+
+| Item | Built | Tested locally | Merged | Deployed | Verified live |
+|---|---|---|---|---|---|
+| Test-mode guard (an `sk_test_` key activates only "(test)" businesses) | ✅ | ✅ 3 tests | PR #138 | `657dff7` | 🟡 Deploy check only. Exercising it needs the Paystack test key |
+| Refunds and reversals (`refund.processed`; a verify result of `reversed`) | ✅ migration 082 | ✅ 3 tests | PR #138 | ✅ migration 082 applied | 🟡 Needs the Paystack test key |
+| Owner expiry warning (last 7 days, every page) | ✅ | ✅ test + browser screenshot | PR #138 | ✅ | 🟡 No production business is within 7 days of expiry to show it |
+| `PAYSTACK_SECRET_KEY` through "Set a Skyfly server key" (Paystack-checked; live and public keys refused) | ✅ | ✅ 2 tests | PR #138 | n/a | ✅ Run 47937032902 reported **MISSING**: no GitHub secret yet, nothing changed |
+| Guided onboarding `/welcome`: business, goals, Cloudy, AI team, tools, plan, finish | ✅ migration 083 | ✅ 10 tests; phone and desktop browser 16/16 | PR #139 | `210fb94` | ✅ **Run 47936533349: 10/10 PASS** on a phone-sized screen |
+| Sign-up → setup → dashboard | ✅ | ✅ browser (iPhone 13 and desktop) | PR #139 | ✅ | ⛔ Public registration is still closed in production (no email sender or bot check). Live check starts at the setup |
+
+**Live evidence:**
+- Deploys: run 47934559540 (Phase A) and run 47936429200 (Phase B), 24/24 checks PASS each; 82 migrations, latest `083_business_onboarding.sql`, none pending.
+- **Live onboarding**, run 47936533349, in demo business #78:
+  - steps 1–2 saved, and validation kept the typed answers;
+  - **Cloudy (OpenAI) replied for real** to one synthetic message: "Got it — demo glow serum for 12500 naira to women 25–40 in Lagos and Abuja, with pay on delivery. To finish setup: 1) What's your daily advertising budget…";
+  - 6 agents introduced, with Cloudy set to "prepare";
+  - the checklist showed real states;
+  - no payment was offered;
+  - the dashboard confirmed completion;
+  - the Media Buyer profile held the saved category and location;
+  - another business's owner got 404 on all 6 requests;
+  - every step fitted the phone screen with no sideways scrolling.
+- **Tenant isolation** after both deploys: run 47937131879 (target La Rose #2), 11/11 PASS.
+- CI on both PRs: the full suite (874 tests) and all 11 browser suites, including the new `welcome` suite.
+
+**Still needed from the owner, in order:**
+1. **Paystack test key.**
+   - GitHub → Settings → Secrets and variables → Actions → New repository secret `PAYSTACK_SECRET_KEY` = the **test** secret key (`sk_test_…`).
+   - In the Paystack dashboard (Test mode), set the webhook URL `https://getskyfly.com/webhooks/paystack`.
+   - Then run Actions → "Set a Skyfly server key" with `PAYSTACK_SECRET_KEY` / `set`.
+   - After that, a live test-mode payment can be verified in a "(test)" business with Paystack's test card. Live keys stay refused until you approve live billing.
+2. **Email sender and bot check** (`RESEND_API_KEY`, `CLOUDFLARE_API_TOKEN`): opens public registration, email verification and password reset.
+3. **Render Starter for the web service** (about $7/month, approval needed): always on for webhooks, jobs and first visits.
+4. Meta: see the next section.
+5. Legal review of the Terms and Privacy Policy.
+
 ## Meta Ads Manager connection: investigation (7 Dec 2026)
 
 The owner found no Meta / Facebook Ads Manager entry on the Integrations page. Cloudy said to connect it in
