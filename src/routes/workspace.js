@@ -9,6 +9,8 @@ import { ordersRoutes } from './orders.js';
 import { productRoutes } from './products.js';
 import { landingPageRoutes } from './landingPages.js';
 import { settingsRoutes } from './settings.js';
+import { brandingRoutes, serveLogo } from './branding.js';
+import { brandingFor } from '../services/branding.js';
 import { apiKeyRoutes } from './apiKeys.js';
 import { pixelRoutes } from './pixels.js';
 import { PERIODS, periodDays, periodSummary, dailySeries, statusBreakdown, topProducts, foreignTotals } from '../services/analytics.js';
@@ -57,6 +59,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     res.locals.can = (permission) => can(access.role, permission);
     res.locals.viaAdmin = access.viaAdmin;
     res.locals.base = `/businesses/${b.id}`;
+    res.locals.branding = await brandingFor(pool, b.id);
     const sub = subscriptionState(b);
     res.locals.subscription = sub;
     // The owner is warned on every page during the last 7 days of a trial or paid period (and Skyfly says
@@ -187,6 +190,9 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
   scoped.use(insightRoutes({ pool }));
   scoped.use('/landing-pages', need('catalog'), pageEditorRoutes({ pool, config }));
   scoped.use('/landing-pages', need('catalog'), landingPageRoutes({ pool, config }));
+  // The business's own logo: any member (it is shown in the sidebar); editing needs "settings".
+  scoped.get('/branding/logo', asyncHandler((req, res) => serveLogo(pool, req, res)));
+  scoped.use('/branding', need('settings'), brandingRoutes({ pool }));
   scoped.use('/settings', need('settings'), settingsRoutes({ pool, config }));
   scoped.use('/payments', need('payments'), paymentSettingsRoutes({ pool, config }));
   scoped.use('/api-keys', need('integrations'), apiKeyRoutes({ pool }));

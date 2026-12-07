@@ -22,6 +22,7 @@ import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } fro
 import { csrf } from './lib/csrf.js';
 import { saveSessionBeforeRedirect } from './lib/sessionRedirect.js';
 import { mcpRoutes } from './routes/mcp.js';
+import { apiRoutes } from './routes/api.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { pageServer, sandboxPreview, pathPages } from './hosting/server.js';
 import compression from 'compression';
@@ -158,6 +159,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   app.use(publicRoutes({ pool, config, onOrderSaved, load }));
   // MCP server for outside AI clients (business API key with MCP access; no session or form).
   app.use('/mcp', express.json({ limit: '64kb' }), mcpRoutes({ pool, config }));
+  // The mobile app's JSON API (bearer tokens, no cookies or CSRF): 404 unless MOBILE_API_ENABLED=yes.
+  app.use('/api/v1', apiRoutes({ pool, config }));
   // Backup job results (server's backup key; no session or form).
   app.use(backupReportRoute({ pool, config }));
 

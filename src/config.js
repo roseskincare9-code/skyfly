@@ -64,8 +64,13 @@ export function loadConfig() {
     // Production also requires the automatic launch checks to pass (src/services/launchChecks.js).
     requireLaunchChecks: isProduction,
     turnstileVerifyUrl: isProduction ? null : (process.env.TURNSTILE_VERIFY_URL || null),
+    // The mobile app API (/api/v1). Off unless explicitly switched on.
+    mobileApi: process.env.MOBILE_API_ENABLED === 'yes',
     // Per-account limits for sign-in, registration and password reset (src/lib/authThrottle.js).
     authThrottle: true,
+    // Sign-in / registration / reset POSTs per IP address per 15 minutes (default 20). Raise it with AUTH_IP_LIMIT
+    // if many real customers share one address (mobile networks often do); per-account limits still apply.
+    ...(Number(process.env.AUTH_IP_LIMIT) > 0 ? { authIpLimit: Math.min(Number(process.env.AUTH_IP_LIMIT), 1000) } : {}),
     // Owner-only deployments set up the Larose business automatically (AUTO_SETUP_LAROSE=false turns it off).
     autoSetupLarose: process.env.ALLOW_SIGNUP === 'first' && process.env.AUTO_SETUP_LAROSE !== 'false',
     // After publishing, Skyfly opens the page's public address to confirm it is live (LIVE_CHECK=off disables).

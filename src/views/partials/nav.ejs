@@ -23,6 +23,7 @@
     allowed('integrations') && item('integrations', base + '/integrations', 'key', 'Integrations'),
     allowed('payments') && item('payments', base + '/payments', 'card', 'Payment Gateways'),
     item('subscription', base + '/subscription', 'card', 'Subscription'),
+    allowed('settings') && item('branding', base + '/branding', 'store', 'Branding'),
     allowed('settings') && item('settings', base + '/settings', 'gear', 'Settings'),
   ].filter(Boolean) : [];
   const isAdmin = Boolean(user && user.is_platform_admin);
@@ -34,8 +35,11 @@
 
   <details class="biz-switch">
     <summary>
-      <span class="biz-avatar"><%= initials(hasBiz ? business.name : 'Skyfly') %></span>
-      <span class="biz-name"><%= hasBiz ? business.name : 'Your businesses' %></span>
+      <% const brand = hasBiz && typeof branding !== 'undefined' && branding ? branding : null; %>
+      <% if (brand && brand.has_logo) { %><img class="biz-avatar" data-biz-logo src="/businesses/<%= business.id %>/branding/logo?v=<%= brand.logo_version %>" alt="" style="object-fit:contain;background:#fff;padding:2px">
+      <% } else if (brand) { %><span class="biz-avatar" data-biz-initials style="background:<%= brand.primary_color %>;color:#fff;border-color:<%= brand.primary_color %>"><%= brand.initials %></span>
+      <% } else { %><span class="biz-avatar"><%= initials(hasBiz ? business.name : 'Skyfly') %></span><% } %>
+      <span class="biz-name" data-biz-name><%= brand ? brand.display_name : hasBiz ? business.name : 'Your businesses' %><% if (brand && brand.tagline) { %><small class="muted" style="display:block;font-weight:400;font-size:11px"><%= brand.tagline %></small><% } %></span>
       <%- include('icon', { name: 'chevron', size: 16 }) %>
     </summary>
     <div class="biz-menu">

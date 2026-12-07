@@ -6,6 +6,7 @@ import { hashPassword } from '../lib/passwords.js';
 import { sendEmail } from './emailProviders.js';
 import { isE2eEmail } from './setup.js';
 import { skyflyEmail } from '../lib/emailLayout.js';
+import { revokeMobileSessions } from './mobileAuth.js';
 
 const EMAIL_LINK_MINUTES = 60;
 export const ADMIN_LINK_HOURS = 24;
@@ -41,6 +42,7 @@ export async function completeReset(pool, token, password) {
     await client.query('UPDATE users SET password_hash = $2 WHERE id = $1', [r.user_id, passwordHash]);
     await client.query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [r.user_id]);
     await client.query("DELETE FROM user_sessions WHERE sess->>'userId' = $1", [String(r.user_id)]);
+    await revokeMobileSessions(client, r.user_id, { reason: 'password reset' });
     await client.query('COMMIT');
     return r.user_id;
   } catch (err) {
