@@ -21,6 +21,8 @@ import { adminVerified } from '../lib/adminSession.js';
 import { workspaceAccess, subscriptionState, expireSubscriptions, platformSettings, can } from '../services/tenancy.js';
 import { teamRoutes } from './team.js';
 import { mediaBuyerRoutes } from './mediaBuyer.js';
+import { welcomeRoutes } from './welcome.js';
+import { welcomeState } from '../services/welcome.js';
 import { listConnections } from '../services/metaAds.js';
 import { metaLoginReady } from '../services/metaLogin.js';
 import { PLANS } from '../lib/plans.js';
@@ -139,8 +141,11 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     // business has a tracking ID or the step is skipped.
     const { rows: [tracking] } = await pool.query('SELECT count(*)::int AS n FROM tracking_pixels WHERE business_id = $1', [businessId]);
     const pixelStep = can(req.role, 'integrations') && tracking.n === 0 && !req.business.tracking_setup_skipped_at;
+    // Guided setup: new businesses (created by sign-up) see it until the owner finishes it.
+    const w = req.role === 'owner' && !res.locals.viaAdmin ? await welcomeState(pool, businessId) : null;
+    const welcomeCard = w && !w.completed_at ? { done: (w.steps_done ?? []).length } : null;
     res.render('overview', {
-      pixelStep,
+      pixelStep, welcomeCard, welcomeDone: req.query.welcome === 'done',
       days, summary, series, statusCounts, top, PERIODS,
       sheetFailed: sheet.failed,
       counts,
@@ -192,6 +197,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
   scoped.use('/email', need('marketing'), emailRoutes({ pool, config }));
   scoped.use('/media-buyer', need('marketing'), mediaBuyerRoutes({ pool, config }));
   scoped.use('/cloudy', need('marketing'), directorRoutes({ pool, config }));
+  scoped.use('/welcome', welcomeRoutes({ pool, config }));
   scoped.use('/email-contacts', need('marketing'), emailContactRoutes({ pool }));
   scoped.get('/subscription', asyncHandler(async (req, res) => {
     // This business's own payments only.

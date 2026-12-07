@@ -1,0 +1,45 @@
+# Live check of the guided setup (/welcome) on a phone-sized screen, in the demo business "Skyfly Video Demo
+# (test)": business, goals, one message to Cloudy (real AI onboarding), AI team, tools, plan, finish, plus isolation
+# from another test business. Nothing is paid, sent, connected or launched. Manual only.
+name: Live onboarding (guided setup) check
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Verified Skyfly service address
+        required: true
+        default: https://getskyfly.com
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Guided setup on a phone (demo business only)
+        run: node test/e2e/live-welcome.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+          OUT: welcome-evidence
+      - name: Evidence (phone screenshots, evidence.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: welcome-evidence
+          path: welcome-evidence
+          retention-days: 30
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

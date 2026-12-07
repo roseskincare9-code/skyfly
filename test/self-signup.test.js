@@ -43,7 +43,7 @@ describe('public registration', () => {
       const { agent, res } = await register(server, { name: `Owner ${k}`, email: `owner-${k.toLowerCase()}@shop-${k.toLowerCase()}.test`, business: `Shop ${k}` });
       assert.equal(res.status, 302, k);
       const { rows: [b] } = await pool.query('SELECT b.id, b.subscription_status, m.role FROM businesses b JOIN business_members m ON m.business_id = b.id JOIN users u ON u.id = m.user_id WHERE u.email = $1', [`owner-${k.toLowerCase()}@shop-${k.toLowerCase()}.test`]);
-      assert.equal(res.headers.location, `/businesses/${b.id}`, `${k} goes straight to their business`);
+      assert.equal(res.headers.location, `/businesses/${b.id}/welcome`, `${k} goes straight to their business's guided setup`);
       assert.deepEqual([b.subscription_status, b.role], ['trial', 'owner']);
       owners[k] = { agent, biz: b.id };
     }

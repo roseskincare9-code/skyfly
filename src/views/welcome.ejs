@@ -1,0 +1,117 @@
+<%- include('partials/head', { title: 'Welcome to Skyfly' }) %>
+<%- include('partials/nav', { active: 'overview' }) %>
+<main class="narrow" data-welcome data-step="<%= step.key %>">
+  <div class="page-head"><div><h1><%= step.key === 'done' ? `${business.name} is ready` : 'Set up ' + business.name %></h1>
+    <p class="muted" data-progress>Step <%= index + 1 %> of <%= STEPS.length %> · <%= step.title %></p></div></div>
+  <div class="wz-bar" aria-hidden="true"><span style="width:<%= Math.round(((index + 1) / STEPS.length) * 100) %>%"></span></div>
+  <ol class="wz-steps" aria-label="Setup steps">
+    <% STEPS.forEach((s, i) => { %><li class="<%= s.key === step.key ? 'on' : done.has(s.key) ? 'ok' : '' %>"><a href="<%= wbase %>?step=<%= s.key %>" data-step-link="<%= s.key %>"><%= done.has(s.key) ? '✓' : i + 1 %><span> <%= s.title %></span></a></li><% }) %>
+  </ol>
+  <% if (error) { %><div class="error" role="alert" data-error><%= error %></div><% } %>
+  <% const v = (k, d = '') => (values && values[k] != null ? values[k] : d); const P = mb.profile || {}; const W = welcome || {}; %>
+
+  <% if (step.key === 'business') { %>
+  <form class="card" method="post" action="<%= wbase %>/business" data-form="business"><%- include('partials/csrf') %>
+    <fieldset class="wz-choices"><legend>What does your business sell?</legend>
+      <% Object.entries(BUSINESS_TYPES).forEach(([k, l]) => { %><label class="wz-choice"><input type="radio" name="business_type" value="<%= k %>" required <%= v('business_type', W.business_type) === k ? 'checked' : '' %>> <%= l %></label><% }) %>
+    </fieldset>
+    <% const ind = v('industry', INDUSTRIES.includes(P.industry) ? P.industry : P.industry ? 'Other' : ''); %>
+    <label for="industry">Business category</label>
+    <select id="industry" name="industry" required><option value="">Choose…</option><% INDUSTRIES.forEach((i) => { %><option <%= ind === i ? 'selected' : '' %>><%= i %></option><% }) %></select>
+    <label for="industry_other">If "Other": your category</label><input id="industry_other" name="industry_other" maxlength="120" value="<%= v('industry_other', INDUSTRIES.includes(P.industry) ? '' : P.industry || '') %>">
+    <label for="location">Where is the business based? (city, country)</label><input id="location" name="location" required maxlength="200" autocomplete="address-level2" value="<%= v('location', P.business_location || '') %>" placeholder="Lagos, Nigeria">
+    <label for="website">Website or online shop (optional)</label><input id="website" name="website" maxlength="300" inputmode="url" value="<%= v('website', P.website || '') %>" placeholder="example.com">
+    <button class="btn wz-next" type="submit">Save and continue</button>
+  </form>
+
+  <% } else if (step.key === 'goals') { %>
+  <form class="card" method="post" action="<%= wbase %>/goals" data-form="goals"><%- include('partials/csrf') %>
+    <% const g = [].concat(v('goals', W.goals || [])); const c = [].concat(v('challenges', W.challenges || [])); %>
+    <fieldset class="wz-choices"><legend>What do you want Skyfly to help with? (choose any)</legend>
+      <% Object.entries(GOALS).forEach(([k, l]) => { %><label class="wz-choice"><input type="checkbox" name="goals" value="<%= k %>" <%= g.includes(k) ? 'checked' : '' %>> <%= l %></label><% }) %>
+    </fieldset>
+    <fieldset class="wz-choices"><legend>What is hardest today? (optional)</legend>
+      <% Object.entries(CHALLENGES).forEach(([k, l]) => { %><label class="wz-choice"><input type="checkbox" name="challenges" value="<%= k %>" <%= c.includes(k) ? 'checked' : '' %>> <%= l %></label><% }) %>
+    </fieldset>
+    <button class="btn wz-next" type="submit">Save and continue</button>
+  </form>
+
+  <% } else if (step.key === 'cloudy') { %>
+  <div class="card" id="chat" data-cloudy-chat>
+    <h2 style="margin-top:0">Cloudy, your AI media buyer</h2>
+    <p class="muted">Tell Cloudy about your customers, prices and delivery in your own words. It fills in your advertising profile, so nothing is asked twice. It never posts, sends or spends anything.</p>
+    <% if (mb.missing.length) { %><p data-cloudy-missing><strong>Still to tell Cloudy:</strong> <%= mb.missing.map((k) => ({ industry: 'category', business_location: 'location', locations: 'where your customers are', offer: 'what you sell', prices: 'prices', audience: 'your customers', goals: 'your goal', daily_budget: 'daily ad budget', website: 'website', fulfilment: 'delivery', payment_methods: 'how customers pay' })[k] || k).join(', ') %>.</p>
+    <% } else { %><p class="notice" data-cloudy-complete>Your advertising profile is complete.</p><% } %>
+    <% if (messages.length) { %><div class="wz-chat" data-messages><% messages.forEach((m) => { %><p class="wz-msg <%= m.role === 'user' ? 'me' : 'ai' %>"><%= m.content %></p><% }) %></div><% } %>
+    <% if (aiOn) { %>
+      <form method="post" action="<%= wbase %>/cloudy/message" data-form="cloudy"><%- include('partials/csrf') %>
+        <label for="message"><%= messages.length ? 'Your answer' : 'Start: what do you sell, to whom, and at what price?' %></label>
+        <textarea id="message" name="message" rows="3" maxlength="2000" required placeholder="We sell skincare sets in Lagos and Abuja, ₦15,000–₦40,000, mostly to women 25–40. Customers pay on delivery."></textarea>
+        <button class="btn secondary" type="submit">Send to Cloudy</button>
+      </form>
+    <% } else { %><p class="warn-box" data-ai-off>Cloudy's conversation is not switched on on this server. You can fill in the same profile in <a href="/businesses/<%= business.id %>/media-buyer?tab=settings#profile">AI Media Buyer → Advertising Settings</a>.</p><% } %>
+    <form method="post" action="<%= wbase %>/cloudy" style="margin-top:12px"><%- include('partials/csrf') %><button class="btn wz-next" type="submit"><%= mb.complete ? 'Continue' : 'Continue (finish this later)' %></button></form>
+  </div>
+
+  <% } else if (step.key === 'team') { %>
+  <form class="card" method="post" action="<%= wbase %>/team" data-form="team"><%- include('partials/csrf') %>
+    <h2 style="margin-top:0">Your AI team</h2>
+    <ul class="wz-agents"><% agents.forEach((a) => { %><li data-agent><strong><%= a.name %></strong><br><span class="muted"><%= a.role %></span></li><% }) %></ul>
+    <fieldset class="wz-choices"><legend>How far may Cloudy go in your workspace?</legend>
+      <% Object.entries(TEAM_LEVELS).forEach(([k, l]) => { %><label class="wz-choice"><input type="radio" name="level" value="<%= k %>" required <%= level === k ? 'checked' : '' %>> <%= l %></label><% }) %>
+    </fieldset>
+    <p class="muted" style="font-size:13px">Either way, nothing is sent to customers, published, launched or paid without your approval. You can change this any time in Cloudy Command Center.</p>
+    <button class="btn wz-next" type="submit">Activate my team and continue</button>
+  </form>
+
+  <% } else if (step.key === 'connect') { %>
+  <div class="card" data-checklist>
+    <h2 style="margin-top:0">Connect your tools</h2>
+    <p class="muted">Each line shows what Skyfly actually has today. You can do these now or later.</p>
+    <ul class="wz-list"><% checklist.forEach((c) => { %>
+      <li data-check="<%= c.key %>" data-done="<%= c.done %>"><span class="pill <%= c.done ? 'delivered' : 'pending' %>"><%= c.done ? 'Done' : 'To do' %></span> <a href="<%= c.href %>"><%= c.label %></a><br><span class="muted" style="font-size:13px"><%= c.detail %></span></li>
+    <% }) %></ul>
+    <form method="post" action="<%= wbase %>/connect"><%- include('partials/csrf') %><button class="btn wz-next" type="submit">Continue</button></form>
+  </div>
+
+  <% } else if (step.key === 'plan') { %>
+  <div class="card" data-plan-step>
+    <h2 style="margin-top:0">Choose your plan</h2>
+    <% const sub = business; const until = sub.subscription_expires_on ? String(sub.subscription_expires_on instanceof Date ? sub.subscription_expires_on.toISOString().slice(0, 10) : sub.subscription_expires_on) : null; %>
+    <p data-sub-state><% if (sub.subscription_status === 'trial') { %>You are on a free trial<%= until ? ` until ${until}` : '' %>.<% } else if (sub.subscription_status === 'active') { %>Your plan is active<%= until ? ` until ${until}` : '' %>.<% } else if (sub.subscription_status === 'internal') { %>This is an internal account: no subscription is needed.<% } else { %>Status: <%= sub.subscription_status %>.<% } %></p>
+    <div class="wz-plans"><% Object.entries(PLANS).forEach(([k, p]) => { %>
+      <div class="wz-plan" data-plan-option="<%= k %>"><strong><%= p.label %></strong><br><%= formatMoney(p.priceMinor, p.currency) %> / month
+        <% if (payOn && sub.subscription_status !== 'internal') { %><form method="post" action="/businesses/<%= business.id %>/subscription/checkout"><%- include('partials/csrf') %><input type="hidden" name="plan" value="<%= k %>"><button class="btn" type="submit" data-pay="<%= k %>">Pay on Paystack</button></form><% } %>
+      </div><% }) %></div>
+    <% if (payOn && billingTest) { %><p class="warn-box" data-billing-test>Paystack TEST mode: use Paystack's test cards only. No real money moves.</p><% } %>
+    <% if (!payOn && sub.subscription_status !== 'internal') { %><p class="muted" data-billing-off>Online payment is not open yet. Your trial continues; the Skyfly team will help you activate a plan.</p><% } %>
+    <p class="muted" style="font-size:13px"><a href="/pricing">Compare plans</a> · payments and history: <a href="/businesses/<%= business.id %>/subscription">Subscription</a></p>
+    <form method="post" action="<%= wbase %>/plan"><%- include('partials/csrf') %><button class="btn secondary wz-next" type="submit"><%= sub.subscription_status === 'trial' ? 'Continue with my trial' : 'Continue' %></button></form>
+  </div>
+
+  <% } else { %>
+  <div class="card" data-done-step>
+    <h2 style="margin-top:0">You're all set</h2>
+    <p><%= stepsComplete %> of <%= STEPS.length - 1 %> steps done. Cloudy and your AI team are ready in your dashboard.</p>
+    <ul class="wz-list"><% checklist.filter((c) => !c.done).slice(0, 3).forEach((c) => { %><li data-next="<%= c.key %>">Next: <a href="<%= c.href %>"><%= c.label %></a></li><% }) %></ul>
+    <form method="post" action="<%= wbase %>/finish"><%- include('partials/csrf') %><button class="btn wz-next" type="submit" data-finish>Go to my dashboard</button></form>
+  </div>
+  <% } %>
+</main>
+<style>
+  .wz-bar { height:6px; border-radius:99px; background:var(--line, #eee); overflow:hidden; margin:-6px 0 12px; } .wz-bar span { display:block; height:100%; background:#C2185B; }
+  .wz-steps { display:flex; flex-wrap:wrap; gap:6px; list-style:none; padding:0; margin:0 0 14px; font-size:13px; }
+  .wz-steps a { display:inline-block; padding:4px 10px; border-radius:99px; border:1px solid var(--border, #ddd); text-decoration:none; color:inherit; }
+  .wz-steps li.on a { background:#C2185B; color:#fff; border-color:#C2185B; } .wz-steps li.ok a { border-color:#7cb342; }
+  .wz-choices { border:0; padding:0; margin:8px 0 12px; } .wz-choices legend { font-weight:600; margin-bottom:6px; }
+  .wz-choice { display:flex; gap:10px; align-items:center; font-weight:normal; padding:12px; margin:6px 0; border:1px solid var(--border, #ddd); border-radius:12px; min-height:44px; }
+  .wz-choice input { width:auto; margin:0; }
+  .wz-next { width:100%; margin-top:14px; min-height:46px; }
+  .wz-chat { max-height:320px; overflow:auto; margin:10px 0; } .wz-msg { padding:10px 12px; border-radius:12px; margin:6px 0; white-space:pre-wrap; }
+  .wz-msg.ai { background:#FBEFF3; } .wz-msg.me { background:#F3F3F3; margin-left:15%; }
+  .wz-agents, .wz-list { list-style:none; padding:0; } .wz-agents li, .wz-list li { padding:10px 0; border-bottom:1px solid var(--line, #eee); }
+  .wz-plans { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; } .wz-plan { border:1px solid var(--border, #ddd); border-radius:12px; padding:12px; }
+  .wz-plan form { margin-top:8px; }
+  @media (max-width:600px) { .wz-steps span { display:none; } }
+</style>
+</body></html>
