@@ -231,6 +231,48 @@ Built on part 1 (same approved architecture; optional AI features not built, so 
 - **Cost**: the worker exists from 6 Dec 2026 and is billed by Render at the Starter price ($7/month list). Check
   the exact amount in Render's billing page; this session cannot reach render.com.
 
+## Meta Ads Manager connection: investigation (7 Dec 2026)
+
+The owner found no Meta / Facebook Ads Manager entry on the Integrations page. Cloudy said to connect it in
+"Media Buyer → Settings". Findings from the production code (`5290ebd`) and production checks:
+
+| # | Question | Finding | Evidence |
+|---|---|---|---|
+| 1 | Does a working Meta OAuth connection exist? | **Built, but switched off in production.** Facebook Login is implemented in `src/services/metaLogin.js` and `src/routes/metaLogin.js`. It cannot run because Skyfly's Meta app does not exist on the server. | Code; 19 stand-in-Meta tests in `test/media-buyer-facebook-login.test.js` |
+| 2 | Is the connection reachable in the dashboard? | **Only in AI Media Buyer → Advertising Settings.** Integrations did not list it and said "No ad-account login is ever needed". **Fixed (PR #136):** Integrations now lists **Meta Ads Manager** first, with its real state, and links to the connection section. | Live check run 47729153485, steps 2–3 |
+| 3 | Does Media Buyer → Settings have a Meta button? | **Yes, but disabled.** The tab is "Advertising Settings". Its "Connect with Facebook" button is disabled, with the message "Facebook Login is not switched on for Skyfly yet (the server needs META_APP_ID, META_APP_SECRET from Skyfly's Meta app)". The System User token form is present and working. | Live run 47729153485, step 3 (screenshot in artifact `meta-evidence`) |
+| 4 | Are the Meta App ID and App Secret configured on Render? | **No.** `META_APP_ID` and `META_APP_SECRET` are not set on the `skyfly` service. They are also not saved as GitHub secrets, so Meta was never asked to check them. `META_LOGIN_CONFIG_ID` is not set either. `SKYFLY_ENCRYPTION_KEY` and `PUBLIC_BASE_URL` are present. | Deploy check run 47701275251 (names only); "Configure Skyfly" check run 47727630324 (`MISS META_APP_ID`, `MISS META_APP_SECRET`) |
+| 5 | Are callbacks and permissions correct? | **In code, yes.** The callback is `https://getskyfly.com/meta/oauth/callback`, with a one-time hashed state tied to user and business (10 minutes). The code is exchanged server-side with the secret for a long-lived token. Scopes: `ads_management`, `ads_read`, `business_management`, `pages_show_list`, `pages_read_engagement` (or a Login-for-Business `config_id`). In production the callback refuses forged and stateless returns (HTTP 400). Not yet configured in a Meta app: no app exists. | Tests; live run 47729153485, steps 4–5 |
+| 6 | Can an owner authorise Skyfly and choose an ad account? | **Not in production today.** Starting Facebook Login answers HTTP 409 "Facebook Login is not set up on the server yet (missing META_APP_ID, META_APP_SECRET)". The flow (consent → account picker across portfolios → connect) passes against a stand-in Meta only. | Live run 47729153485, step 4; tests |
+| 7 | Can Cloudy read real campaign data after authorising? | **Code path built and tested against a stand-in Meta only.** It reads spend, results, CPA, ROAS and today's totals for the selected account (`test/media-buyer.test.js`: live numbers, Cloudy answers from this business's data, account switching). It is **not verified with a real ad account**: no business is known to be connected, because production row counts cannot be read from outside Render. | Tests; db-status run 47727909217 (counts not reachable) |
+
+**What was fixed (PR #136, deployed as `5290ebd`):**
+- The Meta Ads Manager entry on Integrations, showing:
+  - Connected, Needs reconnection or Not connected;
+  - the account and how it was connected;
+  - whether Facebook sign-in is available on the server.
+- The `#meta-connection` anchor on Advertising Settings.
+- Cloudy now uses the real menu path and only mentions "Connect with Facebook" when it works; otherwise it points to the System User token. This covers Command Center → Connections, Cloudy's context and tool refusals.
+- The new "Live Meta connection check" workflow.
+
+**Verification:**
+- Full suite 855/855; CI test and e2e passed.
+- Deploy check run 47729071539: 24 checks PASS.
+- **Live Meta connection check run 47729153485: 7/7 PASS** (demo business #78, no Meta account, nothing sent to Meta).
+- **Live Media Buyer isolation** run 47729739390 (target: La Rose, business #2): all PASS. Three other businesses' owners got 404 on every page and action; a Staff member of La Rose got 403. Run 47729436948 failed only because the placeholder account ID `123456789` I chose is part of the example text `act_1234567890` on every settings page; it was not a leak.
+- No ad was created, changed, launched or paid for.
+
+**What remains before a working end-to-end Meta connection can be demonstrated (owner actions):**
+1. In Meta for Developers, create Skyfly's app (type Business). Add **Facebook Login for Business** (or Facebook Login) and set:
+   - Valid OAuth Redirect URI: `https://getskyfly.com/meta/oauth/callback`;
+   - App domains: `getskyfly.com`;
+   - Privacy Policy URL: `https://getskyfly.com/privacy`;
+   - Terms URL: `https://getskyfly.com/terms`.
+2. Save `META_APP_ID` and `META_APP_SECRET` as GitHub repository secrets, plus `META_LOGIN_CONFIG_ID` if using a Login-for-Business configuration. Then run "Configure Skyfly" with mode **check** (Meta confirms the pair; nothing changes), then **apply** (sets them on Render; one redeploy).
+3. While the app is in Development mode, only people with a role on the app (admins, developers, testers) can sign in. That is enough for La Rose's owner to connect La Rose's own ad account. Other businesses need **App Review** for `ads_management`, `ads_read`, `business_management`, `pages_show_list` and `pages_read_engagement`, plus Business Verification.
+4. Alternatively, connect La Rose today with a System User token on Advertising Settings. This needs no Skyfly app review: the token comes from a system user in La Rose's own Business Manager with access to the ad account.
+5. After either step, re-run "Live Meta connection check": it then verifies the start up to Meta's dialog. Then run the read-only "Media Buyer validation" against the connected account to prove Cloudy reads real campaign data.
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
