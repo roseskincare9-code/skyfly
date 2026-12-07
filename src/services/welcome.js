@@ -12,6 +12,9 @@
 import { connectorStatuses, setLevel, AGENTS } from './director.js';
 import { onboardingState } from './mbOnboarding.js';
 import { listConnections } from './metaAds.js';
+import { sendEmail } from './emailProviders.js';
+import { isE2eEmail } from './setup.js';
+import { skyflyEmail } from '../lib/emailLayout.js';
 
 export const STEPS = [
   { key: 'business', title: 'Your business' },
@@ -105,6 +108,30 @@ export async function completeWelcome(pool, { businessId, userId }) {
     `INSERT INTO business_onboarding (business_id, completed_at, completed_by) VALUES ($1, now(), $2)
      ON CONFLICT (business_id) DO UPDATE SET completed_at = coalesce(business_onboarding.completed_at, now()), completed_by = coalesce(business_onboarding.completed_by, $2), updated_at = now()`,
     [businessId, userId]);
+}
+
+// "Your workspace is ready": sent once, to the owner who finished the guided setup, when Skyfly's sender is set
+// up. Lists only what is still to do, from Skyfly's own records. Failure to send never blocks finishing.
+export async function sendWelcomeDone(pool, config, { business, userId, base }) {
+  const sender = config.notifyEmail;
+  if (!sender?.apiKey || !sender?.fromEmail) return { sent: false, reason: 'no sender' };
+  const { rows: [u] } = await pool.query('SELECT name, email FROM users WHERE id = $1', [userId]);
+  if (!u || isE2eEmail(u.email)) return { sent: false, reason: 'no account' };
+  const data = await welcomeData(pool, config, business);
+  const todo = data.checklist.filter((c) => !c.done && !/optional/.test(c.label)).map((c) => `• ${c.label}`);
+  await sendEmail({ provider: sender.provider, apiKey: sender.apiKey, baseOverride: config.emailApiBase || null }, {
+    to: u.email, fromEmail: sender.fromEmail, fromName: sender.fromName || 'Skyfly', replyTo: null, headers: {},
+    idempotencyKey: `welcome-done:${business.id}`,
+    subject: `${business.name} is set up on Skyfly`,
+    ...skyflyEmail({
+      greeting: `Hi ${u.name},`,
+      paragraphs: [`Your Skyfly workspace for ${business.name} is ready. Cloudy and your AI team can now prepare work for your approval; nothing is sent, spent or published without you.`,
+        ...(todo.length ? ['Still to do when you are ready:', ...todo] : ['Your products, page, pixel and ad account are all connected.'])],
+      button: { label: 'Open my dashboard', url: `${base}/businesses/${business.id}` },
+      footer: 'You received this email because you finished setting up a business on Skyfly.',
+    }),
+  });
+  return { sent: true };
 }
 
 // Everything the pages show, read from Skyfly's own records.

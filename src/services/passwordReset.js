@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { hashPassword } from '../lib/passwords.js';
 import { sendEmail } from './emailProviders.js';
 import { isE2eEmail } from './setup.js';
+import { skyflyEmail } from '../lib/emailLayout.js';
 
 const EMAIL_LINK_MINUTES = 60;
 export const ADMIN_LINK_HOURS = 24;
@@ -62,8 +63,12 @@ export async function requestResetEmail(pool, config, email, base) {
   await sendEmail({ provider: sender.provider, apiKey: sender.apiKey, baseOverride: config.emailApiBase || null }, {
     to: u.email, fromEmail: sender.fromEmail, fromName: sender.fromName || 'Skyfly', replyTo: null, headers: {}, idempotencyKey: `password-reset:${sha256(token).slice(0, 32)}`,
     subject: 'Reset your Skyfly password',
-    text: `Hi ${u.name},\n\nUse this link to choose a new Skyfly password. It works once, for ${EMAIL_LINK_MINUTES} minutes:\n\n${link}\n\nIf you didn't ask for this, ignore this email; your password stays the same.`,
-    html: `<p>Hi ${esc(u.name)},</p><p>Use this link to choose a new Skyfly password. It works once, for ${EMAIL_LINK_MINUTES} minutes:</p><p><a href="${esc(link)}">Choose a new password</a></p><p>If you didn't ask for this, ignore this email; your password stays the same.</p>`,
+    ...skyflyEmail({
+      greeting: `Hi ${u.name},`,
+      paragraphs: [`Someone asked to reset the password of your Skyfly account. Use the button to choose a new password. It works once, for ${EMAIL_LINK_MINUTES} minutes.`],
+      button: { label: 'Choose a new password', url: link },
+      after: ["If you didn't ask for this, ignore this email; your password stays the same."],
+    }),
   });
   return { sent: true };
 }
@@ -80,8 +85,13 @@ export async function sendPasswordChanged(pool, config, userId, base) {
     to: u.email, fromEmail: sender.fromEmail, fromName: sender.fromName || 'Skyfly', replyTo: null, headers: {},
     idempotencyKey: `password-changed:${u.id}:${Date.now()}`,
     subject: 'Your Skyfly password was changed',
-    text: `Hi ${u.name},\n\nThe password of your Skyfly account (${u.email}) was just changed, and other signed-in devices were signed out.\n\nIf this was not you, reset your password now: ${help}\nand contact Skyfly support.`,
-    html: `<p>Hi ${esc(u.name)},</p><p>The password of your Skyfly account (${esc(u.email)}) was just changed, and other signed-in devices were signed out.</p><p>If this was not you, <a href="${esc(help)}">reset your password now</a> and contact Skyfly support.</p>`,
+    ...skyflyEmail({
+      greeting: `Hi ${u.name},`,
+      paragraphs: [`The password of your Skyfly account (${u.email}) was just changed, and your other signed-in devices were signed out.`, 'If this was you, there is nothing else to do.'],
+      button: { label: 'This was not me: reset my password', url: help },
+      after: ['Then contact Skyfly support. Skyfly will never ask for your password by email.'],
+      footer: 'This is a security notice about your Skyfly account. It is sent for every password change.',
+    }),
   });
   return { sent: true };
 }

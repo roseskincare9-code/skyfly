@@ -146,12 +146,21 @@ export function authRoutes({ pool, config }) {
   });
 
   // Forgot password: the same answer whether or not the address has an account.
-  router.get('/forgot-password', (req, res) => res.render('forgot-password', { sent: false, error: null, canEmail: senderReady(config) }));
+  // The bot check (Turnstile, when configured) also guards this page: it sends emails to any address typed in.
+  const forgot = (res, opts, status = 200) => { if (config.turnstile) allowTurnstile(res); return res.status(status).render('forgot-password', { turnstileSiteKey: config.turnstile?.siteKey ?? null, ...opts }); };
+  router.get('/forgot-password', (req, res) => forgot(res, { sent: false, error: null, canEmail: senderReady(config) }));
   router.post('/forgot-password', async (req, res, next) => {
     try {
       const email = String(req.body.email || '').trim().toLowerCase();
       if (!senderReady(config)) return res.status(503).render('forgot-password', { sent: false, error: null, canEmail: false });
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).render('forgot-password', { sent: false, error: 'Enter the email address you sign in with.', canEmail: true });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return forgot(res, { sent: false, error: 'Enter the email address you sign in with.', canEmail: true }, 400);
+      if (config.turnstile) {
+        const human = await verifyTurnstile(config, req.body['cf-turnstile-response'], req.ip);
+        if (!human.ok) {
+          await audit(pool, req, { action: 'password_reset.blocked', details: { reason: 'turnstile', codes: human.codes.slice(0, 3) } });
+          return forgot(res, { sent: false, error: 'The security check did not complete (it may have expired). Tick it again, then send.', canEmail: true }, 400);
+        }
+      }
       const base = config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
       // At most a few reset emails per address per hour; the page answers the same either way.
       const limited = config.authThrottle && await tooMany(pool, 'reset_requested', email);
