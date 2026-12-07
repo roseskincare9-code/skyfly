@@ -270,8 +270,8 @@ The owner found no Meta / Facebook Ads Manager entry on the Integrations page. C
    - Terms URL: `https://getskyfly.com/terms`.
 2. Save `META_APP_ID` and `META_APP_SECRET` as GitHub repository secrets, plus `META_LOGIN_CONFIG_ID` if using a Login-for-Business configuration. Then run "Configure Skyfly" with mode **check** (Meta confirms the pair; nothing changes), then **apply** (sets them on Render; one redeploy).
 3. While the app is in Development mode, only people with a role on the app (admins, developers, testers) can sign in. That is enough for La Rose's owner to connect La Rose's own ad account. Other businesses need **App Review** for `ads_management`, `ads_read`, `business_management`, `pages_show_list` and `pages_read_engagement`, plus Business Verification.
-4. Alternatively, connect La Rose today with a System User token on Advertising Settings. This needs no Skyfly app review: the token comes from a system user in La Rose's own Business Manager with access to the ad account.
-5. After either step, re-run "Live Meta connection check": it then verifies the start up to Meta's dialog. Then run the read-only "Media Buyer validation" against the connected account to prove Cloudy reads real campaign data.
+4. Alternatively, connect La Rose today with a System User token on Advertising Settings. This needs no review of Skyfly's app. The token is generated for a system user in La Rose's own Business Manager that has access to the ad account; Meta requires an app in that Business Manager for this, which can be La Rose's own.
+5. After either step, re-run "Live Meta connection check": it then verifies the start up to Meta's dialog. Then run the read-only "Media Buyer validation" against the connected account to prove Cloudy reads real campaign data. That validation previously could not run because it uses a Render one-off job, which the free web plan does not offer. Whether it can run from the paid video worker has not been tried.
 
 ## What is live and what still needs the owner
 
