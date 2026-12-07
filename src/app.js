@@ -135,8 +135,10 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   app.use(pathPages({ pool, transformHtml, load }));
 
   // Forms may lead only to Skyfly itself and the official payment pages (Pay now / Connect Stripe or PayPal).
+  // "upgrade-insecure-requests" stays on in production (HTTPS only); a local plain-http server drops it, because
+  // Safari's engine applies it even to localhost and then fails every form post.
   app.use(helmet({
-    contentSecurityPolicy: { directives: { 'form-action': ["'self'", 'https://checkout.stripe.com', 'https://connect.stripe.com', 'https://www.paypal.com', 'https://www.sandbox.paypal.com', 'https://checkout.paystack.com', 'https://www.facebook.com'] } },
+    contentSecurityPolicy: { directives: { ...(config.isProduction ? {} : { 'upgrade-insecure-requests': null }), 'form-action': ["'self'", 'https://checkout.stripe.com', 'https://connect.stripe.com', 'https://www.paypal.com', 'https://www.sandbox.paypal.com', 'https://checkout.paystack.com', 'https://www.facebook.com'] } },
   }));
 
   // Dashboard fonts (versioned file names, so they can be cached for a year).
