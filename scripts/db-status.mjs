@@ -162,6 +162,12 @@ try {
   const one = async (sql) => (await client.query(sql)).rows;
   line('database size', (await one('SELECT pg_size_pretty(pg_database_size(current_database())) AS s'))[0].s);
   line('migrations applied', (await one('SELECT string_agg(name, \', \' ORDER BY name) AS m FROM schema_migrations'))[0].m);
+  // Registration state (platform settings, no customer data): "New clients" and the Super Admin's approval to open.
+  try {
+    const st = Object.fromEntries((await one("SELECT key, value FROM platform_settings WHERE key IN ('client_signup', 'public_registration_approved')")).map((r) => [r.key, r.value]));
+    line('setting: New clients', st.client_signup === 'open' ? 'open (anyone may sign up)' : st.client_signup === 'invite_only' ? 'invite_only (by invitation only)' : String(st.client_signup ?? 'not set'));
+    line('setting: registration approved', st.public_registration_approved?.at ? `yes (${st.public_registration_approved.at})` : 'no');
+  } catch (err) { line('setting: New clients', `n/a (${err.message.slice(0, 60)})`); }
   for (const t of ['users', 'businesses', 'business_members', 'products', 'landing_pages', 'orders', 'order_items', 'order_status_history',
     'pixel_settings', 'sheet_connections', 'email_contacts', 'email_automations', 'email_messages', 'audit_log']) {
     try { line(`rows: ${t}`, (await one(`SELECT count(*)::int AS n FROM ${t}`))[0].n); } catch (err) { line(`rows: ${t}`, `n/a (${err.message.slice(0, 60)})`); }
