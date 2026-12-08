@@ -1,0 +1,46 @@
+# Live check of the Ad Finance Center (F1) and plan-billing currencies, as the restricted live-test accounts, in the
+# TEST businesses only (a Larose Staff member is only refused). Writes only Skyfly records in the import-test business
+# (a manager's read access given then removed). Never calls Meta, never pays; the only checkout sent asks for USD and
+# must be refused. Manual only.
+name: Live Ad Finance and billing check
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Verified Skyfly service address
+        required: true
+        default: https://getskyfly.com
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Ad Finance Center and billing currencies (test businesses only)
+        run: node test/e2e/live-finance.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+          OUT: finance-evidence
+      - name: Evidence (screenshots, evidence.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: finance-evidence
+          path: finance-evidence
+          retention-days: 30
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
