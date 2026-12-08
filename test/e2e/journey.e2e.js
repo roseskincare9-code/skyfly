@@ -63,10 +63,22 @@ for (let i = 0; i < 50; i += 1) {
 }
 
 const engine = process.env.E2E_ENGINE === 'webkit' ? webkit : chromium;
+const engineName = process.env.E2E_ENGINE === 'webkit' ? 'webkit' : 'chromium';
 const browser = await engine.launch(engine === chromium && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
   .catch(async (err) => { server.kill(); stand.close(); await pool.end(); throw err; });
 let failed = 0;
-const step = async (name, fn) => { try { await fn(); console.log(`  ✓ ${name}`); } catch (err) { failed += 1; console.log(`  ✗ ${name}: ${err.message.split('\n')[0]}`); } };
+// On a failure, the page the browser was on is recorded (address, heading, screenshot) so CI shows what happened.
+let current = null;
+const step = async (name, fn) => {
+  try { await fn(); console.log(`  ✓ ${name}`); } catch (err) {
+    failed += 1; console.log(`  ✗ ${name}: ${err.message.split('\n')[0]}`);
+    if (current && !current.isClosed()) {
+      const where = await current.evaluate(() => `${location.pathname}${location.search} | ${(document.querySelector('h1,h2')?.textContent ?? '').trim().slice(0, 80)} | ${(document.querySelector('.error,.alert,[role=alert]')?.textContent ?? '').trim().slice(0, 120)}`).catch((e) => `unreadable (${e.message.split('\n')[0]})`);
+      console.log(`      page: ${where}`);
+      await current.screenshot({ path: path.join(shots, `FAILED-${engineName}-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png`), fullPage: true }).catch(() => {});
+    }
+  }
+};
 const fits = async (p, name) => {
   const w = await p.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(w <= p.viewportSize().width, `${name}: page is ${w}px wide on a ${p.viewportSize().width}px screen`);
@@ -87,10 +99,15 @@ const linkIn = (to, re) => {
   return m.text.match(new RegExp(`${DASH.replace(/[.:/]/g, '\\$&')}(/[\\w/-]+)`))[1];
 };
 const logout = (p) => Promise.all([p.waitForURL((u) => !/\/businesses|\/verify-email|\/account|\/reset-password/.test(u.pathname), { timeout: 15000 }), p.evaluate(() => document.querySelector('form.logout, form[action="/logout"]').submit())]);
-const login = async (p, email, password = PASSWORD) => {
+const login = async (p, email, password = PASSWORD, { refused = false } = {}) => {
   await p.goto(`${DASH}/login`);
   await p.fill('#email', email); await p.fill('#password', password);
-  await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
+  // Wait for the sign-in post itself to be answered (a bare "load" wait can return before the post starts),
+  // then, when it should succeed, for the browser to leave /login.
+  const answered = p.waitForResponse((r) => new URL(r.url()).pathname === '/login' && r.request().method() === 'POST', { timeout: 15000 });
+  await Promise.all([answered, p.click('form button[type=submit]')]);
+  if (refused) await p.waitForLoadState('load');
+  else await p.waitForURL((u) => u.pathname !== '/login', { timeout: 15000 });
 };
 
 try {
@@ -103,7 +120,7 @@ try {
   const ids = {};
   for (const [size, opts] of [['android', devices['Pixel 7']], ['iphone', devices['iPhone 13']], ['desktop', { viewport: { width: 1280, height: 860 } }]]) {
     const ctx = await browser.newContext(opts);
-    const p = await ctx.newPage();
+    const p = await ctx.newPage(); current = p;
     const email = `owner-${size}@glow.test`;
     const biz = `Glow Beauty Empire ${size} (test)`;
     await bot(ctx, 'pass-token');
@@ -210,7 +227,7 @@ try {
       await p.screenshot({ path: path.join(shots, `${size}-07-plan.png`), fullPage: true });
       const csp = (await p.request.get(p.url())).headers()['content-security-policy'] ?? '';
       assert.match(csp, /form-action[^;]*https:\/\/checkout\.paystack\.com/, 'the page allows the form to lead to Paystack');
-      await Promise.all([p.waitForLoadState('load'), p.click('[data-pay="business_pro"]')]);
+      await Promise.all([p.waitForSelector('[data-standin-paystack]', { timeout: 15000 }).catch(() => {}), p.click('[data-pay="business_pro"]')]);
       assert.equal(await p.locator('[data-standin-paystack]').count(), 1, `Skyfly answered ${JSON.stringify(checkouts.at(-1))}`);
       assert.match(checkouts.at(-1).location, /^https:\/\/checkout\.paystack\.com\/standin-SKY-SUB-/);
       const { rows: [pay] } = await pool.query('SELECT status, mode, plan FROM subscription_payments WHERE business_id = $1 ORDER BY id DESC LIMIT 1', [ids[size]]);
@@ -245,7 +262,7 @@ try {
       await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
       assert.ok(mail.some((x) => JSON.stringify(x.to).includes(email) && /password was changed/.test(x.subject)), 'security notice sent');
       await logout(p).catch(() => {});
-      await login(p, email, PASSWORD);
+      await login(p, email, PASSWORD, { refused: true });
       assert.match(p.url(), /\/login/, 'the old password no longer works');
       await login(p, email, 'a-brand-new-password');
       assert.doesNotMatch(p.url(), /\/login/);
