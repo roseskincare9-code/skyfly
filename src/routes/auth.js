@@ -9,6 +9,7 @@ import { slugify } from '../lib/auth.js';
 import { senderReady, needsVerification, sendVerification, useVerification, markVerified } from '../services/emailVerification.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
 import { verifyTurnstile, allowTurnstile } from '../lib/turnstile.js';
+import { revokeMobileSessions } from '../services/mobileAuth.js';
 import { launchBlockers } from '../services/launchChecks.js';
 
 // The version of the Terms of Service and Privacy Policy a new account accepts (shown on /terms and /privacy).
@@ -234,6 +235,7 @@ export function authRoutes({ pool, config }) {
       await pool.query("UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL", [userId]);
       // Other devices are signed out; this one gets a fresh session.
       await pool.query("DELETE FROM user_sessions WHERE sess->>'userId' = $1 AND sid <> $2", [String(userId), req.sessionID]);
+      await revokeMobileSessions(pool, userId, { reason: 'password changed' });
       await audit(pool, req, { action: 'password.changed' });
       await sendPasswordChanged(pool, config, userId, base(req)).catch((err) => console.error('Password-changed email failed:', err.message));
       req.session.regenerate((err) => {

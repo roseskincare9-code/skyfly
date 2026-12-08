@@ -37,6 +37,7 @@ import { googleStatus, googleAccountEmail, readServiceAccount, useServiceAccount
 import { storedGoogleKey, saveGoogleKey } from '../services/googleKey.js';
 import { recheckGoogleConnections, compareHeldGoogleConnections, addConnection, loadConnection, checkConnection, reconcileWaiting, urlHash, SKYFLY_TAB } from '../services/sheets.js';
 import { SPREADSHEET_ID_RE } from '../services/googleSheetsApi.js';
+import { revokeMobileSessions } from '../services/mobileAuth.js';
 
 // The Google key file is small (about 2.3 KB); anything much larger is not one.
 const keyUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20000, files: 1, fields: 5 } });
@@ -907,6 +908,7 @@ export function adminRoutes({ pool, config, load = null }) {
       [id, reason, req.session.userId, E2E_EMAIL_LIKE]);
     if (!rowCount) return accountsPage(req, res, { error: 'That account was not found, is already disabled, or is the last active Super Admin.', status: 400 });
     await pool.query("DELETE FROM user_sessions WHERE sess->>'userId' = $1", [String(id)]);
+    await revokeMobileSessions(pool, id, { reason: 'account disabled' });
     await audit(pool, req, { action: 'admin.account_disabled', entityType: 'user', entityId: id, details: { reason } });
     res.redirect('/admin/accounts?done=disabled');
   }));

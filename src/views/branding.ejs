@@ -1,0 +1,44 @@
+<%- include('partials/head', { title: 'Branding' }) %>
+<%- include('partials/nav', { active }) %>
+<main>
+  <div class="page-head"><div><h1>Your brand</h1><p>How <strong><%= branding.display_name %></strong> appears across Skyfly: the sidebar, the Skyfly mobile app and the emails Skyfly sends for you. Only people in this business see it.</p></div></div>
+  <% if (notice) { %><div class="notice" role="status" data-branding-notice><%= notice %></div><% } %>
+  <% if (error) { %><p class="error" role="alert" data-branding-error><%= error %></p><% } %>
+  <div class="card" data-branding-preview>
+    <h2 style="margin-top:0">Preview</h2>
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <% if (branding.has_logo) { %><img src="<%= base %>/branding/logo?v=<%= branding.logo_version %>" alt="<%= branding.display_name %> logo" width="56" height="56" style="border-radius:14px;object-fit:contain;background:#fff;border:1px solid var(--border)" data-logo>
+      <% } else { %><span style="display:grid;place-items:center;width:56px;height:56px;border-radius:14px;color:#fff;font-weight:700;background:<%= branding.primary_color %>" data-initials><%= branding.initials %></span><% } %>
+      <div><strong style="font-size:18px"><%= branding.display_name %></strong><br><span class="muted"><%= branding.tagline || 'No profile line yet' %></span></div>
+      <span style="display:inline-block;padding:8px 14px;border-radius:10px;color:#fff;background:<%= branding.primary_color %>">Main colour</span>
+      <span style="display:inline-block;padding:8px 14px;border-radius:10px;color:#fff;background:<%= branding.accent_color %>">Accent</span>
+    </div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Name, profile and colours</h2>
+    <form method="post" action="<%= base %>/branding">
+      <%- include('partials/csrf') %>
+      <label for="display_name">Display name</label>
+      <input id="display_name" name="display_name" maxlength="80" value="<%= values.display_name %>">
+      <label for="tagline">Profile line (optional)</label>
+      <input id="tagline" name="tagline" maxlength="140" placeholder="e.g. Natural skincare made in Lagos" value="<%= values.tagline || '' %>">
+      <div style="display:flex;gap:16px;flex-wrap:wrap">
+        <div><label for="primary_color">Main colour</label><input id="primary_color" name="primary_color" type="color" value="<%= values.primary_color %>" style="width:90px;height:44px;padding:2px"></div>
+        <div><label for="accent_color">Accent colour</label><input id="accent_color" name="accent_color" type="color" value="<%= values.accent_color %>" style="width:90px;height:44px;padding:2px"></div>
+      </div>
+      <p class="muted" style="font-size:13px">The main colour must be dark enough for white text on it to be readable.</p>
+      <button type="submit" data-branding-save>Save</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Logo</h2>
+    <form method="post" action="<%= base %>/branding/logo" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <label for="logo">PNG, JPEG or WebP, up to 300 KB (a square image works best)</label>
+      <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" required>
+      <button type="submit" data-logo-upload>Upload logo</button>
+    </form>
+    <% if (branding.has_logo) { %><form method="post" action="<%= base %>/branding/logo/remove" style="margin-top:10px"><%- include('partials/csrf') %><button class="secondary" type="submit" data-logo-remove>Remove logo</button></form><% } %>
+  </div>
+</main>
+</body></html>

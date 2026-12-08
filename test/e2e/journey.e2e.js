@@ -1,0 +1,313 @@
+// The complete new-customer journey, in a real browser, on an Android phone (Pixel 7), an iPhone-size phone
+// (iPhone 13) and a desktop:
+//   open Skyfly → register (bot check) → verification email → verify → log in → guided setup (business, goals,
+//   Cloudy, the six AI agents, permission level, tools, plan) → Paystack checkout page → dashboard
+// plus the unhappy paths: invalid email, duplicate registration, failed bot check, expired verification link,
+// password recovery, abandoned onboarding (resumes where it stopped), session persistence and tenant isolation.
+//
+// LOCAL ONLY: a throwaway database and local stand-ins for Resend (email), Cloudflare Turnstile and Paystack
+// (test mode; the "checkout" is the stand-in's page, nothing is charged). This proves Skyfly's side of the
+// journey. It does NOT prove delivery by the real Resend / Cloudflare / Paystack: that is the live check.
+//   node --env-file=.env.test test/e2e/journey.e2e.js          (E2E_ENGINE=webkit to use WebKit / Safari's engine)
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdirSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { chromium, webkit, devices } from 'playwright-core';
+import { createPool } from '../../src/db.js';
+import { resetDatabase, testDatabaseUrl, openClientSignup } from '../helpers.js';
+import { signUpInBrowser } from './signup.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const shots = path.join(root, 'test/e2e/screenshots/journey');
+mkdirSync(shots, { recursive: true });
+const DASH = 'http://localhost:3121';
+const PASSWORD = 'correct-horse-battery';
+
+// ---- Stand-ins: Resend (/emails), Turnstile (/siteverify: only "pass-token" is human), Paystack (/transaction/initialize).
+const mail = [];
+const paystackInits = [];
+const stand = createServer((req, res) => {
+  let body = ''; req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (req.url === '/emails') { mail.push(JSON.parse(body)); return json(200, { id: `m${mail.length}` }); }
+    if (req.url === '/siteverify') { const ok = new URLSearchParams(body).get('response') === 'pass-token'; return json(200, ok ? { success: true } : { success: false, 'error-codes': ['invalid-input-response'] }); }
+    if (req.url === '/transaction/initialize') { const b = JSON.parse(body); paystackInits.push(b); return json(200, { status: true, data: { authorization_url: `https://checkout.paystack.com/standin-${b.reference}`, reference: b.reference } }); }
+    return json(404, {});
+  });
+});
+await new Promise((r) => stand.listen(0, r));
+const SI = `http://127.0.0.1:${stand.address().port}`;
+
+const pool = createPool(testDatabaseUrl(), false);
+await resetDatabase(pool);
+const server = spawn('node', ['src/server.js'], {
+  cwd: root,
+  env: {
+    ...process.env, PORT: '3121', NODE_ENV: 'development', DATABASE_URL: testDatabaseUrl(), SESSION_SECRET: 'e2e-secret-journey',
+    ALLOW_SIGNUP: 'first', AUTO_SETUP_LAROSE: 'false', ALLOWED_ORIGINS: '', PUBLIC_BASE_URL: DASH, SKYFLY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '', RESEND_API_KEY: '', CLOUDFLARE_API_TOKEN: '',
+    SKYFLY_NOTIFY_PROVIDER: 'resend', SKYFLY_NOTIFY_API_KEY: 're_test_0123456789abcdef', SKYFLY_NOTIFY_FROM: 'no-reply@skyfly.test', EMAIL_API_BASE: SI,
+    TURNSTILE_SITE_KEY: '1x00000000000000000000AA', TURNSTILE_SECRET_KEY: 'test-secret-not-real', TURNSTILE_VERIFY_URL: `${SI}/siteverify`,
+    PAYSTACK_SECRET_KEY: 'sk_test_standin0000', PAYSTACK_API_BASE: SI, AUTH_IP_LIMIT: '1000',
+  },
+  stdio: ['ignore', 'inherit', 'inherit'],
+});
+for (let i = 0; i < 50; i += 1) {
+  try { if ((await fetch(`${DASH}/healthz`)).ok) break; } catch { /* starting */ }
+  await new Promise((r) => setTimeout(r, 200));
+}
+
+const engine = process.env.E2E_ENGINE === 'webkit' ? webkit : chromium;
+const engineName = process.env.E2E_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+const browser = await engine.launch(engine === chromium && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
+  .catch(async (err) => { server.kill(); stand.close(); await pool.end(); throw err; });
+let failed = 0;
+// On a failure, the page the browser was on is recorded (address, heading, screenshot) so CI shows what happened.
+let current = null;
+const step = async (name, fn) => {
+  try { await fn(); console.log(`  ✓ ${name}`); } catch (err) {
+    failed += 1; console.log(`  ✗ ${name}: ${err.message.split('\n')[0]}`);
+    if (current && !current.isClosed()) {
+      const where = await current.evaluate(() => `${location.pathname}${location.search} | ${(document.querySelector('h1,h2')?.textContent ?? '').trim().slice(0, 80)} | ${(document.querySelector('.error,.alert,[role=alert]')?.textContent ?? '').trim().slice(0, 120)}`).catch((e) => `unreadable (${e.message.split('\n')[0]})`);
+      console.log(`      page: ${where}`);
+      await current.screenshot({ path: path.join(shots, `FAILED-${engineName}-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png`), fullPage: true }).catch(() => {});
+    }
+  }
+};
+const fits = async (p, name) => {
+  const w = await p.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(w <= p.viewportSize().width, `${name}: page is ${w}px wide on a ${p.viewportSize().width}px screen`);
+};
+const next = (p) => Promise.all([p.waitForLoadState('load'), p.click('.wz-next')]);
+// The Turnstile widget script is replaced by one that "ticks" the box with the given token (the real widget
+// cannot run against a local server). The server still checks the token with the (stand-in) siteverify.
+const bot = async (ctx, token) => {
+  await ctx.unroute('https://challenges.cloudflare.com/**').catch(() => {});
+  await ctx.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: `document.querySelectorAll('.cf-turnstile').forEach((el) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'cf-turnstile-response'; i.value = ${JSON.stringify(token)}; el.appendChild(i); el.setAttribute('data-ticked', '1'); });`,
+  }));
+};
+const linkIn = (to, re) => {
+  const m = [...mail].reverse().find((x) => JSON.stringify(x.to).includes(to) && re.test(x.subject));
+  assert.ok(m, `no "${re}" email to ${to}`);
+  return m.text.match(new RegExp(`${DASH.replace(/[.:/]/g, '\\$&')}(/[\\w/-]+)`))[1];
+};
+const logout = (p) => Promise.all([p.waitForURL((u) => !/\/businesses|\/verify-email|\/account|\/reset-password/.test(u.pathname), { timeout: 15000 }), p.evaluate(() => document.querySelector('form.logout, form[action="/logout"]').submit())]);
+const login = async (p, email, password = PASSWORD, { refused = false } = {}) => {
+  await p.goto(`${DASH}/login`);
+  await p.fill('#email', email); await p.fill('#password', password);
+  // Wait for the sign-in post itself to be answered (a bare "load" wait can return before the post starts),
+  // then, when it should succeed, for the browser to leave /login.
+  const answered = p.waitForResponse((r) => new URL(r.url()).pathname === '/login' && r.request().method() === 'POST', { timeout: 15000 });
+  await Promise.all([answered, p.click('form button[type=submit]')]);
+  if (refused) await p.waitForLoadState('load');
+  else await p.waitForURL((u) => u.pathname !== '/login', { timeout: 15000 });
+};
+
+try {
+  const founder = await (await browser.newContext()).newPage();
+  await bot(founder.context(), 'pass-token');
+  await signUpInBrowser(founder, DASH, { name: 'Founder', email: 'founder@skyfly.test', password: PASSWORD });
+  await pool.query('UPDATE users SET email_verified_at = now()');
+  await openClientSignup(pool);
+
+  const ids = {};
+  for (const [size, opts] of [['android', devices['Pixel 7']], ['iphone', devices['iPhone 13']], ['desktop', { viewport: { width: 1280, height: 860 } }]]) {
+    const ctx = await browser.newContext(opts);
+    const p = await ctx.newPage(); current = p;
+    const email = `owner-${size}@glow.test`;
+    const biz = `Glow Beauty Empire ${size} (test)`;
+    await bot(ctx, 'pass-token');
+    // The "Pay on Paystack" form goes to Skyfly as usual; Skyfly's answer must be a redirect to Paystack's checkout
+    // host (checkout.paystack.com), which the page's security policy must allow. The browser is then shown a
+    // stand-in page instead of following it: no request reaches Paystack, nothing is charged.
+    const checkouts = [];
+    await ctx.route('**/subscription/checkout', async (route) => {
+      const r = await route.fetch({ maxRedirects: 0 });
+      checkouts.push({ status: r.status(), location: r.headers().location });
+      if (![302, 303].includes(r.status()) || !/^https:\/\/checkout\.paystack\.com\//.test(r.headers().location ?? '')) return route.fulfill({ response: r });
+      return route.fulfill({ contentType: 'text/html', body: `<h1 data-standin-paystack>Paystack test checkout (stand-in) for ${r.headers().location}. Nothing is charged.</h1>` });
+    });
+
+    await step(`${size}: a new visitor opens Skyfly and reaches registration`, async () => {
+      await p.goto(DASH);
+      await fits(p, 'home');
+      await p.goto(`${DASH}/signup`);
+      assert.equal(await p.locator('[data-turnstile]').count(), 1, 'the bot check is on the form');
+      await fits(p, 'signup');
+      await p.screenshot({ path: path.join(shots, `${size}-01-signup.png`), fullPage: true });
+    });
+    await step(`${size}: an invalid email is refused and the answers are kept`, async () => {
+      await p.fill('#name', `Ada ${size}`); await p.fill('#email', 'not-an-email');
+      await p.fill('#password', PASSWORD); await p.fill('#confirm', PASSWORD);
+      await p.fill('#business_name', biz); await p.fill('#phone', '+234 803 000 0000'); await p.check('#accept_terms');
+      // The browser's own check stops "not-an-email"; the server check is exercised without it.
+      await p.evaluate(() => { document.querySelector('form').noValidate = true; });
+      await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
+      assert.match(await p.textContent('.error'), /valid email/);
+      assert.equal(await p.inputValue('#business_name'), biz);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE email = $1', ['not-an-email'])).rows[0].n, 0);
+    });
+    await step(`${size}: a failed bot check creates nothing and says what to do`, async () => {
+      await bot(ctx, 'robot-token');
+      await signUpInBrowser(p, DASH, { name: `Ada ${size}`, email, password: PASSWORD, business: biz }).catch(() => {});
+      assert.match(p.url(), /\/signup$/);
+      assert.match(await p.textContent('.error'), /security check/);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE email = $1', [email])).rows[0].n, 0);
+      await bot(ctx, 'pass-token');
+    });
+    await step(`${size}: registration succeeds and the verification email arrives`, async () => {
+      await signUpInBrowser(p, DASH, { name: `Ada ${size}`, email, password: PASSWORD, business: biz });
+      assert.match(p.url(), /\/verify-email$/);
+      assert.equal(await p.locator('[data-verify-email]').count(), 1);
+      await fits(p, 'verify-email page');
+      const m = mail.find((x) => JSON.stringify(x.to).includes(email) && /Confirm your email/.test(x.subject));
+      assert.ok(m, 'verification email sent'); assert.match(m.html, /Confirm my email/);
+      ids[size] = (await pool.query('SELECT b.id FROM businesses b WHERE b.name = $1', [biz])).rows[0].id;
+    });
+    await step(`${size}: a duplicate registration is refused`, async () => {
+      const q = await (await browser.newContext(opts)).newPage();
+      await bot(q.context(), 'pass-token');
+      await signUpInBrowser(q, DASH, { name: 'Copy', email, password: PASSWORD, business: `Copy ${size} (test)` }).catch(() => {});
+      assert.match(await q.textContent('.error'), /already exists/);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM businesses WHERE name = $1', [`Copy ${size} (test)`])).rows[0].n, 0);
+      await q.context().close();
+    });
+    await step(`${size}: the customer verifies the email, logs in and is invited to finish setting up`, async () => {
+      await p.goto(`${DASH}${linkIn(email, /Confirm your email/)}`);
+      await logout(p);
+      await login(p, email);
+      assert.match(p.url(), new RegExp(`/businesses/${ids[size]}`));
+      if (!/welcome/.test(p.url())) {
+        assert.equal(await p.locator('[data-welcome-card]').count(), 1);
+        await Promise.all([p.waitForLoadState('load'), p.click('[data-welcome-card] a.btn')]);
+      }
+      assert.match(await p.textContent('[data-progress]'), /Step 1 of 7/);
+    });
+    await step(`${size}: guided setup steps 1-2 (business, goals), then the customer leaves (abandoned)`, async () => {
+      await p.check('input[name=business_type][value=products]');
+      await p.selectOption('#industry', 'Beauty and skincare');
+      await p.fill('#location', 'Lagos, Nigeria');
+      await next(p);
+      await p.check('input[name=goals][value=online_sales]');
+      await next(p);
+      assert.match(p.url(), /step=cloudy/);
+      await logout(p);
+    });
+    await step(`${size}: coming back later resumes at the first unfinished step (Cloudy)`, async () => {
+      await login(p, email);
+      await p.goto(`${DASH}/businesses/${ids[size]}/welcome`);
+      assert.match(await p.textContent('[data-progress]'), /Step 3 of 7/);
+      assert.equal(await p.locator('[data-ai-off]').count(), 1, 'Cloudy says plainly that the AI is off in this test');
+      await next(p);
+    });
+    await step(`${size}: meets the six AI agents and sets Cloudy's permission level`, async () => {
+      const names = await p.locator('[data-agent] strong').allTextContents();
+      assert.equal(names.length, 6, `agents shown: ${names.join(', ')}`);
+      await fits(p, 'team');
+      await p.check('input[name=level][value=read]');
+      await p.screenshot({ path: path.join(shots, `${size}-05-agents.png`), fullPage: true });
+      await next(p);
+      const { rows: [l] } = await pool.query("SELECT level FROM cloudy_permissions WHERE business_id = $1 AND connector = 'skyfly'", [ids[size]]);
+      assert.equal(l.level, 'read');
+    });
+    await step(`${size}: integration status shows the real (unconnected) state`, async () => {
+      assert.equal(await p.getAttribute('[data-check="meta"]', 'data-done'), 'false');
+      assert.equal(await p.getAttribute('[data-check="products"]', 'data-done'), 'false');
+      await next(p);
+    });
+    await step(`${size}: selects a plan and reaches the Paystack checkout (TEST mode, test business, nothing charged)`, async () => {
+      await fits(p, 'plan');
+      await p.screenshot({ path: path.join(shots, `${size}-07-plan.png`), fullPage: true });
+      const csp = (await p.request.get(p.url())).headers()['content-security-policy'] ?? '';
+      assert.match(csp, /form-action[^;]*https:\/\/checkout\.paystack\.com/, 'the page allows the form to lead to Paystack');
+      await Promise.all([p.waitForSelector('[data-standin-paystack]', { timeout: 15000 }).catch(() => {}), p.click('[data-pay="business_pro"]')]);
+      assert.equal(await p.locator('[data-standin-paystack]').count(), 1, `Skyfly answered ${JSON.stringify(checkouts.at(-1))}`);
+      assert.match(checkouts.at(-1).location, /^https:\/\/checkout\.paystack\.com\/standin-SKY-SUB-/);
+      const { rows: [pay] } = await pool.query('SELECT status, mode, plan FROM subscription_payments WHERE business_id = $1 ORDER BY id DESC LIMIT 1', [ids[size]]);
+      assert.deepEqual(pay, { status: 'pending', mode: 'test', plan: 'business_pro' });
+      const { rows: [b] } = await pool.query('SELECT subscription_status FROM businesses WHERE id = $1', [ids[size]]);
+      assert.equal(b.subscription_status, 'trial', 'reaching checkout does not activate a plan');
+    });
+    await step(`${size}: finishes setup and reaches the dashboard; the "workspace ready" email is sent`, async () => {
+      await p.goto(`${DASH}/businesses/${ids[size]}/welcome?step=done`);
+      await Promise.all([p.waitForLoadState('load'), p.click('[data-finish]')]);
+      assert.match(p.url(), new RegExp(`/businesses/${ids[size]}\\?welcome=done$`));
+      assert.equal(await p.locator('[data-welcome-done]').count(), 1);
+      await fits(p, 'dashboard');
+      await p.screenshot({ path: path.join(shots, `${size}-08-dashboard.png`), fullPage: true });
+      assert.ok(mail.some((x) => JSON.stringify(x.to).includes(email) && /is set up on Skyfly/.test(x.subject)));
+    });
+    await step(`${size}: the session persists in a new tab and after a reload`, async () => {
+      const t = await ctx.newPage();
+      await t.goto(`${DASH}/businesses/${ids[size]}`);
+      assert.doesNotMatch(t.url(), /\/login/);
+      await t.reload(); assert.doesNotMatch(t.url(), /\/login/);
+      await t.close();
+    });
+    await step(`${size}: password recovery: forgot → email → new password works, old one does not`, async () => {
+      await logout(p);
+      await p.goto(`${DASH}/forgot-password`);
+      await p.fill('#email', email);
+      await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
+      assert.match(await p.textContent('main'), /If that address has a Skyfly account/);
+      await p.goto(`${DASH}${linkIn(email, /Reset your Skyfly password/)}`);
+      await p.fill('#password', 'a-brand-new-password'); await p.fill('#confirm', 'a-brand-new-password');
+      await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
+      assert.ok(mail.some((x) => JSON.stringify(x.to).includes(email) && /password was changed/.test(x.subject)), 'security notice sent');
+      await logout(p).catch(() => {});
+      await login(p, email, PASSWORD, { refused: true });
+      assert.match(p.url(), /\/login/, 'the old password no longer works');
+      await login(p, email, 'a-brand-new-password');
+      assert.doesNotMatch(p.url(), /\/login/);
+    });
+    await ctx.close();
+  }
+
+  await step('an expired verification link is refused with a clear message, and a new one can be sent', async () => {
+    const ctx = await browser.newContext(devices['Pixel 7']);
+    const p = await ctx.newPage(); await bot(ctx, 'pass-token');
+    await signUpInBrowser(p, DASH, { name: 'Late', email: 'late@glow.test', password: PASSWORD, business: 'Late Shop (test)' });
+    const link = linkIn('late@glow.test', /Confirm your email/);
+    await pool.query("UPDATE email_verifications SET expires_at = now() - interval '1 minute' WHERE user_id = (SELECT id FROM users WHERE email = 'late@glow.test')");
+    const r = await p.goto(`${DASH}${link}`);
+    assert.equal(r.status(), 410); assert.match(await p.textContent('main'), /not valid any more/);
+    await p.goto(`${DASH}/verify-email`);
+    const before = mail.length;
+    await Promise.all([p.waitForLoadState('load'), p.click('form[action="/verify-email/resend"] button')]);
+    assert.equal(mail.length, before + 1, 'a fresh link is emailed');
+    await ctx.close();
+  });
+
+  await step('tenant isolation: one customer cannot open another customer\'s business, setup or checkout', async () => {
+    const ctx = await browser.newContext(devices['iPhone 13']);
+    const p = await ctx.newPage();
+    await login(p, 'owner-android@glow.test', 'a-brand-new-password');
+    for (const u of [`/businesses/${ids.iphone}`, `/businesses/${ids.iphone}/welcome`, `/businesses/${ids.iphone}/subscription`, `/businesses/${ids.iphone}/orders`]) {
+      const r = await p.goto(`${DASH}${u}`);
+      assert.equal(r.status(), 404, `${u} → ${r.status()}`);
+      assert.doesNotMatch(await p.content(), /Glow Beauty Empire iphone/);
+    }
+    await ctx.close();
+  });
+
+  await step('no live charge anywhere: every checkout went to the TEST stand-in, for "(test)" businesses only', async () => {
+    assert.equal(paystackInits.length, 3);
+    assert.ok(paystackInits.every((b) => b.currency === 'NGN' && /^SKY-SUB-/.test(b.reference)));
+    const { rows } = await pool.query("SELECT DISTINCT mode FROM subscription_payments");
+    assert.deepEqual(rows.map((r) => r.mode), ['test']);
+  });
+} finally {
+  await browser.close();
+  server.kill();
+  stand.close();
+  await pool.end();
+}
+console.log(failed ? `${failed} check(s) failed` : 'All journey checks passed');
+process.exit(failed ? 1 : 0);
