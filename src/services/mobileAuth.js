@@ -56,7 +56,7 @@ export async function mobileUser(pool, accessToken) {
     `UPDATE mobile_sessions m SET last_used_at = now()
        FROM users u
       WHERE m.access_hash = $1 AND m.revoked_at IS NULL AND m.access_expires_at > now() AND u.id = m.user_id AND u.disabled_at IS NULL
-      RETURNING m.id AS session_id, u.id, u.name, u.email, u.email_verified_at`,
+      RETURNING m.id AS session_id, u.id, u.name, u.email, u.email_verified_at, u.must_verify`,
     [sha256(accessToken)]);
   return r ?? null;
 }

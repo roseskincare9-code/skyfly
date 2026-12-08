@@ -305,6 +305,28 @@ try {
     await ctx.close();
   });
 
+  await step('sign-in bot check: after 3 wrong passwords it appears; without it even the right password is refused; ticked, the owner signs in', async () => {
+    const email = 'owner-desktop@glow.test';
+    const noWidget = await browser.newContext(devices['Pixel 7']); // the real widget cannot load here: no token is sent
+    const q = await noWidget.newPage(); current = q;
+    for (let i = 0; i < 3; i += 1) await login(q, email, 'wrong-password-123', { refused: true });
+    assert.equal(await q.locator('[data-login-challenge]').count(), 1, 'the bot check is asked for');
+    assert.equal(await q.locator('.cf-turnstile[data-action="login"]').count(), 1);
+    await fits(q, 'sign-in with bot check');
+    await q.screenshot({ path: path.join(shots, 'login-challenge.png'), fullPage: true });
+    await login(q, email, 'a-brand-new-password', { refused: true });
+    assert.match(await q.textContent('[role=alert]'), /complete the security check/);
+    await noWidget.close();
+    const ctx = await browser.newContext(devices['Pixel 7']);
+    await bot(ctx, 'pass-token');
+    const p = await ctx.newPage(); current = p;
+    const before = mail.length;
+    await login(p, email, 'a-brand-new-password');
+    assert.doesNotMatch(p.url(), /\/login/, 'the real owner is not locked out');
+    assert.ok(mail.slice(before).some((m) => JSON.stringify(m.to).includes(email) && m.subject === 'New sign-in to your Skyfly account'), 'new-browser notice emailed');
+    await ctx.close();
+  });
+
   await step('no live charge anywhere: every checkout went to the TEST stand-in, for "(test)" businesses only', async () => {
     assert.equal(paystackInits.length, 3);
     assert.ok(paystackInits.every((b) => b.currency === 'NGN' && /^SKY-SUB-/.test(b.reference)));

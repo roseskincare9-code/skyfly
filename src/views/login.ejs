@@ -12,6 +12,11 @@
       <input id="email" name="email" type="email" autocomplete="email" required>
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <% if (typeof turnstileSiteKey !== 'undefined' && turnstileSiteKey) { %>
+      <p class="muted" style="margin:12px 0 0;font-size:13px" data-login-challenge>After several unsuccessful attempts, please confirm you are human.</p>
+      <div class="cf-turnstile" data-turnstile data-action="login" data-sitekey="<%= turnstileSiteKey %>" data-theme="light" style="margin-top:8px"></div>
+      <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+      <% } %>
       <button type="submit">Sign In</button>
     </form>
     <p class="muted"><a href="/forgot-password">Forgot Password?</a></p>

@@ -8,19 +8,45 @@ email and ask Cloudflare to check the Turnstile secret before opening it).
 
 | Email (from `no-reply@getskyfly.com`) | When |
 |---|---|
-| Confirm your email | Registration (link works once, 48 hours; "resend" on the page) |
+| Confirm your email | Registration (link works once, 48 hours; "resend" on the page, at most 3 an hour; each new link cancels the earlier ones) |
+| Welcome to Skyfly | Once, right after the email address is confirmed |
 | Reset your password | "Forgot your password?" (link works once, 60 minutes; same answer for unknown addresses) |
 | Your password was changed | After any password change or reset (security notice; other devices signed out) |
+| Several failed sign-in attempts | When an account reaches 5 wrong passwords in 15 minutes (sign-in paused 15 minutes); once per pause |
+| New sign-in to your Skyfly account | The first time a browser not used before signs in (browser and time; the very first browser of an account is recorded silently) |
 | "<Business> is set up on Skyfly" | Once, when the owner finishes the guided setup |
 | Plan expiry warnings | 14, 7, 3 days before and on the day (to Super Admins) |
+| Payment received (receipt), payment not completed, refund processed, plan ending soon, plan ended | **Built and tested, not connected yet**: these go to the business owners once the Paystack set-up is resumed and you approve connecting them (`src/services/subscriptionEmails.js`) |
 
 All use one Skyfly layout with a plain-text copy, no remote images or tracking. Accounts named
 `e2e-…@skyfly.invalid` (Skyfly's own live checks) never receive email.
 
-The bot check (Turnstile) guards **registration** and **forgot password**. The server checks every token
-with Cloudflare; a missing, invalid or expired token is refused with "tick the check again" and nothing is created
-or sent. Turnstile is usually invisible to real people. Logins are protected separately by per-address and
-per-network attempt limits.
+The bot check (Turnstile) guards **registration**, **forgot password** and, after repeated failures, **sign-in**.
+The server checks every token with Cloudflare; a missing, invalid, expired or already-used token is refused and
+nothing is created or sent. A token is also refused when Cloudflare says it was issued on another Skyfly form (each
+form has its own action: `signup`, `forgot`, `login`) or on another website than getskyfly.com.
+Turnstile is usually invisible to real people.
+
+Sign-in: no bot check at first. It is asked for after 3 wrong passwords for an email (or 5 from one network) in 15
+minutes; then even the right password needs it, so a bot that guessed a password is still stopped, while the real
+owner just ticks the box. After 5 wrong passwords the email is paused for 15 minutes and the account is told by
+email. Without Turnstile configured, sign-in works exactly as before. The mobile app's sign-in (no bot check
+possible in the app) keeps the same per-email limit. Super Admin sign-in (`/admin/login`) keeps its own limit and
+is not changed by this.
+
+Email confirmation is required only for accounts created by public registration while the email sender is on.
+Accounts created by invitation, by a Super Admin or before this change are **not** asked to confirm when the
+sender is switched on, so nobody already using Skyfly is locked out.
+
+## Rate limits (all already active)
+
+| What | Limit |
+|---|---|
+| Sign-in, registration, password reset, verification pages (per network) | 20 form posts per 15 minutes |
+| Wrong passwords per email | 5 per 15 minutes, then paused 15 minutes (and the account is emailed) |
+| New accounts per network | 5 per day |
+| Password-reset emails per address | 3 per hour (the page answers the same either way) |
+| "Send the confirmation link again" per account | 3 per hour |
 
 ## The two keys you supply
 
@@ -41,6 +67,16 @@ Actions → New repository secret. Then:
   getskyfly.com on Cloudflare (nothing is changed or deleted), sets the settings on Render and redeploys.
 
 Equivalent alternative: paste the two keys in Render → skyfly → Environment; Skyfly sets itself up at start-up.
+
+What ends up on the Render service (names only; values are never printed): `RESEND_API_KEY` (server only),
+`SKYFLY_NOTIFY_PROVIDER` / `SKYFLY_NOTIFY_API_KEY` / `SKYFLY_NOTIFY_FROM` (the sender, server only),
+`TURNSTILE_SITE_KEY` (public: it is meant to be in the page) and `TURNSTILE_SECRET_KEY` (server only; used only
+for Cloudflare's check). No secret is ever sent to the browser, written to logs or put in Git.
+
+**Public registration stays closed** until both work and the launch checks pass. It then opens **by itself** if
+Platform admin → Settings → "New clients" is "Anyone may sign up" (production's current setting). To keep it closed until the
+live email and sign-up checks have passed, set "New clients" to **By invitation only** *before* adding the keys, run
+the live checks, then set it back to open.
 
 Resend domain verification can take minutes to hours (DNS). Skyfly re-checks every 5 minutes and turns email
 on as soon as Resend reports the domain verified.

@@ -10,6 +10,7 @@ import { senderReady, needsVerification, sendVerification, useVerification, mark
 import { tooMany, record, clear } from '../lib/authThrottle.js';
 import { verifyTurnstile, allowTurnstile } from '../lib/turnstile.js';
 import { revokeMobileSessions } from '../services/mobileAuth.js';
+import { loginChallengeNeeded, recordLoginFailure, noteSignIn, sendWelcomeOnce } from '../services/accountSecurity.js';
 import { launchBlockers } from '../services/launchChecks.js';
 
 // The version of the Terms of Service and Privacy Policy a new account accepts (shown on /terms and /privacy).
@@ -104,10 +105,15 @@ export function authRoutes({ pool, config }) {
     return true;
   }
 
+  // The sign-in page; the bot check is shown only after repeated wrong passwords (see accountSecurity.js).
+  const loginPage = async (res, { status = 200, error = null, notice = null, challenge = false } = {}) => {
+    if (challenge) allowTurnstile(res);
+    return res.status(status).render('login', { error, notice, allowSignup: await signupOpen(), turnstileSiteKey: challenge ? config.turnstile?.siteKey ?? null : null });
+  };
   router.get('/login', async (req, res, next) => {
     if (req.session.userId && await signedIn(req, res, 'login').catch(next)) return;
     try {
-      res.render('login', { error: null, allowSignup: await signupOpen() });
+      await loginPage(res, { challenge: await loginChallengeNeeded(pool, config, { ip: req.ip }) });
     } catch (err) {
       next(err);
     }
@@ -120,21 +126,31 @@ export function authRoutes({ pool, config }) {
       // Too many wrong passwords for this email (whether or not it has an account): wait, or reset the password.
       if (config.authThrottle && await tooMany(pool, 'login_failed', email)) {
         await audit(pool, req, { action: 'login.throttled', details: { email } });
-        return res.status(429).render('login', { error: 'Too many failed sign-in attempts for this email. Wait 15 minutes, or use "Forgot your password?".', allowSignup: await signupOpen() });
+        return loginPage(res, { status: 429, error: 'Too many failed sign-in attempts for this email. Wait 15 minutes, or use "Forgot your password?".' });
       }
-      const { rows } = await pool.query('SELECT id, password_hash, disabled_at FROM users WHERE email = $1', [email]);
+      // After several wrong passwords (this email or this network), the bot check must be passed first.
+      if (await loginChallengeNeeded(pool, config, { email, ip: req.ip })) {
+        const human = await verifyTurnstile(config, req.body['cf-turnstile-response'], req.ip, { action: 'login' });
+        if (!human.ok) {
+          await audit(pool, req, { action: 'login.blocked', details: { reason: 'turnstile', codes: human.codes.slice(0, 3) } });
+          return loginPage(res, { status: 400, challenge: true, error: 'Please complete the security check ("Verify you are human"), then sign in.' });
+        }
+      }
+      const { rows } = await pool.query('SELECT id, name, email, password_hash, disabled_at FROM users WHERE email = $1', [email]);
       const user = rows[0];
       if (!user || !(await verifyPassword(password, user.password_hash))) {
-        if (config.authThrottle) await record(pool, 'login_failed', email);
+        await recordLoginFailure(pool, config, { email, ip: req.ip, base: base(req) });
         await audit(pool, req, { action: 'login.failed', details: { email } });
-        return res.status(401).render('login', { error: 'Invalid email or password.', allowSignup: await signupOpen() });
+        return loginPage(res, { status: 401, error: 'Invalid email or password.', challenge: await loginChallengeNeeded(pool, config, { email, ip: req.ip }) });
       }
       if (config.authThrottle) await clear(pool, 'login_failed', email);
       // A disabled account (Super Admin → Accounts) cannot sign in; said only after the right password.
       if (user.disabled_at) {
         await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'login.refused_disabled' });
-        return res.status(403).render('login', { error: 'This account has been disabled. Contact Skyfly support if you think this is a mistake.', allowSignup: await signupOpen() });
+        return loginPage(res, { status: 403, error: 'This account has been disabled. Contact Skyfly support if you think this is a mistake.' });
       }
+      // A browser this account has not used before: the account's email is told (security notice).
+      await noteSignIn(pool, config, req, res, user, base(req)).catch((err) => console.error('Sign-in device check failed:', err.message));
       const returnTo = /^\/invite\/[A-Za-z0-9_-]+$/.test(req.session.returnTo ?? '') ? req.session.returnTo : '/';
       req.session.regenerate((err) => {
         if (err) return next(err);
@@ -156,7 +172,7 @@ export function authRoutes({ pool, config }) {
       if (!senderReady(config)) return res.status(503).render('forgot-password', { sent: false, error: null, canEmail: false });
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return forgot(res, { sent: false, error: 'Enter the email address you sign in with.', canEmail: true }, 400);
       if (config.turnstile) {
-        const human = await verifyTurnstile(config, req.body['cf-turnstile-response'], req.ip);
+        const human = await verifyTurnstile(config, req.body['cf-turnstile-response'], req.ip, { action: 'forgot' });
         if (!human.ok) {
           await audit(pool, req, { action: 'password_reset.blocked', details: { reason: 'turnstile', codes: human.codes.slice(0, 3) } });
           return forgot(res, { sent: false, error: 'The security check did not complete (it may have expired). Tick it again, then send.', canEmail: true }, 400);
@@ -302,7 +318,7 @@ export function authRoutes({ pool, config }) {
       }
       // Bot check (Cloudflare Turnstile), verified with Cloudflare before anything is created.
       if (config.turnstile) {
-        const human = await verifyTurnstile(config, req.body['cf-turnstile-response'], req.ip);
+        const human = await verifyTurnstile(config, req.body['cf-turnstile-response'], req.ip, { action: 'signup' });
         if (!human.ok) {
           await audit(pool, req, { action: 'signup.blocked', details: { reason: 'turnstile', codes: human.codes.slice(0, 3) } });
           return again(400, 'Please complete the security check ("Verify you are human") and try again.');
@@ -328,7 +344,9 @@ export function authRoutes({ pool, config }) {
         to = `/businesses/${b.id}/welcome`;
       }
       // With Skyfly's email sender set up, the address is confirmed before the dashboard opens.
-      const { rows: [u] } = await pool.query('SELECT id, name, email, email_verified_at, is_platform_admin FROM users WHERE id = $1', [user.id]);
+      // Only accounts registered here while the sender is on must confirm (users.must_verify), never older ones.
+      if (senderReady(config)) await pool.query('UPDATE users SET must_verify = NOT is_platform_admin WHERE id = $1', [user.id]);
+      const { rows: [u] } = await pool.query('SELECT id, name, email, email_verified_at, must_verify, is_platform_admin FROM users WHERE id = $1', [user.id]);
       if (u.is_platform_admin) await markVerified(pool, u.id);
       else if (needsVerification(config, u)) {
         // Never claim the email was sent when it was not: the page then offers "Send the link again".
@@ -394,7 +412,7 @@ export function authRoutes({ pool, config }) {
   router.get('/verify-email', async (req, res, next) => {
     try {
       if (!req.session.userId) return res.redirect('/login');
-      const { rows: [u] } = await pool.query('SELECT email, email_verified_at FROM users WHERE id = $1', [req.session.userId]);
+      const { rows: [u] } = await pool.query('SELECT email, email_verified_at, must_verify FROM users WHERE id = $1', [req.session.userId]);
       if (!u || !needsVerification(config, u)) return res.redirect('/');
       res.render('verify-email', { email: u.email, sent: req.query.sent === '1', failed: req.query.failed === '1',
         error: req.query.failed === '1' ? 'The confirmation email could not be sent just now. Wait a minute, then press "Send the link again".' : null });
@@ -403,8 +421,14 @@ export function authRoutes({ pool, config }) {
   router.post('/verify-email/resend', async (req, res, next) => {
     try {
       if (!req.session.userId) return res.redirect('/login');
-      const { rows: [u] } = await pool.query('SELECT id, name, email, email_verified_at FROM users WHERE id = $1', [req.session.userId]);
+      const { rows: [u] } = await pool.query('SELECT id, name, email, email_verified_at, must_verify FROM users WHERE id = $1', [req.session.userId]);
       if (!u || !needsVerification(config, u)) return res.redirect('/');
+      // At most a few links per hour per account (each one also cancels the earlier links).
+      if (config.authThrottle && await tooMany(pool, 'verify_resend', u.id)) {
+        await audit(pool, req, { action: 'email.verify_resend_limited' });
+        return res.status(429).render('verify-email', { email: u.email, sent: false, error: 'Several links were sent in the last hour. Check your inbox and spam folder, or try again in an hour.' });
+      }
+      if (config.authThrottle) await record(pool, 'verify_resend', u.id);
       try { await sendVerification(pool, config, u, base(req)); } catch (err) {
         return res.status(502).render('verify-email', { email: u.email, sent: false, error: `The email could not be sent (${String(err.message).slice(0, 100)}). Try again in a minute.` });
       }
@@ -416,6 +440,7 @@ export function authRoutes({ pool, config }) {
       const userId = await useVerification(pool, req.params.token);
       if (!userId) return res.status(410).render('error', { message: 'This confirmation link is not valid any more (it works once, for 48 hours). Sign in to get a new one.' });
       await audit(pool, { session: { userId }, ip: req.ip }, { action: 'email.verified' });
+      await sendWelcomeOnce(pool, config, userId, base(req));
       res.redirect(req.session.userId === userId ? '/' : '/login');
     } catch (err) { next(err); }
   });

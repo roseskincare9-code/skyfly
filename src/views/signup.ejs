@@ -34,7 +34,7 @@
         <label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" value="">
       </div>
       <% if (typeof turnstileSiteKey !== 'undefined' && turnstileSiteKey) { %>
-      <div class="cf-turnstile" data-turnstile data-sitekey="<%= turnstileSiteKey %>" data-theme="light" style="margin-top:12px"></div>
+      <div class="cf-turnstile" data-turnstile data-action="signup" data-sitekey="<%= turnstileSiteKey %>" data-theme="light" style="margin-top:12px"></div>
       <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
       <% } %>
       <button type="submit"><%= askBusiness ? 'Create Business Account' : 'Create account' %></button>

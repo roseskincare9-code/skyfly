@@ -5,7 +5,9 @@ export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 const VERIFY = `${TURNSTILE_ORIGIN}/turnstile/v0/siteverify`;
 
 // Returns { ok, codes }. Fails closed: no token, a network error or an unexpected answer all mean "no".
-export async function verifyTurnstile(config, token, ip) {
+// `action` names the form the widget was on (signup, login, forgot); Cloudflare reports the action and the
+// site the token was issued for, and a token from another form or another site is refused.
+export async function verifyTurnstile(config, token, ip, { action = null } = {}) {
   if (!config.turnstile) return { ok: false, codes: ['not-configured'] };
   const t = String(token ?? '');
   if (!t || t.length > 2048) return { ok: false, codes: ['missing-input-response'] };
@@ -17,11 +19,18 @@ export async function verifyTurnstile(config, token, ip) {
       signal: AbortSignal.timeout(8000),
     });
     const json = await res.json().catch(() => ({}));
-    return { ok: json.success === true, codes: json['error-codes'] ?? [] };
+    if (json.success !== true) return { ok: false, codes: json['error-codes'] ?? [] };
+    if (action && json.action && json.action !== action) return { ok: false, codes: ['action-mismatch'] };
+    const hosts = expectedHosts(config);
+    if (hosts.length && json.hostname && !hosts.includes(json.hostname)) return { ok: false, codes: ['hostname-mismatch'] };
+    return { ok: true, codes: [] };
   } catch (err) {
     return { ok: false, codes: [`network: ${err.message}`] };
   }
 }
+
+// Skyfly's own address (and its Render alias); empty when not known, e.g. in local tests.
+const expectedHosts = (config) => [config.dashboardHost, ...(config.dashboardAliases ?? [])].filter(Boolean);
 
 // Adds Turnstile's origin to the page's Content-Security-Policy (script and frame), on the signup page only.
 export function allowTurnstile(res) {
