@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-08 (public-launch, mobile and store-preparation phases). Production commit: see the latest section. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-08 (Ad Finance Center F1 and NGN plan billing verified live). Production commit: `c0e18d6`. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -330,7 +330,52 @@ Status words: **built** (code written) · **tested** (automated tests pass) · *
 | 5 Mobile app | `mobile/`: Expo SDK 58, native screens (sign-in, dashboard, orders + status, Cloudy, account: businesses, tools, plan, devices, deletion), push registration, Skyfly icons, EAS profiles | ✅ | ✅ typecheck, 6 unit tests, config, Android + iOS bundle; CI `mobile-ci.yml` | ✅ PR #144 `22aaca6` | n/a | **Not run on a device yet** (needs Expo account; store accounts for TestFlight / Play internal) |
 | 6 Store preparation | `docs/store-readiness.md` (identity, accounts, signing, tracks, listing drafts, privacy declarations, review prep) and `docs/mobile-white-label.md` (branded apps under each customer's own accounts) | ✅ docs | — | ✅ PR #144 `22aaca6` | ✅ docs | Nothing submitted, no paid account opened |
 | 7 Meta | `docs/meta-integration-report.md` | ✅ docs | — | ✅ PR #144 `22aaca6` | ✅ docs | ⛔ No Meta app exists; nothing verified against real Meta |
-| Ad Finance Center | Proposal `docs/ad-finance-center-proposal.md` **approved 8 Dec** (funding = spending limits + Meta's own payment page; owner only; managers read-only by grant). **F1 built**: per-business saved amounts per ad account (minor units, own currency, period, min/max), split calculator (equal / percentage, exact, limits respected), templates with review before applying, manager read access, history from the audit log, status per account from the stored Meta connection (restricted, payment problem, disconnected, renamed or currency changed → excluded). Migration 086. **No Meta call, no money movement.** | ✅ | ✅ 11 new tests (permission and isolation mutation-checked); full suite 922/922; phone and desktop screenshots | — | — | — |
+| Ad Finance Center | Proposal `docs/ad-finance-center-proposal.md` **approved 8 Dec** (funding = spending limits + Meta's own payment page; owner only; managers read-only by grant). **F1 built**: per-business saved amounts per ad account (minor units, own currency, period, min/max), split calculator (equal / percentage, exact, limits respected), templates with review before applying, manager read access, history from the audit log, status per account from the stored Meta connection (restricted, payment problem, disconnected, renamed or currency changed → excluded). Migration 086. **No Meta call, no money movement.** | ✅ | ✅ 11 new tests (permission and isolation mutation-checked); full suite 927/927 on merged main; phone and desktop screenshots | ✅ PR #146 `7fb2f8d` | ✅ `c0e18d6` (migration 086 applied) | ✅ run 48059938157 (see below; saving, split and templates only on the no-account path) |
+| Plan billing currency (Paystack, NGN only) | Prices per currency (NGN priced; USD code-ready but switched off unless `PAYSTACK_USD_ENABLED=yes`, which is not set); a checkout in a currency not offered is refused before Paystack is called; currency recorded per payment; refund currency mismatch refused; `refund.processed` deduplicated; Skyfly's own Paystack business, separate from Larose (Larose shop payments use Stripe/PayPal only and were not touched) | ✅ | ✅ 5 new tests; full suite 927/927 | ✅ PR #147 `4ba5497` | ✅ `c0e18d6` | ✅ run 48059938157: NGN only, USD checkout refused, billing off |
+
+## Ad Finance Center F1 and NGN plan billing: merge, deploy and live verification (8 Dec 2026)
+
+Approved by the owner on 8 Dec. Documentation of what was merged, deployed and checked on https://getskyfly.com.
+No functional code, payment setting, credential or production customer data was changed by this verification.
+
+| PR | Content | Merge commit | CI |
+|---|---|---|---|
+| #146 | Ad Finance Center F1 (migration 086) | `7fb2f8d` | PR checks passed; main's browser run failed once on a WebKit test-timing flake (fixed by #149, not a product defect) |
+| #147 | Paystack plan billing currency: NGN only, USD off | `4ba5497` | Tests and Browser end-to-end passed on main |
+| #149 | Journey browser test waits for the page a click leads to (test only; no check removed or loosened) | `5431bb7` | Tests and Browser end-to-end (Chromium and WebKit) passed on main |
+| #148 | Live check workflow "Live Ad Finance and billing check", with a final step proving the live-test sign-in is closed | `c0e18d6` | Browser end-to-end passed |
+
+**Deployment:** production runs `c0e18d6` (Render auto-deploy, then the live check's own restart of the same commit).
+Verify deployment, after the live check (run 48063985217): **24/24 PASS, 0 FAIL**; `GET /healthz` HTTP 200;
+85 migrations applied, latest `086_ad_finance.sql`, 0 pending.
+
+### Live check (run 48059938157, https://getskyfly.com): all passed
+
+Only the restricted live-test accounts and the labelled TEST businesses were used ("skyfly-import-test" #4,
+"skyfly-demo" #3); the only request touching a real business was a Larose Staff test account being refused.
+
+| Check | Result |
+|---|---|
+| Test businesses found: import-test #4 (owner B, plus the manager account), demo #3 (owner A) | PASS |
+| Owner sees the "Ad Finance Center" link in the AI Media Buyer and opens the page as owner on a phone (no sideways scrolling; "Skyfly records only" notice shown) | PASS (0 connected ad accounts) |
+| Without a connected ad account: an amount for a made-up account is not saved; split for it refused (404); template with nothing saved refused (400) | PASS |
+| Manager: refused (403) before the owner grants access; with the grant, read-only (no inputs); changing amounts or access refused (403); refusals recorded in the finance history; refused again (403) after the owner removes the grant | PASS |
+| Isolation: each test owner gets 404 for the other business's finance page and changes; each opens their own | PASS |
+| Larose Skincare Staff member refused Larose's finance page (403) | PASS |
+| Pricing: ₦199,000 / ₦399,000 only, no USD anywhere; page says online payment is off; subscription page offers no USD and no pay button | PASS |
+| A USD checkout is refused (HTTP 503, billing off) and nothing is sent to Paystack | PASS |
+| Live-test sign-in: setting cleared; after the server's 20-minute window, this run's password refused (HTTP 401) on all 7 live-test accounts | PASS (7/7) |
+
+Evidence: the run log; screenshots and `evidence.json` in the run's `finance-evidence` artifact (kept 30 days).
+
+**After the check:**
+- **Restricted test sign-in: OFF.** Verified by the 7/7 refusals above.
+- **Billing: still OFF.** `PAYSTACK_SECRET_KEY`, `PAYSTACK_LIVE_APPROVED` and `PAYSTACK_USD_ENABLED` are all not set (names only, Verify deployment run 48063985217); the pricing page says online plan payment is not on.
+- **No money moved and no Meta changes.** No payment, refund or charge was started (the only checkout request asked for USD and was refused; with no Paystack key on the server, Paystack cannot be reached). The Ad Finance Center makes no Meta call; no Meta account was connected, disconnected or changed; no campaign or ad spend was touched. The only records written were in the test business: the manager's read access (granted, then removed) and the matching history entries.
+
+**Limitation.** The production TEST businesses have no connected Meta ad account, so saving an amount, the split calculator and templates were verified live only on the "no account" path (refusals). The full flows (save, split, template review and apply, exclusions, history) are covered by the 11 automated tests and a local dry run of the same live check with a connected test account (8/8). They can be verified live once a test business connects a Meta ad account.
+
+**Next owner action (prepared, not started):** set Skyfly's Paystack TEST secret key through the "Set a Skyfly server key" workflow (`docs/paystack-key-setup.md`). Live billing and USD stay off.
 
 ## What is live and what still needs the owner
 
