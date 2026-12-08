@@ -16,16 +16,30 @@ const ACCOUNTS = ['e2e-tests', 'e2e-owner-a', 'e2e-owner-b', 'e2e-iso-larose', '
 const wait = enabledAt + E2E_WINDOW_MS + 60000 - Date.now();
 if (wait > 0) { console.log(`Waiting ${Math.ceil(wait / 60000)} min for the server's sign-in window to end…`); await new Promise((r) => setTimeout(r, wait)); }
 
+// With the sign-in bot check on (Turnstile), Skyfly asks for it after 5 wrong passwords from one network in 15 minutes,
+// before looking at the password. Such an answer proves nothing about the account, so it is never counted as
+// refused: the attempt is repeated once the network's 15-minute window has passed.
+const CHALLENGE = /complete the security check/;
+async function attempt(email) {
+  const ctx = await request.newContext({ baseURL: SKYFLY, maxRedirects: 0 });
+  try {
+    const page = await (await ctx.get('/login')).text();
+    const csrf = /name="_csrf" value="([^"]+)"/.exec(page)?.[1] ?? '';
+    const r = await ctx.post('/login', { form: { _csrf: csrf, email, password: PASSWORD } });
+    return { status: r.status(), text: await r.text() };
+  } finally { await ctx.dispose(); }
+}
 let failed = 0;
 for (const email of ACCOUNTS) {
-  const ctx = await request.newContext({ baseURL: SKYFLY, maxRedirects: 0 });
-  const page = await (await ctx.get('/login')).text();
-  const csrf = /name="_csrf" value="([^"]+)"/.exec(page)?.[1] ?? '';
-  const r = await ctx.post('/login', { form: { _csrf: csrf, email, password: PASSWORD } });
-  const refused = r.status() === 401 && /Invalid email or password/.test(await r.text());
-  console.log(`${refused ? 'PASS' : 'FAIL'}  ${email}: sign-in with this run's password → HTTP ${r.status()}${refused ? ' (refused)' : ''}`);
+  let r = await attempt(email);
+  for (let waited = 0; r.status === 400 && CHALLENGE.test(r.text) && waited < 17; waited += 1) {
+    if (!waited) console.log(`      ${email}: the sign-in bot check is asked for this network; waiting for its 15-minute window…`);
+    await new Promise((res) => setTimeout(res, 60000));
+    r = await attempt(email);
+  }
+  const refused = r.status === 401 && /Invalid email or password/.test(r.text);
+  console.log(`${refused ? 'PASS' : 'FAIL'}  ${email}: sign-in with this run's password → HTTP ${r.status}${refused ? ' (refused)' : CHALLENGE.test(r.text) ? ' (bot check still asked: not proven)' : ''}`);
   if (!refused) failed += 1;
-  await ctx.dispose();
 }
 console.log(failed ? `${failed} live-test account(s) can still sign in` : 'The live-test sign-in is closed: every account refused');
 process.exit(failed ? 1 : 0);

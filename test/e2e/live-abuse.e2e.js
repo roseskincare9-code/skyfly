@@ -41,11 +41,17 @@ for (const [label, path] of [['Business sign-in', '/login'], ['Super Admin sign-
   await step(`${label}: 5 wrong passwords for one email, then the 6th attempt is refused for 15 minutes`, async () => {
     const s = await session();
     const email = `e2e-throttle-${label.startsWith('Super') ? 'admin' : 'owner'}-${RUN}@skyfly.invalid`;
-    const codes = [];
+    const codes = []; const challenged = [];
     for (let i = 0; i < 6; i += 1) {
       const _csrf = await s.csrf(path);
       const r = await s.req('POST', path, { _csrf, email, password: `wrong-password-${i}-xyz` });
       codes.push(r.status);
+      challenged.push(r.status === 400 && /complete the security check/.test(r.text ?? '') && /data-login-challenge/.test(r.text ?? ''));
+    }
+    // With the sign-in bot check on (Turnstile, business sign-in only), it is asked for after 3 wrong passwords and
+    // then required before any password is checked: 401, 401, 401, then 400 with the bot check on the page.
+    if (path === '/login' && challenged.slice(3).every(Boolean) && codes.slice(0, 3).every((c) => c === 401)) {
+      return `statuses ${codes.join(', ')}: after 3 wrong passwords the bot check is required (the per-email pause is covered by the unit tests)`;
     }
     assert(codes.slice(0, 5).every((c) => c === 401) && codes[5] === 429, `statuses ${codes.join(', ')}`);
     return `statuses ${codes.join(', ')} (address without an account: same answers as for a real one)`;

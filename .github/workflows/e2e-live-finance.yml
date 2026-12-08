@@ -15,7 +15,8 @@ permissions:
 jobs:
   live:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Up to 17 extra minutes at the end when the sign-in bot check is on (see test/e2e/live-signin-closed.mjs).
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

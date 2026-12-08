@@ -11,9 +11,16 @@
 // Route lists are read from the route files, so new routes are swept automatically. Uses only made-up
 // test data; creates one test order (marked test) in A. Prints no secrets.
 //
+// How the two test businesses are made (in this order of preference):
+//   - test-link accounts (SKYFLY_ISO_A_EMAIL / _PASSWORD and SKYFLY_ISO_B_EMAIL / _PASSWORD): two business owners a
+//     person registered through two one-time test registration links (real bot check, real email confirmation).
+//     The audit signs in as each with the normal business login. No Super Admin account is used. At the end each
+//     test account's password is replaced by a random one nobody knows, so the saved passwords stop working.
+//   - a Super Admin test account (SKYFLY_ADMIN_EMAIL / _PASSWORD), or open public registration (older modes).
+//
 //   SKYFLY_URL=https://getskyfly.com node test/e2e/live-isolation.e2e.js
-import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { routesOf, workspaceRoutes, ruleOf } from '../lib/workspace-routes.js';
 
 const SKYFLY = (process.env.SKYFLY_URL || '').replace(/\/+$/, '');
 if (!/^https:\/\/[a-z0-9-]+\.onrender\.com$|^https:\/\/getskyfly\.com$|^http:\/\/localhost:\d+$/.test(SKYFLY)) throw new Error('Set SKYFLY_URL');
@@ -64,26 +71,7 @@ class Session {
   }
 }
 
-// ---- routes, read from the route files (as in test/isolation-sweep.test.js)
-const routesDir = new URL('../../src/routes/', import.meta.url);
-function routesOf(file, { from = 0, to = Infinity } = {}) {
-  const src = readFileSync(new URL(file, routesDir), 'utf8').slice(from, to);
-  const out = [];
-  for (const m of src.matchAll(/router\.(get|post)\((\[[^\]]*\]|'[^']*')/g)) for (const p of m[2].match(/'[^']*'/g)) out.push([m[1], p.slice(1, -1)]);
-  return out;
-}
-function workspaceRoutes() {
-  const emailSrc = readFileSync(new URL('email.js', routesDir), 'utf8');
-  const split = emailSrc.indexOf('export function emailContactRoutes');
-  const groups = [['orders.js', '/orders'], ['checkouts.js', '/checkouts'], ['googleSheets.js', '/google-sheets'], ['products.js', '/products'],
-    ['insights.js', ''], ['pageEditor.js', '/landing-pages'], ['landingPages.js', '/landing-pages'], ['settings.js', '/settings'],
-    ['apiKeys.js', '/api-keys'], ['pixels.js', '/pixels'], ['team.js', '/team']];
-  const list = groups.flatMap(([f, prefix]) => routesOf(f).map(([m, p]) => [m, prefix + (p === '/' ? '' : p), prefix]));
-  list.push(...routesOf('email.js', { to: split }).map(([m, p]) => [m, `/email${p === '/' ? '' : p}`, '/email']));
-  list.push(...routesOf('email.js', { from: split }).map(([m, p]) => [m, `/email-contacts${p === '/' ? '' : p}`, '/email-contacts']));
-  list.push(['get', '', ''], ['get', '/activity', ''], ['get', '/subscription', ''], ['get', '/integrations', ''], ['get', '/sheet-backup', '']);
-  return list;
-}
+// ---- routes: every workspace section, read from workspace.js (shared with test/isolation-sweep.test.js)
 const adminRoutes = () => routesOf('admin.js').filter(([, p]) => (p === '/admin' || p.startsWith('/admin/')) && p !== '/admin/login' && p !== '/admin/logout');
 const PLACEHOLDER = 2147480000; // an ID no record has (for record types this run cannot create)
 const fill = (path, prefix, ids) => path.replace(/:(\w+)(\([^)]*\))?/g, (_, name, choice) => {
@@ -96,6 +84,22 @@ const A = { s: new Session() }; const B = { s: new Session() }; const C = { s: n
 const admin = new Session();
 const ADMIN_EMAIL = process.env.SKYFLY_ADMIN_EMAIL || '';
 const ADMIN_PASSWORD = process.env.SKYFLY_ADMIN_PASSWORD || '';
+const ISO = { A: [process.env.SKYFLY_ISO_A_EMAIL || '', process.env.SKYFLY_ISO_A_PASSWORD || ''], B: [process.env.SKYFLY_ISO_B_EMAIL || '', process.env.SKYFLY_ISO_B_PASSWORD || ''] };
+const VIA_ACCOUNTS = Boolean(ISO.A[0] && ISO.A[1] && ISO.B[0] && ISO.B[1]);
+// A business owner registered by a person through a one-time test link signs in with the normal business login.
+async function signIn(who, [email, password], label) {
+  await who.s.csrf('/login');
+  const r = await who.s.req('POST', '/login', { form: { _csrf: who.s.token, email, password } });
+  assert(r.status === 302 && !/\/login/.test(r.location), `${label} sign-in: HTTP ${r.status} → ${r.location || '(no redirect)'}`);
+  const home = await who.s.get('/');
+  const to = home.location || r.location;
+  assert(!/verify-email/.test(to), `${label}: the email address is not confirmed yet (open the confirmation email first)`);
+  who.business = Number((to.match(/\/businesses\/(\d+)/) || [])[1]);
+  assert(who.business, `${label}: no business after sign-in (→ ${to})`);
+  who.base = `/businesses/${who.business}`;
+  who.email = email; who.password = password;
+  who.s.token = null; await who.s.csrf(who.base);
+}
 // Test mailboxes: Resend's test inbox when the Resend key is available (invitations are then emailed and read
 // back through the Resend API), otherwise an address that can never receive mail.
 const testEmail = (label) => (process.env.RESEND_API_KEY ? `delivered+${label}-${RUN}@resend.dev` : `e2e-${label}-${RUN}@skyfly.invalid`);
@@ -200,6 +204,18 @@ async function seed(who, tag) {
     const o = await s.get(`${base}/orders/${who.orderId}`);
     who.orderRef = (o.text.match(/\b([A-Z]{2,4}-[A-Z0-9]{6,8})\b/) || [])[1];
   }
+  // Branding, guided setup answers (owner only), a Cloudy task and the AI Media Buyer business profile. None of
+  // these call an AI service or Meta. (Ad Finance amounts need a connected Meta ad account, so the Ad Finance routes
+  // are swept with placeholder IDs; no Meta account is connected by this audit.)
+  r = await s.post(`${base}/branding`, { display_name: `${tag} Brand`, tagline: `${tag} tagline`, primary_color: '#123456', accent_color: '#654321' });
+  if (r.status === 302) made.push('branding');
+  r = await s.post(`${base}/welcome/business`, { business_type: 'products', industry: 'Beauty and skincare', location: `${tag} Town, Lagos`, website: '' });
+  if (r.status === 302) made.push('guided setup answers');
+  r = await s.post(`${base}/cloudy/tasks`, { title: `${tag} Cloudy task`, details: `${tag} task details`, due_in_days: '3' });
+  who.taskId = idFrom(await s.get(`${base}/cloudy`), /cloudy\/tasks\/(\d+)\/done/);
+  if (who.taskId) made.push('Cloudy task');
+  r = await s.post(`${base}/media-buyer/profile`, { industry: `${tag} Industry`, business_location: `${tag} Town`, offer: `${tag} offer` });
+  if (r.status === 302) made.push('AI Media Buyer profile');
   return made;
 }
 
@@ -210,16 +226,28 @@ const BODY = (ids) => ({ status: 'cancelled', payment_status: 'paid', name: 'HAC
 async function aView() {
   // What A sees of its own records (to compare before/after).
   const parts = [];
-  for (const p of ['/products', '/landing-pages', '/pixels', '/email', '/email-contacts', '/api-keys', '/team', '/settings', A.orderId ? `/orders/${A.orderId}` : '/orders']) {
+  for (const p of ['/products', '/landing-pages', '/pixels', '/email', '/email-contacts', '/api-keys', '/team', '/settings', '/branding', '/cloudy', '/media-buyer', '/media-buyer/finance', A.orderId ? `/orders/${A.orderId}` : '/orders']) {
     const r = await A.s.get(A.base + p);
+    // The Ad Finance history shows the owner every refused attempt ("Refused (no permission)"): a security record
+    // added by the attacks, not a change to A's data, so those rows are left out of the comparison.
+    if (p === '/media-buyer/finance') r.text = r.text.replace(/<tr\b(?:(?!<\/tr>)[\s\S])*Refused \(no permission\)(?:(?!<\/tr>)[\s\S])*<\/tr>/g, '');
     parts.push(`${p}:${r.status}:${(r.text.replace(/name="_csrf" value="[^"]+"|nonce="[^"]+"|\d{4}-\d\d-\d\dT[\d:.]+Z?|\b\d+ (?:seconds?|minutes?|hours?) ago\b/g, '').match(new RegExp(TAG.A, 'gi')) || []).length}`);
   }
   return parts.join(' ');
 }
 
 try {
-  const viaAdmin = Boolean(ADMIN_EMAIL && ADMIN_PASSWORD);
-  await step(viaAdmin ? 'Setup: the Super Admin creates test businesses A, B and C with owner invitations; each owner accepts (no bot check bypassed)' : 'Setup: Business A, B and C register through the public /signup (extra "admin" fields sent)', async () => {
+  const viaAdmin = !VIA_ACCOUNTS && Boolean(ADMIN_EMAIL && ADMIN_PASSWORD);
+  if (VIA_ACCOUNTS) {
+    await step('Setup: test businesses A and B (registered by a person through two one-time test links) sign in with the normal business login', async () => {
+      await signIn(A, ISO.A, 'A'); await signIn(B, ISO.B, 'B');
+      assert(A.business !== B.business, 'A and B are the same business');
+      for (const [w, n] of [[A, 'A'], [B, 'B']]) assert((await w.s.get('/admin')).status === 404, `${n} reached /admin`);
+      return `A = business #${A.business}, B = business #${B.business}; neither is a Super Admin`;
+    });
+    if (!A.business || !B.business) throw new Error('setup failed');
+  }
+  if (!VIA_ACCOUNTS) await step(viaAdmin ? 'Setup: the Super Admin creates test businesses A, B and C with owner invitations; each owner accepts (no bot check bypassed)' : 'Setup: Business A, B and C register through the public /signup (extra "admin" fields sent)', async () => {
     if (viaAdmin) {
       const c = await admin.csrf('/admin/login');
       const r = await admin.req('POST', '/admin/login', { form: { _csrf: c, email: ADMIN_EMAIL, password: ADMIN_PASSWORD, next: '/admin' } });
@@ -230,7 +258,7 @@ try {
     assert(new Set([A.business, B.business, C.business]).size === 3, 'businesses not distinct');
     return `A = business #${A.business}, B = business #${B.business}, C = business #${C.business}`;
   });
-  if (!A.business || !B.business || !C.business) throw new Error('setup failed');
+  if (!VIA_ACCOUNTS && (!A.business || !B.business || !C.business)) throw new Error('setup failed');
 
   if (viaAdmin) await step('Super Admin sees all three businesses (Skill Forge, B, C), each with its own ID and owner', async () => {
     const r = await admin.get('/admin');
@@ -245,7 +273,7 @@ try {
   });
 
   await step('Setup: one of each record type in each business, through the dashboard', async () => {
-    const a = await seed(A, TAG.A); const b = await seed(B, TAG.B); await seed(C, TAG.C);
+    const a = await seed(A, TAG.A); const b = await seed(B, TAG.B); if (!VIA_ACCOUNTS) await seed(C, TAG.C);
     assert(A.productId && A.pageId && A.orderId && A.pixel, `A is missing core records (made: ${a.join(', ')}; ${A.pageError ?? ''})`);
     return `A: ${a.join(', ')} | B: ${b.length} record types`;
   });
@@ -298,7 +326,7 @@ try {
     return `${routes.length} requests, all 404`;
   });
 
-  for (const [attacker, victim, an, vn] of [[C, B, 'C', 'B'], [A, C, 'A', 'C']]) {
+  for (const [attacker, victim, an, vn] of VIA_ACCOUNTS ? [[A, B, 'A', 'B']] : [[C, B, 'C', 'B'], [A, C, 'A', 'C']]) {
     await step(`${an} inside ${vn}'s workspace: all ${routes.length} routes (GET and POST, ${vn}'s real record IDs) → 404, nothing of ${vn} shown`, async () => {
       const bad = [];
       for (const [m, p, prefix] of routes) {
@@ -400,20 +428,27 @@ try {
     return 'staff → 403; /admin still 404 for A';
   });
 
-  await step("Staff of A: only the Orders section of A; owner-only sections 403; Business B 404", async () => {
+  await step("Staff of A: every section outside the staff role (GET and POST) → 403, nothing of A changed; Business B → 404", async () => {
     const out = [];
     const o = await staff.s.get(`${A.base}/orders`);
     assert(o.status === 200, `orders → ${o.status}`);
-    for (const p of ['/settings', '/team', '/api-keys', '/pixels', '/products', '/landing-pages', '/email', '/email-contacts', '/google-sheets']) {
-      const r = await staff.s.get(A.base + p); stats.crossTenant += 1;
-      if (r.status === 403) stats.blocked += 1; else out.push(`${p} → ${r.status}`);
+    const refused = routes.filter(([, p, prefix]) => !['member', 'orders'].includes(ruleOf(p, prefix)));
+    for (const [m, p, prefix] of refused) {
+      const url = A.base + fill(p, prefix, A);
+      const r = m === 'get' ? await staff.s.get(url) : await staff.s.req('POST', url, { form: { _csrf: staff.s.token, ...BODY(A) } });
+      stats.crossTenant += 1;
+      if (r.status === 403) stats.blocked += 1; else out.push(`${m.toUpperCase()} ${p} → ${r.status}`);
     }
-    for (const p of ['', '/orders', B.orderId ? `/orders/${B.orderId}` : '/orders']) {
+    for (const p of ['', '/orders', B.orderId ? `/orders/${B.orderId}` : '/orders', '/branding', '/media-buyer/finance', '/welcome', '/cloudy']) {
       const r = await staff.s.get(B.base + p); stats.crossTenant += 1;
       if (r.status === 404) stats.blocked += 1; else out.push(`B${p} → ${r.status}`);
     }
-    assert(!out.length, out.join('; '));
-    return 'orders 200; 9 owner sections 403; Business B 404';
+    assert(!out.length, out.slice(0, 6).join('; '));
+    // The owner sees the staff member's refused Ad Finance attempts in the Ad Finance history.
+    const finPosts = refused.filter(([m, , prefix]) => m === 'post' && prefix === '/media-buyer/finance').length;
+    const shown = ((await A.s.get(`${A.base}/media-buyer/finance`)).text.match(/Refused \(no permission\)/g) || []).length;
+    assert(shown >= finPosts, `A's Ad Finance history shows ${shown} refused attempts, expected at least ${finPosts}`);
+    return `orders 200; ${refused.length} requests outside the staff role → 403; ${finPosts} refused Ad Finance changes shown to the owner; Business B 404`;
   });
 
   await step('Files and public links: A\'s draft pages, uploaded files, previews and order page are not reachable without their secret', async () => {
@@ -444,9 +479,21 @@ try {
 
   await step("A's records are unchanged after every attack, and A still sees them (the sweep did not pass because pages were broken)", async () => {
     const after = await aView();
-    assert(after === beforeA, `changed:\n before ${beforeA}\n after  ${after}`);
+    const was = beforeA.split(' '); const now = after.split(' ');
+    assert(after === beforeA, `changed: ${now.filter((x) => !was.includes(x)).map((x) => `${x} (was ${was.find((y) => y.split(':')[0] === x.split(':')[0]) ?? '?'})`).join(', ')}`);
     assert(/\/products:200:[1-9]/.test(after) && /\/orders\/\d+:200:[1-9]/.test(after), `A cannot see its own records: ${after}`);
     return after;
+  });
+  if (VIA_ACCOUNTS) await step('Clean-up: A, B and the staff member each replace their password with a random one nobody knows (the saved test passwords stop working; businesses and records kept, labelled test)', async () => {
+    const out = [];
+    for (const [w, current, n] of [[A, A.password, 'A'], [B, B.password, 'B'], [staff, PASSWORD, 'staff']]) {
+      const fresh = `Gone-${randomBytes(18).toString('base64url')}`;
+      await w.s.csrf('/account');
+      const r = await w.s.req('POST', '/account/password', { form: { _csrf: w.s.token, current_password: current, password: fresh, confirm: fresh } });
+      out.push(`${n}: ${r.status === 302 ? 'replaced' : `HTTP ${r.status}`}`);
+    }
+    assert(out.every((x) => x.endsWith('replaced')), out.join(', '));
+    return out.join(', ');
   });
   if (viaAdmin) await step('Clean-up: the Super Admin disables the test owner and staff accounts (businesses and records kept, labelled test)', async () => {
     const out = [];
@@ -461,7 +508,7 @@ try {
   });
 } finally {
   console.log(`\nSUMMARY  requests ${stats.requests}; cross-business attempts ${stats.crossTenant}; signed-out attempts ${stats.unauth}; blocked ${stats.blocked}; responses showing another business's data ${stats.leaks}`);
-  console.log(`SUMMARY  test businesses: A #${A.business ?? '?'} "${bizName(TAG.A)}", B #${B.business ?? '?'} "${bizName(TAG.B)}", C #${C.business ?? '?'} "${bizName(TAG.C)}"; staff of A: e2e-iso-staff-${RUN}@skyfly.invalid`);
+  console.log(`SUMMARY  test businesses: A #${A.business ?? '?'} "${bizName(TAG.A)}", B #${B.business ?? '?'} "${bizName(TAG.B)}"${VIA_ACCOUNTS ? '' : `, C #${C.business ?? '?'} "${bizName(TAG.C)}"`}; staff of A: e2e-iso-staff-${RUN}@skyfly.invalid`);
   console.log(failed ? `\n${failed} check(s) failed, ${passed} passed` : `\nAll ${passed} isolation checks passed`);
 }
 process.exit(failed ? 1 : 0);

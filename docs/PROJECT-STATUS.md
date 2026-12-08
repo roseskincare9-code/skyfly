@@ -419,6 +419,26 @@ Status words: **built** · **tested** · **merged** · **deployed** · **verifie
 | Existing businesses | Not sent through onboarding again (no prompt, no redirect) | ✅ (already) | ✅ new test | n/a | ✅ | — |
 | B6 Credentials | Secret keys only in Render environment, set through GitHub secrets and the existing workflow; never in pages, logs or Git (test checks the pages) | ✅ | ✅ | — | — | — |
 
+**Phase 1 isolation coverage (PR #152, owner approval 1 and 2, 8 Dec 2026): built and tested, not merged.**
+
+- The local isolation test (`test/isolation-sweep.test.js`) now reads every workspace section from
+  `src/routes/workspace.js` (shared list: `test/lib/workspace-routes.js`): **231 routes in 21 sections**, including
+  **Ad Finance, Branding and Welcome**, which were not swept before. It fails when a section cannot be read, a route
+  has no written access rule, a route file is neither swept nor classified, or a section uses a route kind or
+  sub-router the sweep does not read. New checks: signed out (every route → sign-in, nothing shown or changed) and
+  A's staff member (208 requests outside the staff role → 403, nothing changed). Mutation-checked (each makes a test
+  fail): Welcome open to every role; Ad Finance template looked up without the business; Branding without its role
+  check; an unclassified route file; an unreadable section; a section without an access rule.
+- Production isolation audit prepared for **Option A, two one-time test links** (`docs/phase1-production-isolation-test.md`,
+  workflow "Live isolation audit (two test businesses)"): signs in as two business owners registered by a person
+  through the links (no Super Admin account, no Super Admin sign-in stored); plants marked records including
+  branding, guided-setup answers, a Cloudy task and the AI Media Buyer profile; sweeps all 231 routes; replaces the
+  three test passwords at the end. Rehearsed against a local server: 16/16 checks, 971 cross-business attempts,
+  0 leaks. **Not run in production** (waits for Resend and Turnstile to be approved and active).
+- With the sign-in bot check on, the production abuse check and the Ad Finance live check's final sign-in check
+  were adjusted so they neither fail falsely nor pass without proof (a bot-check answer is never counted as a
+  refused password). Checked locally with and without Turnstile.
+
 **Tests:** 18 new tests in `test/account-security-phase2.test.js` and 8 in `test/signup-test-link.test.js`
 (PR #152). Mutation checks: removing the sign-in check, the action check, the verification gate, single use, the
 readiness check, the approval gate or revocation each makes a test fail. Full suite in CI ("Tests" workflow, run
