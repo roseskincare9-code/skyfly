@@ -113,9 +113,13 @@ const login = async (p, email, password = PASSWORD, { refused = false } = {}) =>
   // Wait for the sign-in post itself to be answered (a bare "load" wait can return before the post starts),
   // then, when it should succeed, for the browser to leave /login.
   const answered = p.waitForResponse((r) => new URL(r.url()).pathname === '/login' && r.request().method() === 'POST', { timeout: 15000 });
+  // The page the post leads to (a refused sign-in answers with the sign-in page again): waiting for "load" alone
+  // returned at once on the old page, so a following check or navigation could race it (seen on WebKit).
+  const navigated = p.waitForEvent('framenavigated', { predicate: (f) => f === p.mainFrame(), timeout: 15000 });
   await Promise.all([answered, p.click('form button[type=submit]')]);
-  if (refused) await p.waitForLoadState('load');
-  else await p.waitForURL((u) => u.pathname !== '/login', { timeout: 15000 });
+  await navigated;
+  await p.waitForLoadState('load');
+  if (!refused) await p.waitForURL((u) => u.pathname !== '/login', { timeout: 15000 });
 };
 
 try {
