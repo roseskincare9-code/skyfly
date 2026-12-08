@@ -157,6 +157,14 @@ if (process.env.RENDER_API_KEY) {
         report(null, 'Render logs: server errors (HTTP 5xx, latest 100 requests)', failed.length ? failed.slice(0, 5).map(mask).join(' | ') : 'none');
         const app = ((await render(`${base}&type=app`)).logs || []).map((l) => l.message || '').filter((m) => /error/i.test(m));
         report(null, 'Render logs: recent app errors', app.length ? app.slice(0, 5).map((m) => mask(m.split('\n')[0])).join(' | ') : 'none');
+        // Read-only: Platform settings visits and saves (/admin/settings) in the last 48 hours: method, status and time
+        // only (addresses masked), to see whether a "New clients" change reached the server and how it was answered.
+        try {
+          const since = new Date(Date.now() - 48 * 3600e3).toISOString();
+          const hits = ((await render(`${base}&type=request&text=${encodeURIComponent('/admin/settings')}&startTime=${encodeURIComponent(since)}`)).logs || [])
+            .map((l) => `${l.timestamp ?? ''} ${mask(l.message || '').replace(/\b\d{1,3}(\.\d{1,3}){3}\b|\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}\b/gi, '<ip>')}`);
+          report(null, 'Render logs: Platform settings requests (/admin/settings, last 48 h)', hits.length ? hits.slice(0, 15).join(' | ') : 'none');
+        } catch (err) { report(null, 'Render logs: Platform settings requests', err.message); }
         // Google Sheets API: startup check and copies (references and outcomes only).
         const appAll = ((await render(`${base}&type=app`)).logs || []).map((l) => l.message || '');
         const g = appAll.filter((m) => /^Google Sheets( API)?:/.test(m));
