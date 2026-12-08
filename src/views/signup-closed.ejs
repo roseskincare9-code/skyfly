@@ -5,7 +5,7 @@
     <% if (typeof testLink !== 'undefined' && testLink) { %><p class="error" role="alert" data-test-link="<%= testLink %>"><%= testLink === 'not_ready' ? 'Test registration links work only once email confirmation and the security check are set up.' : 'This test registration link is not valid: it was already used, or it expired (links work once, for 24 hours). Ask the Skyfly team for a new one.' %></p><% } %>
     <% if (typeof reason !== 'undefined' && reason === 'setup') { %>
     <h1>Business registration opens soon</h1>
-    <p>Anyone will be able to create their own Skyfly business account here, no invitation needed. We are finishing the email confirmation and security checks that protect every new account; this page opens automatically as soon as they are ready.</p>
+    <p>Anyone will be able to create their own Skyfly business account here, no invitation needed. We are finishing the email confirmation and security checks that protect every new account; this page opens as soon as they are ready and tested.</p>
     <p class="muted">If you received an invitation, you can use its link now.</p>
     <% } else { %>
     <h1>Registration is by invitation</h1>

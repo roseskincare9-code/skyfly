@@ -63,6 +63,8 @@ export function loadConfig() {
     requireCaptchaForSignup: isProduction,
     // Production also requires the automatic launch checks to pass (src/services/launchChecks.js).
     requireLaunchChecks: isProduction,
+    // Production: public registration opens only after a Super Admin's explicit approval (never just because keys were added).
+    requireRegistrationApproval: isProduction,
     turnstileVerifyUrl: isProduction ? null : (process.env.TURNSTILE_VERIFY_URL || null),
     // The mobile app API (/api/v1). Off unless explicitly switched on.
     mobileApi: process.env.MOBILE_API_ENABLED === 'yes',

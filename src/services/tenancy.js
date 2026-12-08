@@ -65,6 +65,10 @@ export async function platformSettings(pool) {
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
     clientSignup: s.client_signup === 'open' ? 'open' : 'invite_only',
+    // Public registration opened explicitly by a Super Admin after the production registration test
+    // ({ at, by }); without it, production registration stays closed even with "open" and every key set.
+    registrationApproved: Boolean(s.public_registration_approved && s.public_registration_approved.at),
+    registrationApproval: s.public_registration_approved && s.public_registration_approved.at ? s.public_registration_approved : null,
     trialDays: Number.isInteger(s.trial_days) ? s.trial_days : 7,
     renewalInstructions: typeof s.renewal_instructions === 'string' ? s.renewal_instructions : '',
     // Per-plan limits set by the Super Admin ({ business_pro: { landing_pages, team_members }, agency_vip: {...} });

@@ -101,7 +101,10 @@ test('with the link: the real registration (bot check required, email confirmati
   assert.ok(mail.some((m) => JSON.stringify(m.to).includes('tess@x.test') && /Confirm your email/.test(m.subject)));
   const { rows: [l] } = await pool.query('SELECT used_at, used_by FROM signup_test_links WHERE used_by = $1', [u.id]);
   assert.ok(l.used_at);
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'signup.via_test_link'")).rows[0].n, 1);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'signup_test_link.used' AND user_id = $1", [u.id])).rows[0].n, 1);
+  // An ordinary owner of their own new business: never a Super Admin.
+  assert.equal((await pool.query('SELECT is_platform_admin FROM users WHERE id = $1', [u.id])).rows[0].is_platform_admin, false);
+  assert.equal((await tess.get('/admin')).status === 200, false, 'no Super Admin area');
   // Used: another person with the same link, or the same browser again, is refused.
   const other = request.agent(app);
   const again = await other.get(link);
@@ -124,4 +127,71 @@ test('an expired link is refused; a duplicate email does not use the link up', a
   const r = await request.agent(app).get(expired);
   assert.equal(r.status, 404); assert.match(r.text, /data-test-link="invalid"/);
   assert.equal((await request.agent(app).get('/signup?test=made-up')).status, 404);
+});
+
+test('a Super Admin can revoke an unused link; it then stops working; used links cannot be revoked', async () => {
+  const link = await newLink();
+  const { rows: [l] } = await pool.query('SELECT id FROM signup_test_links ORDER BY id DESC LIMIT 1');
+  let _csrf = await csrfToken(admin, '/admin/settings');
+  const r = await admin.post(`/admin/signup-test-link/${l.id}/revoke`).type('form').send({ _csrf });
+  assert.equal(r.headers.location, '/admin/settings?done=revoked');
+  const refused = await request.agent(app).get(link);
+  assert.equal(refused.status, 404); assert.match(refused.text, /data-test-link="invalid"/);
+  const { rows: [used] } = await pool.query('SELECT id FROM signup_test_links WHERE used_by IS NOT NULL LIMIT 1');
+  _csrf = await csrfToken(admin, '/admin/settings');
+  assert.equal((await admin.post(`/admin/signup-test-link/${used.id}/revoke`).type('form').send({ _csrf })).headers.location, '/admin/settings?done=not_revoked');
+  // A business owner cannot revoke.
+  const { rows: [l2] } = await pool.query("INSERT INTO signup_test_links (token_hash, expires_at) VALUES (repeat('a', 64), now() + interval '1 hour') RETURNING id");
+  const owner = request.agent(app);
+  _csrf = await csrfToken(owner, '/login');
+  await owner.post('/login').type('form').send({ _csrf, email: 'shop@x.test', password: PASSWORD });
+  _csrf = await csrfToken(owner, '/account');
+  await owner.post(`/admin/signup-test-link/${l2.id}/revoke`).type('form').send({ _csrf });
+  assert.equal((await pool.query('SELECT revoked_at FROM signup_test_links WHERE id = $1', [l2.id])).rows[0].revoked_at, null);
+});
+
+test('audit log: creation, use, refusals (used / expired / revoked / unknown), expiry and revocation are recorded', async () => {
+  const { logExpiredTestLinks } = await import('../src/services/signupTestLinks.js');
+  await pool.query("UPDATE signup_test_links SET expires_at = now() - interval '1 minute' WHERE used_at IS NULL AND revoked_at IS NULL");
+  const n = await logExpiredTestLinks(pool);
+  assert.ok(n >= 1);
+  assert.equal(await logExpiredTestLinks(pool), 0, 'each expiry logged once');
+  const { rows } = await pool.query("SELECT action, details->>'reason' AS reason FROM audit_log WHERE action LIKE 'signup_test_link.%'");
+  const seen = new Set(rows.map((r) => (r.reason ? `${r.action}:${r.reason}` : r.action)));
+  for (const a of ['signup_test_link.created', 'signup_test_link.used', 'signup_test_link.revoked', 'signup_test_link.expired',
+    'signup_test_link.refused:used', 'signup_test_link.refused:expired', 'signup_test_link.refused:revoked', 'signup_test_link.refused:unknown']) assert.ok(seen.has(a), a);
+  const token = (await pool.query("SELECT details::text AS d FROM audit_log WHERE action LIKE 'signup_test_link.%'")).rows.map((r) => r.d ?? '').join(' ');
+  assert.doesNotMatch(token, /[A-Za-z0-9_-]{43}/, 'no link secret in the audit log');
+});
+
+test('production: adding the keys never opens registration; a Super Admin opens it explicitly, and can close it', async () => {
+  config.requireRegistrationApproval = true;
+  try {
+    await pool.query("UPDATE platform_settings SET value = '\"open\"' WHERE key = 'client_signup'");
+    const visitor = request.agent(app);
+    const closed = await visitor.get('/signup');
+    assert.equal(closed.status, 404, 'keys set and "Anyone may sign up", but not opened by a Super Admin');
+    assert.match(closed.text, /data-reason="setup"/);
+    let _csrf = await csrfToken(admin, '/admin/settings');
+    let r = await admin.post('/admin/registration').type('form').send({ _csrf, action: 'open' });
+    assert.match(r.headers.location, /reg_refused/, 'the confirmation box is required');
+    assert.equal((await visitor.get('/signup')).status, 404);
+    config.turnstile = null;
+    _csrf = await csrfToken(admin, '/admin/settings');
+    r = await admin.post('/admin/registration').type('form').send({ _csrf, action: 'open', confirm: 'yes' });
+    assert.match(r.headers.location, /reg_refused/, 'never without the bot check');
+    config.turnstile = turnstile;
+    _csrf = await csrfToken(admin, '/admin/settings');
+    r = await admin.post('/admin/registration').type('form').send({ _csrf, action: 'open', confirm: 'yes' });
+    assert.equal(r.headers.location, '/admin/settings?done=reg_opened');
+    assert.equal((await visitor.get('/signup')).status, 200);
+    _csrf = await csrfToken(admin, '/admin/settings');
+    await admin.post('/admin/registration').type('form').send({ _csrf, action: 'close' });
+    assert.equal((await visitor.get('/signup')).status, 404);
+    const acts = (await pool.query("SELECT action FROM audit_log WHERE action LIKE 'admin.public_registration_%' ORDER BY id")).rows.map((x) => x.action);
+    assert.deepEqual(acts, ['admin.public_registration_opened', 'admin.public_registration_closed']);
+  } finally {
+    config.requireRegistrationApproval = false; config.turnstile = turnstile;
+    await pool.query("UPDATE platform_settings SET value = '\"invite_only\"' WHERE key = 'client_signup'");
+  }
 });

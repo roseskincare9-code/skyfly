@@ -37,15 +37,20 @@ export function authRoutes({ pool, config }) {
     const { rows } = await pool.query('SELECT EXISTS (SELECT 1 FROM users WHERE email NOT LIKE $1) AS any', [E2E_EMAIL_LIKE]);
     if (!rows[0].any) return true;
     if (!config.signupFirstOnly) return !signupBlockers(config).length;
-    return (await platformSettings(pool)).clientSignup === 'open' && !signupBlockers(config).length;
+    const st = await platformSettings(pool);
+    // In production, adding the email and bot-check keys never opens registration by itself: a Super Admin opens it
+    // explicitly (Platform settings → "Open public registration") after the production registration test.
+    if (config.requireRegistrationApproval && !st.registrationApproved) return false;
+    return st.clientSignup === 'open' && !signupBlockers(config).length;
   }
 
   // Why registration is closed, said truthfully: by the platform owner's choice (invitation only), or only
-  // because email verification / the bot check are not set up yet (then it opens by itself once they are).
+  // because email verification / the bot check are not set up yet, or (production) not yet opened by a Super Admin.
   async function closedPage(res, { testLink = null } = {}) {
     const setting = (await platformSettings(pool)).clientSignup;
     const pending = setting === 'open' && config.allowSignup ? signupBlockers(config) : [];
-    return res.status(404).render('signup-closed', { reason: pending.length ? 'setup' : 'invite_only', testLink });
+    const awaiting = setting === 'open' && config.allowSignup && !pending.length && config.requireRegistrationApproval;
+    return res.status(404).render('signup-closed', { reason: pending.length || awaiting ? 'setup' : 'invite_only', testLink });
   }
   // A one-time test registration link (Super Admin → Platform settings) opens the normal registration for one
   // person while it is by invitation only, but never while email confirmation or the bot check are not ready.
@@ -294,7 +299,7 @@ export function authRoutes({ pool, config }) {
       let testLink = false;
       if (!(await signupOpen())) {
         if (req.query.test) {
-          const hash = testLinkAllowed() ? await usableTestLink(pool, req.query.test) : null;
+          const hash = testLinkAllowed() ? await usableTestLink(pool, req.query.test, req) : null;
           if (!hash) return closedPage(res, { testLink: testLinkAllowed() ? 'invalid' : 'not_ready' });
           req.session.signupTestLink = hash;
           return res.redirect(303, '/signup'); // the link's secret does not stay in the address bar or history
@@ -356,8 +361,9 @@ export function authRoutes({ pool, config }) {
         return again(409, 'An account with that email already exists. Log in instead, or use "Forgot your password?".');
       }
       if (testHash) {
-        await recordTestLinkUser(pool, testHash, user.id);
-        await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'signup.via_test_link' });
+        // A test registrant is an ordinary business owner: never a Super Admin, whatever else is true.
+        await pool.query('UPDATE users SET is_platform_admin = false WHERE id = $1', [user.id]);
+        await recordTestLinkUser(pool, testHash, user.id, { session: { userId: user.id }, ip: req.ip });
       }
       if (config.authThrottle) await record(pool, 'signup_ip', req.ip);
       await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'signup', details: askBusiness ? { termsVersion: TERMS_VERSION } : undefined });

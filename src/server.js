@@ -80,8 +80,9 @@ const server = app.listen(config.port, () => {
   startLaunchChecks(pool, config).then(() => platformSettings(pool)).then((st) => {
     const sender = config.notifyEmail ? `${config.notifyEmail.provider} from ${config.notifyEmail.fromEmail}` : null;
     const blockers = signupBlockers(config);
-    const open = st.clientSignup === 'open' && !blockers.length;
-    console.log(`Public registration: ${open ? `OPEN, email confirmation required (${sender ?? 'no sender: confirmation off outside production'}), bot check ${config.turnstile ? 'Turnstile on' : 'off'}` : st.clientSignup === 'open' ? `CLOSED until set on Render: ${blockers.join('; ')}` : 'CLOSED (Platform settings: by invitation only)'}`);
+    const awaiting = config.requireRegistrationApproval && !st.registrationApproved;
+    const open = st.clientSignup === 'open' && !blockers.length && !awaiting;
+    console.log(`Public registration: ${open ? `OPEN, email confirmation required (${sender ?? 'no sender: confirmation off outside production'}), bot check ${config.turnstile ? 'Turnstile on' : 'off'}` : st.clientSignup === 'open' && blockers.length ? `CLOSED until set on Render: ${blockers.join('; ')}` : st.clientSignup === 'open' ? 'CLOSED until a Super Admin opens it (Platform settings) after the production registration test' : 'CLOSED (Platform settings: by invitation only)'}`);
   }).catch(() => {});
   ensureScaleForgeHub(pool).catch((err) => console.error('ScaleForge Business Hub setup failed:', err.message))
     .then(() => logTenancyMap(pool)).catch((err) => console.error('Tenancy map failed:', err.message));

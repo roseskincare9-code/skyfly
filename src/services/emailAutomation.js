@@ -8,6 +8,7 @@
 //     "sent" only when the provider confirms it.
 // Emails stuck in "sending" (the server stopped mid-send) are marked failed with
 // "outcome unknown" and are never retried automatically, so nobody gets two copies.
+import { logExpiredTestLinks } from './signupTestLinks.js';
 import { runAdMonitoring } from './analyst.js';
 import { singleRunner, JOB_LOCKS } from '../lib/singleRunner.js';
 import { decrypt } from '../lib/secrets.js';
@@ -364,6 +365,8 @@ export async function runEmailJobs(pool, config) {
   // Skyfly's own plan payments: pending ones asked again at Paystack; expiry alerts (14/7/3/0 days) to Super Admins.
   await reconcileBilling(pool, config).catch((err) => console.error('Plan payment reconciliation:', err.message));
   await remindSubscriptions(pool, config).catch((err) => console.error('Subscription reminders:', err.message));
+  // One-time test registration links that expired unused: written to the audit log once.
+  await logExpiredTestLinks(pool).catch((err) => console.error('Test registration links:', err.message));
   // Online payments still pending after 10 minutes: asked again at Stripe / PayPal (server to server).
   // AI Media Buyer monitoring (rule-based alerts; reads Meta, never changes it). Never stops the other jobs.
   await runAdMonitoring(pool, config).catch((err) => console.error('Ad monitoring:', err.message));
