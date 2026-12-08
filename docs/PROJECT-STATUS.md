@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-08 (Ad Finance Center F1 and NGN plan billing verified live). Production commit: `c0e18d6`. Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-08 (Phase 2: email and bot protection in progress). Production commit: `8c87938` (docs only after `c0e18d6`). Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -376,6 +376,39 @@ Evidence: the run log; screenshots and `evidence.json` in the run's `finance-evi
 **Limitation.** The production TEST businesses have no connected Meta ad account, so saving an amount, the split calculator and templates were verified live only on the "no account" path (refusals). The full flows (save, split, template review and apply, exclusions, history) are covered by the 11 automated tests and a local dry run of the same live check with a connected test account (8/8). They can be verified live once a test business connects a Meta ad account.
 
 **Next owner action (prepared, not started):** set Skyfly's Paystack TEST secret key through the "Set a Skyfly server key" workflow (`docs/paystack-key-setup.md`). Live billing and USD stay off.
+
+## Phase 2: email infrastructure and bot protection (8 Dec 2026), in progress
+
+Paystack is on hold (owner arranging Skyfly's own Paystack business): no Paystack or Meta change in this phase.
+Much was already built in the launch phases (Resend sender, verification, reset, password-changed notice, Turnstile
+on registration and forgot-password, rate limits). This phase adds what was missing.
+
+Status words: **built** · **tested** · **merged** · **deployed** · **verified live**.
+
+| Part | Work | Built | Tested | Merged | Deployed | Verified live |
+|---|---|---|---|---|---|---|
+| A1 Email verification | Required only for accounts created by public registration while the sender is on (`users.must_verify`, migration 087). Invited, admin-made and older accounts are not locked out when the sender is switched on. Resend limited to 3/hour; each new link cancels the earlier ones | ✅ | ✅ | — | — | ⛔ needs `RESEND_API_KEY` |
+| A2 Password reset | Existing flow; reset link single-use, 60 min; password-changed notice | ✅ (earlier) | ✅ end to end | ✅ earlier | ✅ | ⛔ needs `RESEND_API_KEY` |
+| A3 Welcome emails | "Welcome to Skyfly" once after confirming; "workspace ready" after setup (existing) | ✅ | ✅ | — | — | ⛔ |
+| A4 Security notifications | Password changed (existing); failed-sign-in pause (once per pause); new-browser sign-in (first browser recorded silently; only a hash of a random cookie stored, table `user_devices`) | ✅ | ✅ | — | — | ⛔ |
+| A5 Subscription and payment emails | Receipt, payment not completed, refund, plan ending, plan ended, to owners only, in the payment's currency. **Built and tested, not connected to billing** (connected with the Paystack set-up, after approval) | ✅ | ✅ | — | — | n/a until connected |
+| A6 Templates | One responsive Skyfly layout: viewport, phone spacing, hidden preview line, details table, plain-text copy, no images or tracking | ✅ | ✅ + phone/desktop renders | — | — | ⛔ |
+| B1/B3 Registration and reset protection | Turnstile (existing), now also checked for the form (action) and site (hostname) | ✅ | ✅ | — | — | ⛔ needs `CLOUDFLARE_API_TOKEN` |
+| B2 Sign-in protection | Turnstile asked for after 3 wrong passwords per email or 5 per network in 15 min; then required even with the right password. No change without Turnstile configured | ✅ | ✅ + browser (Chromium) | — | — | ⛔ |
+| B4 Server-side verification | Every token checked with Cloudflare; fails closed; action and hostname checked | ✅ | ✅ (mutation-checked) | — | — | ⛔ |
+| B5 Rate limits | Per network 20 posts/15 min; per email 5 wrong passwords/15 min; 5 accounts/network/day; 3 reset emails/address/hour; 3 confirmation links/account/hour | ✅ | ✅ | — | — | ⛔ |
+| B6 Credentials | Secret keys only in Render environment, set through GitHub secrets and the existing workflow; never in pages, logs or Git (test checks the pages) | ✅ | ✅ | — | — | — |
+
+**Tests (local):** 16 new tests in `test/account-security-phase2.test.js` (three protections mutation-checked:
+removing the sign-in check, the action check or the verification gate each makes a test fail); full suite
+**944/944**; journey browser test (Chromium) with a new sign-in bot-check step: all checks passed.
+
+**Not changed:** Paystack and Meta code; Super Admin sign-in (`/admin/login`, own limit); the mobile app sign-in
+(same per-email limit, no bot check possible in the app).
+
+**Owner set-up needed before anything can be verified live** (see `docs/email-bot-setup.md`): `RESEND_API_KEY`
+and `CLOUDFLARE_API_TOKEN` as GitHub secrets, then the "Activate public signup (Resend + Turnstile)" workflow. Keep
+"New clients" on "By invitation only" until the live checks pass. Public registration is **not** opened by this work.
 
 ## What is live and what still needs the owner
 
