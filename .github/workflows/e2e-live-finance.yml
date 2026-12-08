@@ -15,7 +15,7 @@ permissions:
 jobs:
   live:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,7 +24,9 @@ jobs:
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
-        run: node scripts/e2e-login.mjs enable
+        run: |
+          node scripts/e2e-login.mjs enable
+          echo "SIGNIN_ENABLED_AT=$(date +%s)" >> "$GITHUB_ENV"
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Ad Finance Center and billing currencies (test businesses only)
@@ -44,3 +46,8 @@ jobs:
         run: node scripts/e2e-login.mjs disable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Confirm the live-test sign-in no longer works (after the server's 20-minute window)
+        if: always() && env.SIGNIN_ENABLED_AT != ''
+        run: node test/e2e/live-signin-closed.mjs
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
