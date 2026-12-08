@@ -2,8 +2,11 @@
 <style>
   .home { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
   .home-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .home-top nav { display: flex; gap: 8px; flex-wrap: wrap; }
-  .hero { padding: 40px 0 24px; max-width: 760px; }
+  .home-top nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  @media (max-width: 420px) { .home-top nav { width: 100%; } .home-top nav .btn { flex: 1 1 auto; text-align: center; } }
+  /* The dashboard's .hero (partials/head) is a flex row; the home hero is a plain column. */
+  .home .hero { display: block; padding: clamp(22px, 4vw, 40px); max-width: none; margin-top: 16px; }
+  .home .hero > * { max-width: 760px; }
   .hero h1 { font-size: clamp(28px, 6vw, 44px); line-height: 1.12; margin: 0 0 14px; }
   .hero p.lead { font-size: 18px; color: var(--muted); margin: 0 0 22px; }
   .cta-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -22,7 +25,7 @@
 <div class="home" data-home>
   <header class="home-top">
     <a class="auth-brand" href="/" style="margin:0"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
-    <nav><a class="btn secondary" href="/pricing">Pricing</a><a class="btn secondary" href="/login" data-home-login>Sign in</a></nav>
+    <nav aria-label="Account"><a class="btn secondary" href="/pricing">Pricing</a><a class="btn secondary" href="/login" data-home-login>Log In</a><a class="btn" href="/signup" data-home-nav-signup>Sign Up</a></nav>
   </header>
 
   <div class="hero">
@@ -30,11 +33,11 @@
     <p class="lead">Skyfly gives businesses that sell through social media ads a landing page, an order form with Payment on Delivery, and one dashboard for orders, customers, products and ad tracking. Each business has its own private workspace.</p>
     <div class="cta-row">
       <% if (signupOpen) { %>
-        <a class="btn" href="/signup" data-home-signup>Create your business account</a>
+        <a class="btn" href="/signup" data-home-signup data-open="yes">Create Your Business Account</a>
       <% } else { %>
-        <a class="btn" href="/signup" data-home-signup>Business registration opens soon</a>
+        <a class="btn" href="/signup" data-home-signup data-open="no">Sign Up — Opening Soon</a>
       <% } %>
-      <a class="btn secondary" href="/login">Sign in</a>
+      <a class="btn secondary" href="/login">Log In</a>
     </div>
     <p class="muted" style="margin:14px 0 0">Questions before you start? Chat with us on <a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-whatsapp>WhatsApp: <%= SUPPORT.whatsappDisplay %></a></p>
   </div>
@@ -72,7 +75,7 @@
 
   <footer>
     <span>© <%= new Date().getFullYear() %> Skyfly by ScaleForge Business Hub</span>
-    <a href="/pricing">Pricing</a><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/login">Sign in</a><a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-footer>WhatsApp <%= SUPPORT.whatsappDisplay %></a>
+    <a href="/pricing">Pricing</a><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/login">Log In</a><a href="/signup">Sign Up</a><a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-footer>WhatsApp <%= SUPPORT.whatsappDisplay %></a>
   </footer>
 </div>
 </body></html>

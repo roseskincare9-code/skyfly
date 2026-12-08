@@ -6,7 +6,7 @@ import { asyncHandler } from '../lib/http.js';
 import { PLANS } from '../lib/plans.js';
 import { platformSettings, workspaceAccess } from '../services/tenancy.js';
 import { billingReady, verifyReference } from '../services/billing.js';
-import { signupBlockers } from './auth.js';
+import { registrationOpen } from './auth.js';
 
 export function billingRoutes({ pool, config }) {
   const router = Router();
@@ -14,9 +14,9 @@ export function billingRoutes({ pool, config }) {
   // Public homepage for visitors who are not signed in (signed-in accounts go on to their dashboard).
   router.get('/', asyncHandler(async (req, res, next) => {
     if (req.session.userId) return next();
-    const settings = await platformSettings(pool);
     res.set('Cache-Control', 'no-store');
-    res.render('home', { PLANS, signupOpen: Boolean(config.allowSignup) && settings.clientSignup === 'open' && !signupBlockers(config).length });
+    // The same rule as /signup itself: saved keys alone never make the page say registration is open.
+    res.render('home', { PLANS, signupOpen: await registrationOpen(pool, config) });
   }));
 
   router.get('/pricing', asyncHandler(async (req, res) => {

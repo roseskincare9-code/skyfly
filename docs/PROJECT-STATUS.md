@@ -454,6 +454,26 @@ deployed.** Waiting for the owner's approval to merge.
 and `CLOUDFLARE_API_TOKEN` as GitHub secrets, then the "Activate public signup (Resend + Turnstile)" workflow. Keep
 "New clients" on "By invitation only" until the live checks pass. Public registration is **not** opened by this work.
 
+### Public sign-up and log-in navigation (8 Dec 2026), stacked on PR #152
+
+Cause of "no Sign Up link": the home page and sign-in page hid sign-up while registration was closed (no email
+sender or bot check in production yet), and the home page called it "Sign in". Changed (navigation and wording
+only; no auth rule changed):
+- Home header always shows **Log In** (`/login`) and **Sign Up** (`/signup`), on phones and desktop. The main button
+  says **"Sign Up — Opening Soon"** while registration is closed and **"Create Your Business Account"** only when it
+  is really open. The home page now uses the same rule as `/signup` itself (`registrationOpen`): before, it ignored
+  the production approval gate and would have said "Create Your Business Account" as soon as keys were saved.
+- `/login` always has a registration section: "New to Skyfly? Business registration opens soon." while closed.
+- The closed `/signup` page says registration is temporarily closed and offers **Log In** and **Forgot your
+  password?**; it never shows the form. Password recovery is unchanged and reachable.
+- No public page links to `/admin` (tested). Fixed a home-page layout clash on desktop (the dashboard's `.hero`
+  style squeezed the heading, text and buttons into columns).
+
+Tests: `test/auth-navigation.test.js` (10; closed with keys missing, email only, Turnstile only, keys but not
+approved, by invitation; open; approval gate; links; recovery; no admin links) and three closed-state browser
+steps in the journey (Pixel 7, iPhone 13, desktop: visible, inside the screen, no overlap, links followed).
+**Status: built and tested locally, not merged, not deployed.** Registration stays closed.
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
