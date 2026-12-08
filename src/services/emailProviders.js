@@ -9,8 +9,14 @@ export const PROVIDERS = {
   sendgrid: { label: 'SendGrid', base: 'https://api.sendgrid.com', keyHelp: 'SendGrid → Settings → API Keys (starts with SG.)', keyRe: /^SG\.[A-Za-z0-9_.-]{20,}$/ },
 };
 
+// Provider error texts can echo the recipient or a link: email addresses, web addresses and long tokens are
+// masked before the message is kept anywhere (logs, delivery records), so no inbox or one-time link leaks.
+export const redact = (t) => String(t ?? '')
+  .replace(/[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+\.[A-Za-z]{2,}/g, '<email>')
+  .replace(/https?:\/\/[^\s"'<>)]+/g, '<link>')
+  .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '<token>');
 export class SendError extends Error {
-  constructor(message, { retryable = false, status = null } = {}) { super(message); this.retryable = retryable; this.status = status; }
+  constructor(message, { retryable = false, status = null } = {}) { super(redact(message)); this.retryable = retryable; this.status = status; }
 }
 
 function requestFor(provider, msg, apiKey) {

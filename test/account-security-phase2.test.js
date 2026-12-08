@@ -274,3 +274,20 @@ test('subscription emails go only to the business owners (not managers, staff or
   const saved = config.notifyEmail; config.notifyEmail = null;
   try { assert.deepEqual(await notifyOwners(pool, config, { businessId: B, kind: 'payment_failed', key: 'x', data: {} }), { sent: 0, reason: 'no sender' }); } finally { config.notifyEmail = saved; }
 });
+
+test('email errors never keep the recipient address, a link or a token (logs and delivery records)', async () => {
+  const { SendError, redact } = await import('../src/services/emailProviders.js');
+  const e = new SendError('Resend refused the email (HTTP 422: Invalid `to` field: ada@glow.test; link https://skyfly.test/verify-email/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abc)');
+  assert.doesNotMatch(e.message, /ada@glow\.test|skyfly\.test\/verify|AbCdEfGhIjKlMnOp/);
+  assert.match(e.message, /HTTP 422: Invalid `to` field: <email>; link <link>/);
+  assert.equal(redact('re_live_0123456789abcdefghijklmnopqrstuv'), '<token>');
+});
+
+test('existing businesses are not sent through onboarding again (no prompt, no redirect)', async () => {
+  const agent = request.agent(app);
+  assert.equal((await signIn(agent, 'manager@glow.test')).status, 302);
+  const dash = await agent.get(`/businesses/${B}`);
+  assert.equal(dash.status, 200);
+  assert.doesNotMatch(dash.text, /data-welcome-card/);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM business_onboarding WHERE business_id = $1', [B])).rows[0].n, 0);
+});
