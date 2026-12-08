@@ -1,0 +1,18 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "development": { "developmentClient": true, "distribution": "internal", "env": { "SKYFLY_API_BASE": "https://getskyfly.com" } },
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": { "SKYFLY_API_BASE": "https://getskyfly.com" }
+    },
+    "production": { "autoIncrement": true, "env": { "SKYFLY_API_BASE": "https://getskyfly.com" } }
+  },
+  "submit": {
+    "production": {
+      "android": { "track": "internal", "releaseStatus": "draft" },
+      "ios": {}
+    }
+  }
+}
