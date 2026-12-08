@@ -12,6 +12,7 @@ import { verifyTurnstile, allowTurnstile } from '../lib/turnstile.js';
 import { revokeMobileSessions } from '../services/mobileAuth.js';
 import { loginChallengeNeeded, recordLoginFailure, noteSignIn, sendWelcomeOnce } from '../services/accountSecurity.js';
 import { launchBlockers } from '../services/launchChecks.js';
+import { usableTestLink, stillUsable, claimTestLink, releaseTestLink, recordTestLinkUser } from '../services/signupTestLinks.js';
 
 // The version of the Terms of Service and Privacy Policy a new account accepts (shown on /terms and /privacy).
 export const TERMS_VERSION = '2026-11-01';
@@ -41,10 +42,17 @@ export function authRoutes({ pool, config }) {
 
   // Why registration is closed, said truthfully: by the platform owner's choice (invitation only), or only
   // because email verification / the bot check are not set up yet (then it opens by itself once they are).
-  async function closedPage(res) {
+  async function closedPage(res, { testLink = null } = {}) {
     const setting = (await platformSettings(pool)).clientSignup;
     const pending = setting === 'open' && config.allowSignup ? signupBlockers(config) : [];
-    return res.status(404).render('signup-closed', { reason: pending.length ? 'setup' : 'invite_only' });
+    return res.status(404).render('signup-closed', { reason: pending.length ? 'setup' : 'invite_only', testLink });
+  }
+  // A one-time test registration link (Super Admin → Platform settings) opens the normal registration for one
+  // person while it is by invitation only, but never while email confirmation or the bot check are not ready.
+  const testLinkAllowed = () => config.allowSignup && !signupBlockers(config).length;
+  async function sessionTestLink(req) {
+    const h = req.session.signupTestLink;
+    return testLinkAllowed() && await stillUsable(pool, h) ? h : null;
   }
 
   // Creates an account. The first account ever becomes the platform owner.
@@ -283,9 +291,19 @@ export function authRoutes({ pool, config }) {
   router.get('/signup', async (req, res, next) => {
     try {
       if (req.session.userId && await signedIn(req, res, 'signup')) return;
-      if (!(await signupOpen())) return closedPage(res);
+      let testLink = false;
+      if (!(await signupOpen())) {
+        if (req.query.test) {
+          const hash = testLinkAllowed() ? await usableTestLink(pool, req.query.test) : null;
+          if (!hash) return closedPage(res, { testLink: testLinkAllowed() ? 'invalid' : 'not_ready' });
+          req.session.signupTestLink = hash;
+          return res.redirect(303, '/signup'); // the link's secret does not stay in the address bar or history
+        }
+        if (!(await sessionTestLink(req))) return closedPage(res);
+        testLink = true;
+      }
       if (config.turnstile) allowTurnstile(res);
-      res.render('signup', { error: null, values: {}, askBusiness: await businessWithSignup(), turnstileSiteKey: config.turnstile?.siteKey ?? null });
+      res.render('signup', { error: null, values: {}, askBusiness: await businessWithSignup(), turnstileSiteKey: config.turnstile?.siteKey ?? null, testLink });
     } catch (err) {
       next(err);
     }
@@ -293,7 +311,8 @@ export function authRoutes({ pool, config }) {
 
   router.post('/signup', async (req, res, next) => {
     try {
-      if (!(await signupOpen())) return closedPage(res);
+      const testHash = (await signupOpen()) ? null : await sessionTestLink(req);
+      if (!(await signupOpen()) && !testHash) return closedPage(res);
       if (req.session.userId) return res.status(409).render('error', { message: 'You are signed in. Sign out first to create a new business account.' });
       const name = String(req.body.name || '').trim().slice(0, 200);
       const email = String(req.body.email || '').trim().toLowerCase();
@@ -303,7 +322,7 @@ export function authRoutes({ pool, config }) {
       const phone = cleanPhone(phoneInput);
       const askBusiness = await businessWithSignup();
       if (config.turnstile) allowTurnstile(res);
-      const again = (status, error) => res.status(status).render('signup', { turnstileSiteKey: config.turnstile?.siteKey ?? null, error, values: { name, email, phone: phoneInput, business_name: businessName, accept_terms: req.body.accept_terms === 'on' }, askBusiness });
+      const again = (status, error) => res.status(status).render('signup', { turnstileSiteKey: config.turnstile?.siteKey ?? null, error, testLink: Boolean(testHash), values: { name, email, phone: phoneInput, business_name: businessName, accept_terms: req.body.accept_terms === 'on' }, askBusiness });
       if (!validSignup({ name, email, password })) return again(400, 'Enter your full name, a valid email and a password of at least 10 characters.');
       if (password !== String(req.body.confirm || '')) return again(400, 'The two passwords are not the same.');
       if (askBusiness && !slugify(businessName)) return again(400, 'Enter your business name (letters or numbers).');
@@ -328,9 +347,18 @@ export function authRoutes({ pool, config }) {
         await audit(pool, req, { action: 'signup.blocked', details: { reason: 'ip limit' } });
         return again(429, 'Too many new accounts were created from this network today. Try again tomorrow, or contact Skyfly support.');
       }
+      // A test link is used up by this registration (atomically: it cannot register two accounts).
+      if (testHash && !(await claimTestLink(pool, testHash))) return closedPage(res, { testLink: 'invalid' });
       // Re-checked inside: the first-account rule must hold even with two sign-ups at once.
       const user = await createUser({ name, email, password, phone: askBusiness ? phone : null, termsVersion: askBusiness && acceptedTerms ? TERMS_VERSION : null });
-      if (!user) return again(409, 'An account with that email already exists. Log in instead, or use "Forgot your password?".');
+      if (!user) {
+        if (testHash) await releaseTestLink(pool, testHash);
+        return again(409, 'An account with that email already exists. Log in instead, or use "Forgot your password?".');
+      }
+      if (testHash) {
+        await recordTestLinkUser(pool, testHash, user.id);
+        await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'signup.via_test_link' });
+      }
       if (config.authThrottle) await record(pool, 'signup_ip', req.ip);
       await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'signup', details: askBusiness ? { termsVersion: TERMS_VERSION } : undefined });
       await ensureLaroseForOwner(pool, config).catch((err) => console.error('Automatic Larose setup failed:', err.message));

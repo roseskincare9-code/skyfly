@@ -78,6 +78,15 @@ Platform admin → Settings → "New clients" is "Anyone may sign up" (productio
 live email and sign-up checks have passed, set "New clients" to **By invitation only** *before* adding the keys, run
 the live checks, then set it back to open.
 
+### Testing the real registration while it is still closed
+
+Platform admin → Settings → **"Create a one-time test registration link"**. The link (shown once) lets one person
+go through the real public registration: the real Turnstile check, the real confirmation email (to a real inbox you
+own), sign-in and the guided setup, exactly as a customer will. It works for one account, for 24 hours, and only
+once email confirmation and the bot check are set up. Name the business with "(test)" at the end. The table under
+the button shows each link as used, expired or not used yet. Every other visitor still sees "Registration is by
+invitation".
+
 Resend domain verification can take minutes to hours (DNS). Skyfly re-checks every 5 minutes and turns email
 on as soon as Resend reports the domain verified.
 

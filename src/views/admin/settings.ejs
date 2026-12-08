@@ -33,5 +33,14 @@
     <p><button type="submit">Save</button></p>
   </form>
   <form method="post" action="/admin/launch-checks" style="margin-top:8px" data-run-launch-checks><%- include('../partials/csrf') %><button class="secondary" type="submit">Run launch checks now</button></form>
+  <div class="card" data-test-links style="margin-top:16px">
+    <h2>Test the public registration before opening it</h2>
+    <p class="muted" style="font-size:13px">While "New clients" is by invitation only, a one-time link lets one person go through the real registration (security check, email confirmation, guided setup), exactly as a customer will. It works once, for 24 hours, and only once email confirmation and the bot check are set up. Name the test business with "(test)" at the end.</p>
+    <% if (locals.newTestLink) { %><div class="notice" role="status" data-new-test-link>Copy this link now (it is not shown again): <code style="word-break:break-all"><%= newTestLink.url %></code><br>Valid for <%= newTestLink.hours %> hours, for one registration.</div><% } %>
+    <form method="post" action="/admin/signup-test-link"><%- include('../partials/csrf') %><button class="secondary" type="submit">Create a one-time test registration link</button></form>
+    <% if (locals.testLinks && testLinks.length) { %><div class="table-wrap"><table style="margin-top:10px;font-size:13px"><thead><tr><th>Created</th><th>By</th><th>Status</th></tr></thead><tbody>
+      <% testLinks.forEach((l) => { %><tr data-test-link-row><td><%= formatDate(l.created_at) %></td><td><%= l.created_by_email || '—' %></td><td><%= l.used_at ? `Used${l.used_by_email ? ` by ${l.used_by_email}` : ''}` : new Date(l.expires_at) < new Date() ? 'Expired' : 'Not used yet' %></td></tr><% }) %>
+    </tbody></table></div><% } %>
+  </div>
 </main>
 </body></html>

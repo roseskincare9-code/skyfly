@@ -2,6 +2,7 @@
 <main class="narrow auth">
   <a class="auth-brand" href="/login"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
   <div class="card" data-signup-closed data-reason="<%= typeof reason !== 'undefined' ? reason : 'invite_only' %>">
+    <% if (typeof testLink !== 'undefined' && testLink) { %><p class="error" role="alert" data-test-link="<%= testLink %>"><%= testLink === 'not_ready' ? 'Test registration links work only once email confirmation and the security check are set up.' : 'This test registration link is not valid: it was already used, or it expired (links work once, for 24 hours). Ask the Skyfly team for a new one.' %></p><% } %>
     <% if (typeof reason !== 'undefined' && reason === 'setup') { %>
     <h1>Business registration opens soon</h1>
     <p>Anyone will be able to create their own Skyfly business account here, no invitation needed. We are finishing the email confirmation and security checks that protect every new account; this page opens automatically as soon as they are ready.</p>

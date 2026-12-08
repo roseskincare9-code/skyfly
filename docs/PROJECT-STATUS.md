@@ -397,6 +397,9 @@ Status words: **built** · **tested** · **merged** · **deployed** · **verifie
 | B2 Sign-in protection | Turnstile asked for after 3 wrong passwords per email or 5 per network in 15 min; then required even with the right password. No change without Turnstile configured | ✅ | ✅ + browser (Chromium) | — | — | ⛔ |
 | B4 Server-side verification | Every token checked with Cloudflare; fails closed; action and hostname checked | ✅ | ✅ (mutation-checked) | — | — | ⛔ |
 | B5 Rate limits | Per network 20 posts/15 min; per email 5 wrong passwords/15 min; 5 accounts/network/day; 3 reset emails/address/hour; 3 confirmation links/account/hour | ✅ | ✅ | — | — | ⛔ |
+| Stage 3 test registration (PR #152) | While "New clients" is by invitation only, a Super Admin's one-time link (24 h, one account, hash stored) opens the real registration for one person, only once email and bot check are set up; secret removed from the address bar | ✅ | ✅ 5 tests (reuse and readiness mutation-checked) | — | — | ⛔ needs the keys |
+| Email logs | Provider error texts are stored and logged with addresses, links and tokens masked | ✅ | ✅ | — | — | — |
+| Existing businesses | Not sent through onboarding again (no prompt, no redirect) | ✅ (already) | ✅ new test | n/a | ✅ | — |
 | B6 Credentials | Secret keys only in Render environment, set through GitHub secrets and the existing workflow; never in pages, logs or Git (test checks the pages) | ✅ | ✅ | — | — | — |
 
 **Tests (local):** 16 new tests in `test/account-security-phase2.test.js` (three protections mutation-checked:

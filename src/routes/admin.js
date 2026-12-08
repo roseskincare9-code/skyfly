@@ -20,6 +20,7 @@ import { planLimit, belongsElsewhere, ONE_BUSINESS_MESSAGE } from '../services/t
 import { CATEGORIES, FREQUENCIES, PAYMENT_STATUSES, PAYMENT_METHODS, listServices, serviceSummary, serviceDomain, paymentProblem, remindInfra, recordBackupRun, backupHealth, totals as infraTotals, monthlyMinor } from '../services/infra.js';
 import { signupNeedsSender, signupBlockers } from './auth.js';
 import { runLaunchChecks, launchState } from '../services/launchChecks.js';
+import { createTestLink, recentTestLinks, TEST_LINK_HOURS } from '../services/signupTestLinks.js';
 import { audit } from '../lib/audit.js';
 import {
   ROLES, ROLE_LABELS, SUBSCRIPTION_STATUSES, SUBSCRIPTION_LABELS, platformSettings, savePlatformSetting,
@@ -984,9 +985,17 @@ export function adminRoutes({ pool, config, load = null }) {
   }));
 
   router.get('/admin/settings', asyncHandler(async (req, res) => {
-    res.render('admin/settings', { settings: await platformSettings(pool), notice: req.query.done ? 'Saved.' : null, error: null, signupNeedsSender: signupNeedsSender(config), signupBlockers: signupBlockers(config), launch: launchState() });
+    res.render('admin/settings', { settings: await platformSettings(pool), notice: req.query.done ? 'Saved.' : null, error: null, signupNeedsSender: signupNeedsSender(config), signupBlockers: signupBlockers(config), launch: launchState(), testLinks: await recentTestLinks(pool), newTestLink: null });
   }));
 
+  // One-time test registration link (see services/signupTestLinks.js). Shown once, never stored in clear.
+  router.post('/admin/signup-test-link', asyncHandler(async (req, res) => {
+    const token = await createTestLink(pool, req.session.userId);
+    await audit(pool, req, { action: 'admin.signup_test_link_created' });
+    res.set('Cache-Control', 'no-store');
+    res.render('admin/settings', { settings: await platformSettings(pool), notice: null, error: null, signupNeedsSender: signupNeedsSender(config), signupBlockers: signupBlockers(config), launch: launchState(),
+      testLinks: await recentTestLinks(pool), newTestLink: { url: `${config.publicBaseUrl || ''}/signup?test=${token}`, hours: TEST_LINK_HOURS } });
+  }));
   router.post('/admin/launch-checks', asyncHandler(async (req, res) => {
     await runLaunchChecks(pool, config);
     await audit(pool, req, { action: 'admin.launch_checks_run' });

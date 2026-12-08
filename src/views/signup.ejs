@@ -3,6 +3,7 @@
   <a class="auth-brand" href="/signup"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
   <div class="card" data-owner-signup>
     <h1>Create your business account</h1>
+    <% if (typeof testLink !== 'undefined' && testLink) { %><p class="warn-box" data-test-registration>One-time test registration link: registration is not open to the public yet. Everything works as for a real customer (security check, email confirmation, guided setup). This link works for one account only.</p><% } %>
     <p class="muted" style="margin-top:0">Your own private Skyfly workspace for your business.</p>
     <% if (error) { %><p class="error" role="alert"><%= error %></p><% } %>
     <form method="post" action="/signup">
