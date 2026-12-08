@@ -15,7 +15,7 @@ import { adminVerified, safeAdminNext, ADMIN_SESSION_HOURS } from '../lib/adminS
 import { asyncHandler } from '../lib/http.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
 import { PLANS } from '../lib/plans.js';
-import { subscriptionAlerts, verifyReference, billingReady, BillingError } from '../services/billing.js';
+import { subscriptionAlerts, verifyReference, billingReady, BillingError, payCurrencies } from '../services/billing.js';
 import { planLimit, belongsElsewhere, ONE_BUSINESS_MESSAGE } from '../services/tenancy.js';
 import { CATEGORIES, FREQUENCIES, PAYMENT_STATUSES, PAYMENT_METHODS, listServices, serviceSummary, serviceDomain, paymentProblem, remindInfra, recordBackupRun, backupHealth, totals as infraTotals, monthlyMinor } from '../services/infra.js';
 import { signupNeedsSender, signupBlockers } from './auth.js';
@@ -569,7 +569,7 @@ export function adminRoutes({ pool, config, load = null }) {
       pool.query(`SELECT p.*, p.period_start::text AS period_start, p.period_end::text AS period_end, b.name AS business
                     FROM subscription_payments p JOIN businesses b ON b.id = p.business_id ORDER BY p.id DESC LIMIT 100`),
     ]);
-    res.render('admin/subscriptions', { alerts, businesses, payments, SUBSCRIPTION_LABELS, billingOn: billingReady(config), mode: config.payments?.paystack?.mode ?? null, keyHint: config.payments?.paystack?.keyHint ?? null, liveBlocked: Boolean(config.payments?.paystackLiveBlocked), siteBase: config.publicBaseUrl ?? '', notice: typeof req.query.checked === 'string' ? `Checked at Paystack: ${req.query.checked}` : null, error: null });
+    res.render('admin/subscriptions', { alerts, businesses, payments, SUBSCRIPTION_LABELS, billingOn: billingReady(config), mode: config.payments?.paystack?.mode ?? null, keyHint: config.payments?.paystack?.keyHint ?? null, offeredCurrencies: payCurrencies(config), usdSwitch: Boolean(config.payments?.paystack?.currencies?.includes('USD')), liveBlocked: Boolean(config.payments?.paystackLiveBlocked), siteBase: config.publicBaseUrl ?? '', notice: typeof req.query.checked === 'string' ? `Checked at Paystack: ${req.query.checked}` : null, error: null });
   }));
   // Asks Paystack again about one payment (the same server-to-server check as the return page).
   router.post('/admin/subscriptions/payments/:reference/check', asyncHandler(async (req, res) => {

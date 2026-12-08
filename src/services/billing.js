@@ -5,8 +5,9 @@
 // key) was verified. The amount and currency must match what Skyfly asked for; a payment applies once.
 // Reaching Paystack's success page proves nothing by itself. Failed or abandoned payments change nothing.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { PLANS } from '../lib/plans.js';
+import { PLANS, planPrice, offeredCurrencies } from '../lib/plans.js';
 import { emailSuperAdmins } from './infra.js';
+import { formatMoney } from '../lib/money.js';
 
 export class BillingError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -16,6 +17,8 @@ export const billingMode = (config) => config.payments?.paystack?.mode ?? null;
 // A Paystack TEST key must never give a real business a real plan: test-mode payments are only for businesses
 // labelled "(test)". Real businesses see that online payment is not open yet.
 export const isTestBusiness = (b) => /\(test\)\s*$/.test(String(b?.name ?? ''));
+// Currencies the owner can pay in right now (NGN today). Never a converted price: each currency has its own.
+export const payCurrencies = (config) => (config.payments?.paystack ? offeredCurrencies(config.payments.paystack.currencies ?? ['NGN']) : []);
 export const canPayOnline = (config, b) => billingReady(config) && (billingMode(config) === 'live' || isTestBusiness(b));
 const ps = (config) => {
   const c = config.payments?.paystack;
@@ -34,10 +37,14 @@ async function paystack(config, path, { method = 'GET', body } = {}) {
 }
 
 // The business's owner pays: creates a pending payment and Paystack's hosted checkout for the exact amount.
-export async function startCheckout(pool, config, { businessId, plan, userId, email, baseUrl }) {
+export async function startCheckout(pool, config, { businessId, plan, userId, email, baseUrl, currency = 'NGN' }) {
   const p = PLANS[plan];
   if (!p) throw new BillingError('Choose Business Pro or Agency VIP.');
   const c = ps(config);
+  const cur = String(currency || 'NGN').toUpperCase();
+  // Only a currency switched on for Skyfly's Paystack account AND priced for this plan (no conversion, ever).
+  if (!payCurrencies(config).includes(cur)) throw new BillingError(`Payment in ${cur.slice(0, 3).replace(/[^A-Z]/g, '') || 'that currency'} is not available. Plans are paid in ${payCurrencies(config).join(' or ') || 'NGN'}.`, 400);
+  const amount = planPrice(plan, cur);
   const { rows: [b] } = await pool.query('SELECT id, name, subscription_status FROM businesses WHERE id = $1', [businessId]);
   if (!b) throw new BillingError('Business not found.', 404);
   if (c.mode === 'test' && !isTestBusiness(b)) throw new BillingError('Online plan payment is being tested and is not open to businesses yet. Contact the Skyfly team to activate your plan.', 409);
@@ -45,12 +52,12 @@ export async function startCheckout(pool, config, { businessId, plan, userId, em
   const reference = `SKY-SUB-${businessId}-${randomBytes(6).toString('hex').toUpperCase()}`;
   await pool.query(
     `INSERT INTO subscription_payments (business_id, plan, amount_minor, currency, mode, reference, status, created_by)
-     VALUES ($1, $2, $3, 'NGN', $4, $5, 'pending', $6)`, [businessId, plan, p.priceMinor, c.mode, reference, userId]);
+     VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)`, [businessId, plan, amount, cur, c.mode, reference, userId]);
   const data = await paystack(config, '/transaction/initialize', {
     method: 'POST',
     body: {
-      email, amount: p.priceMinor, currency: 'NGN', reference, callback_url: `${baseUrl}/billing/paystack/callback`,
-      metadata: { skyfly_business_id: businessId, plan, custom_fields: [{ display_name: 'Skyfly plan', variable_name: 'plan', value: p.label }] },
+      email, amount, currency: cur, reference, callback_url: `${baseUrl}/billing/paystack/callback`,
+      metadata: { skyfly_business_id: businessId, plan, currency: cur, custom_fields: [{ display_name: 'Skyfly plan', variable_name: 'plan', value: p.label }] },
     },
   }).catch(async (err) => {
     await pool.query("UPDATE subscription_payments SET status = 'failed', failure_reason = $2, updated_at = now() WHERE reference = $1", [reference, err.message]);
@@ -102,16 +109,16 @@ export async function applyPayment(pool, tx, { source }) {
     const { rows: [{ end }] } = await client.query("SELECT ($1::date + interval '1 month' - interval '1 day')::date AS end", [period.start]);
     const { rows: [before] } = await client.query('SELECT plan, subscription_status, subscription_expires_on FROM businesses WHERE id = $1', [pay.business_id]);
     await client.query(
-      `UPDATE businesses SET plan = $2, subscription_status = 'active', subscription_price_minor = $3, subscription_currency = 'NGN',
+      `UPDATE businesses SET plan = $2, subscription_status = 'active', subscription_price_minor = $3, subscription_currency = $6,
               subscription_started_on = CASE WHEN subscription_status = 'active' AND subscription_started_on IS NOT NULL THEN subscription_started_on ELSE $4 END,
               subscription_expires_on = $5, subscription_updated_at = now() WHERE id = $1`,
-      [pay.business_id, pay.plan, pay.amount_minor, period.start, end]);
+      [pay.business_id, pay.plan, pay.amount_minor, period.start, end, pay.currency]);
     await client.query(
       `UPDATE subscription_payments SET status = 'success', gateway_status = 'success', channel = $2, paid_at = coalesce($3::timestamptz, now()),
               period_start = $4, period_end = $5, failure_reason = NULL, updated_at = now() WHERE id = $1`,
       [pay.id, tx.channel ?? null, tx.paid_at ?? tx.paidAt ?? null, period.start, end]);
     await client.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'subscription.paid', 'business', $2, $3)",
-      [pay.business_id, String(pay.business_id), JSON.stringify({ reference: pay.reference, plan: pay.plan, amount: Number(pay.amount_minor), currency: 'NGN', from: before, until: end, source, mode: pay.mode })]);
+      [pay.business_id, String(pay.business_id), JSON.stringify({ reference: pay.reference, plan: pay.plan, amount: Number(pay.amount_minor), currency: pay.currency, from: before, until: end, source, mode: pay.mode })]);
     await client.query('COMMIT');
     return { outcome: 'activated', businessId: pay.business_id, plan: pay.plan, start: period.start, end };
   } catch (err) {
@@ -123,7 +130,7 @@ export async function applyPayment(pool, tx, { source }) {
 // A refund (or reversal) confirmed by Paystack. A full refund takes the payment's paid period back off the
 // subscription (the paid-until date moves back by that many days; if it is then in the past, the plan expires).
 // A partial refund is recorded and flagged for the Super Admin; the plan is left as it is. Applies once.
-export async function refundPayment(pool, { reference, amountMinor, source }) {
+export async function refundPayment(pool, { reference, amountMinor, currency = null, source }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -131,6 +138,13 @@ export async function refundPayment(pool, { reference, amountMinor, source }) {
     if (!pay) { await client.query('ROLLBACK'); return { outcome: 'unknown_reference' }; }
     if (pay.status === 'refunded') { await client.query('COMMIT'); return { outcome: 'already_refunded', businessId: pay.business_id }; }
     if (!['success', 'partially_refunded'].includes(pay.status)) { await client.query('COMMIT'); return { outcome: 'not_paid', businessId: pay.business_id }; }
+    // A refund in another currency than the payment is never applied (no conversion): flagged for review.
+    if (currency && String(currency).toUpperCase() !== pay.currency) {
+      await client.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'subscription.refund_currency_mismatch', 'business', $2, $3)",
+        [pay.business_id, String(pay.business_id), JSON.stringify({ reference, refundCurrency: String(currency).toUpperCase().slice(0, 3), paymentCurrency: pay.currency, amount: Number(amountMinor), source })]);
+      await client.query('COMMIT');
+      return { outcome: 'currency_mismatch', businessId: pay.business_id };
+    }
     const amount = Number(amountMinor);
     if (!Number.isFinite(amount) || amount <= 0) { await client.query('ROLLBACK'); return { outcome: 'ignored' }; }
     const total = Math.min(Number(pay.amount_minor), Number(pay.refunded_minor) + amount);
@@ -218,7 +232,7 @@ export async function remindSubscriptions(pool, config) {
        ON CONFLICT (business_id, threshold, expires_on) DO NOTHING RETURNING id`, [a.id, `${step}d`, a.expires_on]);
     if (!r) continue;
     const plan = PLANS[a.plan]?.label ?? 'No plan';
-    const amount = a.subscription_price_minor == null ? '' : ` (₦${(Number(a.subscription_price_minor) / 100).toLocaleString('en-NG')}/month)`;
+    const amount = a.subscription_price_minor == null ? '' : ` (${formatMoney(a.subscription_price_minor, a.subscription_currency ?? 'NGN')}/month)`;
     const what = a.days_left === 0 ? 'expires today' : `expires in ${a.days_left} days`;
     const sent = await emailSuperAdmins(pool, config, {
       subject: `Subscription ${what}: ${a.name}`,

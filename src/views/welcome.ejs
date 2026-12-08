@@ -81,7 +81,7 @@
     <p data-sub-state><% if (sub.subscription_status === 'trial') { %>You are on a free trial<%= until ? ` until ${until}` : '' %>.<% } else if (sub.subscription_status === 'active') { %>Your plan is active<%= until ? ` until ${until}` : '' %>.<% } else if (sub.subscription_status === 'internal') { %>This is an internal account: no subscription is needed.<% } else { %>Status: <%= sub.subscription_status %>.<% } %></p>
     <div class="wz-plans"><% Object.entries(PLANS).forEach(([k, p]) => { %>
       <div class="wz-plan" data-plan-option="<%= k %>"><strong><%= p.label %></strong><br><%= formatMoney(p.priceMinor, p.currency) %> / month
-        <% if (payOn && sub.subscription_status !== 'internal') { %><form method="post" action="/businesses/<%= business.id %>/subscription/checkout"><%- include('partials/csrf') %><input type="hidden" name="plan" value="<%= k %>"><button class="btn" type="submit" data-pay="<%= k %>">Pay on Paystack</button></form><% } %>
+        <% if (payOn && sub.subscription_status !== 'internal') { %><form method="post" action="/businesses/<%= business.id %>/subscription/checkout"><%- include('partials/csrf') %><input type="hidden" name="plan" value="<%= k %>"><input type="hidden" name="currency" value="NGN"><button class="btn" type="submit" data-pay="<%= k %>">Pay on Paystack</button></form><% } %>
       </div><% }) %></div>
     <% if (payOn && billingTest) { %><p class="warn-box" data-billing-test>Paystack TEST mode: use Paystack's test cards only. No real money moves.</p><% } %>
     <% if (!payOn && sub.subscription_status !== 'internal') { %><p class="muted" data-billing-off>Online payment is not open yet. Your trial continues; the Skyfly team will help you activate a plan.</p><% } %>

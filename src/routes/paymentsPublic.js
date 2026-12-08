@@ -29,7 +29,9 @@ export function paymentWebhookRoutes({ pool, config, onPaid = null }) {
     if (event.event === 'refund.processed') {
       const ref = tx.transaction_reference ?? tx.transaction?.reference;
       if (typeof ref === 'string' && ref.startsWith('SKY-SUB-')) {
-        const r = await refundPlanPayment(pool, { reference: ref, amountMinor: tx.amount, source: 'Paystack webhook (signature verified)' });
+        // Paystack retries webhooks: the same refund (its id) is applied once, so a partial refund is never counted twice.
+        if (tx.id != null && !(await firstDelivery(pool, 'paystack', `refund:${String(tx.id).slice(0, 60)}`, 'refund.processed'))) return res.json({ received: true, outcome: 'duplicate' });
+        const r = await refundPlanPayment(pool, { reference: ref, amountMinor: tx.amount, currency: tx.currency ?? null, source: 'Paystack webhook (signature verified)' });
         return res.json({ received: true, outcome: r.outcome });
       }
     }

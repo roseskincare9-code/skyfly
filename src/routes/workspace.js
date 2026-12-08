@@ -29,7 +29,7 @@ import { welcomeState } from '../services/welcome.js';
 import { listConnections } from '../services/metaAds.js';
 import { metaLoginReady } from '../services/metaLogin.js';
 import { PLANS } from '../lib/plans.js';
-import { billingMode, canPayOnline, startCheckout, BillingError } from '../services/billing.js';
+import { billingMode, canPayOnline, startCheckout, BillingError, payCurrencies } from '../services/billing.js';
 import { checkoutRoutes } from './checkouts.js';
 import { emailRoutes, emailContactRoutes } from './email.js';
 
@@ -61,6 +61,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     res.locals.viaAdmin = access.viaAdmin;
     res.locals.base = `/businesses/${b.id}`;
     res.locals.branding = await brandingFor(pool, b.id);
+    res.locals.payCurrencies = payCurrencies(config);
     const sub = subscriptionState(b);
     res.locals.subscription = sub;
     // The owner is warned on every page during the last 7 days of a trial or paid period (and Skyfly says
@@ -225,10 +226,10 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     const { rows: [u] } = await pool.query('SELECT email FROM users WHERE id = $1', [req.session.userId]);
     try {
       const { url } = await startCheckout(pool, config, {
-        businessId: req.business.id, plan: String(req.body.plan ?? ''), userId: req.session.userId, email: u.email,
+        businessId: req.business.id, plan: String(req.body.plan ?? ''), currency: String(req.body.currency ?? 'NGN'), userId: req.session.userId, email: u.email,
         baseUrl: config.publicBaseUrl || `${req.protocol}://${req.get('host')}`,
       });
-      await audit(pool, req, { action: 'subscription.checkout_started', businessId: req.business.id, details: { plan: String(req.body.plan) } });
+      await audit(pool, req, { action: 'subscription.checkout_started', businessId: req.business.id, details: { plan: String(req.body.plan), currency: String(req.body.currency ?? 'NGN').slice(0, 3) } });
       return res.redirect(303, url);
     } catch (err) {
       if (!(err instanceof BillingError)) throw err;

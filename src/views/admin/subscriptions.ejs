@@ -6,6 +6,7 @@
   <div class="card">
     <p style="margin:0" data-billing-state><strong>Online plan payment:</strong>
       <%= billingOn ? `on (Paystack, ${mode === 'live' ? 'LIVE — real money' : 'TEST mode — no real money; only businesses named "… (test)" can pay'})` : liveBlocked ? 'off — a Paystack LIVE key is saved, but live billing has not been approved (PAYSTACK_LIVE_APPROVED is not "yes")' : 'off — PAYSTACK_SECRET_KEY is not set on the server' %>.</p>
+    <p style="margin:6px 0 0" data-billing-currencies>Payment currencies: <strong><%= offeredCurrencies.length ? offeredCurrencies.join(', ') : 'none (billing off)' %></strong>. USD: <%= offeredCurrencies.includes('USD') ? 'on' : usdSwitch ? 'switched on for Paystack, but plans have no USD prices yet, so it is not offered' : 'planned, off (turned on only after Paystack confirms USD collection and settlement for Skyfly; never converted from NGN)' %>.</p>
     <% if (billingOn) { %><p style="margin:6px 0 0" data-paystack-key>Secret key on the server: <code><%= mode === 'live' ? 'sk_live_' : 'sk_test_' %>…<%= keyHint %></code> (only the last 4 characters are ever shown).</p><% } %>
     <p class="muted" style="margin:6px 0 0;font-size:13px">In the Paystack dashboard (Settings → API Keys &amp; Webhooks), set the webhook URL to <code data-webhook-url><%= siteBase %>/webhooks/paystack</code> and the callback URL to <code><%= siteBase %>/billing/paystack/callback</code>. The key itself is set through the "Set a Skyfly server key" GitHub workflow (see docs/paystack-key-setup.md), never on this page.</p>
   </div>

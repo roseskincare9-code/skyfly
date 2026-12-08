@@ -224,6 +224,9 @@ export function loadConfig() {
         mode: String(process.env.PAYSTACK_SECRET_KEY).startsWith('sk_live_') ? 'live' : 'test',
         keyHint: String(process.env.PAYSTACK_SECRET_KEY).trim().slice(-4),
         apiBase: !isProduction && process.env.PAYSTACK_API_BASE ? process.env.PAYSTACK_API_BASE : 'https://api.paystack.co',
+        // NGN only, unless the owner confirms Paystack activated USD collection and settlement for Skyfly's
+        // business profile (PAYSTACK_USD_ENABLED=yes). Even then USD is offered only once plans have USD prices.
+        currencies: process.env.PAYSTACK_USD_ENABLED === 'yes' ? ['NGN', 'USD'] : ['NGN'],
       } : null,
       paystackLiveBlocked: String(process.env.PAYSTACK_SECRET_KEY ?? '').startsWith('sk_live_') && process.env.PAYSTACK_LIVE_APPROVED !== 'yes',
       paypal: process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET && process.env.PAYPAL_PARTNER_MERCHANT_ID ? {
