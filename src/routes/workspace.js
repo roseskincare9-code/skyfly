@@ -23,6 +23,7 @@ import { adminVerified } from '../lib/adminSession.js';
 import { workspaceAccess, subscriptionState, expireSubscriptions, platformSettings, can } from '../services/tenancy.js';
 import { teamRoutes } from './team.js';
 import { mediaBuyerRoutes } from './mediaBuyer.js';
+import { adFinanceRoutes } from './adFinance.js';
 import { welcomeRoutes } from './welcome.js';
 import { welcomeState } from '../services/welcome.js';
 import { listConnections } from '../services/metaAds.js';
@@ -201,6 +202,8 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
   scoped.use('/telegram', need('integrations'), telegramRoutes({ pool, config }));
   scoped.use('/team', need('team'), teamRoutes({ pool, config }));
   scoped.use('/email', need('marketing'), emailRoutes({ pool, config }));
+  // The Ad Finance Center has its own, stricter rule (the owner; managers only read, if the owner allows).
+  scoped.use('/media-buyer/finance', adFinanceRoutes({ pool }));
   scoped.use('/media-buyer', need('marketing'), mediaBuyerRoutes({ pool, config }));
   scoped.use('/cloudy', need('marketing'), directorRoutes({ pool, config }));
   scoped.use('/welcome', welcomeRoutes({ pool, config }));

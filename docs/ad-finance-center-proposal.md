@@ -1,6 +1,6 @@
 # Skyfly Ad Finance Center: feasibility and architecture (for approval)
 
-Status: **proposal only. Nothing is built.** Written 8 December 2026.
+Status: **approved 8 December 2026** (decisions below). **Phase F1 built** (see "F1 as built"); F2–F4 not started.
 
 Scheduling as you set it:
 - after the Meta integration workstream;
@@ -248,3 +248,30 @@ and **Meta does not offer it**.
 - **Caveat:** Meta's developer site cannot be opened from this build environment, so these come from search
   results quoting Meta's pages. Re-check the exact field behaviour (especially `spend_cap` updates and
   `funding_source_details`) on the live reference and in Development mode before F3.
+
+## Decisions (8 December 2026)
+
+1. Funding definition accepted: setting a supported Meta spending limit is not a payment; prepaid accounts are paid on
+   Meta's own page; Skyfly never claims to have deposited money; statuses reflect verified outcomes only.
+2. Phase F1 approved: independent of Meta, no real financial transactions.
+3. Owner only for allocations, financial operations and finance access. Managers: read-only, only if the owner allows.
+
+## F1 as built
+
+- `/businesses/:id/media-buyer/finance` (link "Ad Finance Center" on the AI Media Buyer page, for the owner and
+  managers with read access). Each business sees only its own accounts and records.
+- Tables (migration 086): `ad_finance_allocations` (one per business and ad account: verified name, currency,
+  amount in minor units, period once/daily/weekly/monthly, optional minimum and maximum, enforced by the database),
+  `ad_finance_templates`, `ad_finance_viewers` (manager read access, removed with the membership).
+- Saved amounts: all-or-nothing saves; a page opened before someone else's change cannot overwrite it; totals per
+  currency and period (never added across them); usable totals exclude accounts that are restricted, in a payment
+  problem, disconnected, need reconnecting, or were renamed / changed currency on Meta since the amount was saved.
+- Split calculator: equal or percentage (must total exactly 100%), whole currency units where possible, exact to
+  the kobo, saved minimums and maximums respected, too small or too large totals refused, mixed currencies
+  refused. Shown first; saved only on "Save these amounts".
+- Templates: save current amounts by name, review the changes (skipped accounts with reasons), then apply.
+- Access: the owner (a member, never a Super Admin visit) changes everything; managers read only when allowed; staff
+  never; another business gets "not found". Every change and every refused attempt is in the audit log and in the
+  page's History.
+- No outbound request is made by these pages (checked by the tests).
+- Not in F1 (next phases): live status from Meta, disconnect / isolate / pause, funding runs, Cloudy's finance work.
