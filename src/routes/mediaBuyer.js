@@ -2,6 +2,7 @@
 // Mounted behind the workspace membership check and the "marketing" permission (Owner, Manager), so every
 // query below runs for req.business.id only. Meta tokens never reach the browser.
 import { Router } from 'express';
+import { financeRole } from '../services/adFinance.js';
 import multer from 'multer';
 import { asyncHandler, sendWithRanges } from '../lib/http.js';
 import { requireCsrf } from '../lib/csrf.js';
@@ -99,6 +100,7 @@ export function mediaBuyerRoutes({ pool, config }) {
       lastConnectFailure: tab === 'settings' ? (await pool.query("SELECT details, created_at FROM audit_log WHERE business_id = $1 AND action = 'media_buyer.meta_connect_failed' AND created_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM audit_log s WHERE s.business_id = $1 AND s.action = 'media_buyer.meta_connected' AND s.id > audit_log.id) ORDER BY id DESC LIMIT 1", [id])).rows[0] ?? null : null,
       metaLogin: { ready: metaLoginReady(config), missing: metaLoginMissing(config), redirectUri: config.publicBaseUrl ? redirectUri(config) : null, grant: tab === 'settings' && req.role === 'owner' ? await pendingGrant(pool, { businessId: id, userId: req.session.userId }) : null },
       videoWorker: tab === 'creatives' ? await workerStatus(pool) : null,
+      financeRole: await financeRole(pool, { businessId: id, userId: req.session.userId, role: req.role, viaAdmin: res.locals.viaAdmin }),
       notice: typeof req.query.done === 'string' ? req.query.done : null, fbError: typeof req.query.fb_error === 'string' ? req.query.fb_error.slice(0, 300) : null, error: null, answer: null, ...extra,
     });
   }

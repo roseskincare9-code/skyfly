@@ -1,0 +1,161 @@
+<%- include('partials/head', { title: 'Ad Finance Center' }) %>
+<%- include('partials/nav', { active }) %>
+<%
+  const money = (m, c) => formatMoney(m, c);
+  const fv = (key, fallback) => (form && key in form ? form[key] : fallback);
+  const major = (m) => (m == null ? '' : (Number(m) / 100).toFixed(Number(m) % 100 ? 2 : 0));
+  const connected = accounts.filter((a) => a.connection_id);
+  const leftovers = accounts.filter((a) => !a.connection_id);
+  const ACTIONS = { 'ad_finance.allocations_saved': 'Saved amounts', 'ad_finance.allocation_removed': 'Removed a disconnected account\'s amount', 'ad_finance.template_saved': 'Saved a template', 'ad_finance.template_updated': 'Updated a template', 'ad_finance.template_applied': 'Applied a template', 'ad_finance.template_deleted': 'Deleted a template', 'ad_finance.viewers_changed': 'Changed read access', 'ad_finance.denied': 'Refused (no permission)' };
+%>
+<style>@media (max-width:640px){ [data-ad-finance] td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted);margin-top:6px} }</style>
+<main data-ad-finance data-finance-role="<%= financeRole %>">
+  <div class="page-head"><div>
+    <h1><%= business.name %> Ad Finance Center</h1>
+    <p>Saved advertising amounts for <strong><%= business.name %></strong>'s own Meta ad accounts. Other businesses' accounts and records are never shown here.</p>
+  </div><div><a href="<%= base %>/media-buyer">← AI Media Buyer</a></div></div>
+
+  <div class="notice" role="note" data-records-only>
+    <strong>Skyfly records only.</strong> The amounts here are what you plan for each account. Saving them does <strong>not</strong> pay Meta, add funds, change a campaign budget or change an account spending limit.
+    Funding runs (changing spending limits through Meta and paying prepaid accounts on Meta's own page, with every result checked) come in a later phase and will always ask for your approval first.
+  </div>
+  <% if (!canEdit) { %><p class="notice" data-read-only>You have read-only access, given by the business owner. Only the owner can change amounts, templates or access.</p><% } %>
+  <% if (notice) { %><div class="notice" role="status" data-finance-notice><%= notice %></div><% } %>
+  <% if (error) { %><p class="error" role="alert" data-finance-error><%= error %></p><% } %>
+
+  <div class="card" data-totals>
+    <h2 style="margin-top:0">Saved totals</h2>
+    <% if (!totals.length) { %><p class="muted" style="margin:0">No amounts saved yet.</p>
+    <% } else { %><ul style="margin:0;padding-left:18px">
+      <% for (const t of totals) { %><li data-total="<%= t.currency %>-<%= t.period %>" data-total-minor="<%= t.total %>" data-eligible-minor="<%= t.eligible %>" style="margin:4px 0">
+        <strong><%= money(t.total, t.currency) %></strong> <%= PERIODS[t.period].toLowerCase() %> saved across <%= t.accounts %> account<%= t.accounts === 1 ? '' : 's' %>
+        · <%= money(t.eligible, t.currency) %> usable now<% if (t.excluded) { %> <span class="muted">(<%= t.excluded %> excluded: see below)</span><% } %></li><% } %>
+    </ul>
+    <p class="muted" style="font-size:13px;margin-bottom:0">Totals are never added across currencies or across daily, weekly and monthly amounts.</p><% } %>
+  </div>
+
+  <div class="card" data-accounts>
+    <h2 style="margin-top:0">Ad accounts and saved amounts</h2>
+    <% if (!connected.length) { %><p class="muted">No Meta ad account is connected to <%= business.name %> yet. <a href="<%= base %>/media-buyer?tab=settings">Connect one in the AI Media Buyer</a>; it then appears here.</p><% } else { %>
+    <form method="post" action="<%= finBase %>/allocations">
+      <%- include('partials/csrf') %>
+      <input type="hidden" name="stamp" value="<%= stamp %>"><input type="hidden" name="source" value="manual">
+      <div class="table-wrap"><table class="stack"><thead><tr><th>Ad account</th><th>Status</th><th>Amount</th><th>How often</th><th>Minimum</th><th>Maximum</th><th>Last saved</th></tr></thead><tbody>
+      <% for (const a of connected) { const id = a.ad_account_id; %>
+        <tr data-account="<%= id %>" data-state="<%= a.state %>" data-eligible="<%= a.eligible %>">
+          <td><strong data-account-name><%= a.ad_account_name || 'Unnamed account' %></strong><br><span class="muted" data-account-id>act_<%= id %></span> · <%= a.currency %></td>
+          <td><span class="badge" data-status><%= a.label %></span><% for (const f of a.flags) { %><br><span class="muted" style="font-size:13px" data-flag><%= f %></span><% } %></td>
+          <% if (canEdit) { %>
+          <td data-l="Amount"><input name="amount_<%= id %>" inputmode="decimal" aria-label="Amount for <%= a.ad_account_name %>" placeholder="none" value="<%= fv('amount_' + id, major(a.amount_minor)) %>" style="min-width:110px"></td>
+          <td data-l="How often"><select name="period_<%= id %>" aria-label="How often for <%= a.ad_account_name %>"><% for (const [k, l] of Object.entries(PERIODS)) { %><option value="<%= k %>" <%= fv('period_' + id, a.period ?? 'daily') === k ? 'selected' : '' %>><%= l %></option><% } %></select></td>
+          <td data-l="Minimum (optional)"><input name="min_<%= id %>" inputmode="decimal" aria-label="Minimum for <%= a.ad_account_name %>" value="<%= fv('min_' + id, major(a.min_minor)) %>" style="min-width:90px"></td>
+          <td data-l="Maximum (optional)"><input name="max_<%= id %>" inputmode="decimal" aria-label="Maximum for <%= a.ad_account_name %>" value="<%= fv('max_' + id, major(a.max_minor)) %>" style="min-width:90px"></td>
+          <% } else { %>
+          <td data-l="Amount" data-amount><%= a.allocation_id ? money(a.amount_minor, a.currency) : '—' %></td><td><%= a.allocation_id ? PERIODS[a.period] : '' %></td>
+          <td data-l="Minimum"><%= a.min_minor != null ? money(a.min_minor, a.currency) : '—' %></td><td data-l="Maximum"><%= a.max_minor != null ? money(a.max_minor, a.currency) : '—' %></td>
+          <% } %>
+          <td data-l="Last saved" class="muted" style="font-size:13px"><%= a.updated_at ? new Date(a.updated_at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '' %><%= a.updated_by_name ? ' · ' + a.updated_by_name : '' %></td>
+        </tr>
+      <% } %>
+      </tbody></table></div>
+      <% if (canEdit) { %><p class="muted" style="font-size:13px">Leave an amount empty to remove it. Amounts are in each account's own currency. Status is as Meta last reported it to Skyfly; restricted, disconnected or changed accounts are excluded from any future funding.</p>
+      <button type="submit" data-save-allocations>Save amounts</button><% } %>
+    </form>
+    <% } %>
+    <% if (leftovers.length) { %><h3>Saved amounts for accounts no longer connected</h3>
+      <% for (const a of leftovers) { %><div data-account="<%= a.ad_account_id %>" data-state="disconnected" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0">
+        <span><strong><%= a.verified_name || 'Unnamed account' %></strong> act_<%= a.ad_account_id %> · <%= money(a.amount_minor, a.currency) %> <%= PERIODS[a.period] %> · <span class="badge">Disconnected</span> (excluded)</span>
+        <% if (canEdit) { %><form method="post" action="<%= finBase %>/allocations/<%= a.ad_account_id %>/remove" style="margin:0"><%- include('partials/csrf') %><button type="submit" class="secondary" data-remove-leftover>Remove</button></form><% } %>
+      </div><% } %>
+    <% } %>
+  </div>
+
+  <% if (canEdit && connected.length) { %>
+  <div class="card" data-split-calculator>
+    <h2 style="margin-top:0">Split a total between accounts</h2>
+    <p class="muted">Enter a total and choose accounts. Skyfly shows the split first; nothing is saved until you press "Save these amounts". Each account's saved minimum and maximum are respected.</p>
+    <form method="post" action="<%= finBase %>/split">
+      <%- include('partials/csrf') %>
+      <div style="display:flex;gap:16px;flex-wrap:wrap">
+        <div><label for="total">Total</label><input id="total" name="total" inputmode="decimal" placeholder="e.g. 1,500,000" value="<%= fv('total', '') %>"></div>
+        <div><label for="period">How often</label><select id="period" name="period"><% for (const [k, l] of Object.entries(PERIODS)) { %><option value="<%= k %>" <%= fv('period', 'daily') === k ? 'selected' : '' %>><%= l %></option><% } %></select></div>
+      </div>
+      <fieldset style="border:0;padding:0;margin:12px 0"><legend>Split</legend>
+        <label style="display:inline-flex;gap:6px;margin-right:16px"><input type="radio" name="method" value="equal" <%= fv('method', 'equal') !== 'percent' ? 'checked' : '' %>> Equally</label>
+        <label style="display:inline-flex;gap:6px"><input type="radio" name="method" value="percent" <%= fv('method', '') === 'percent' ? 'checked' : '' %>> By percentage</label>
+      </fieldset>
+      <% const chosen = [].concat(form?.account ?? []); %>
+      <% for (const a of connected) { %><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0">
+        <label style="display:inline-flex;gap:6px;align-items:center;margin:0"><input type="checkbox" name="account" value="<%= a.ad_account_id %>" <%= chosen.includes(a.ad_account_id) ? 'checked' : '' %>> <%= a.ad_account_name || 'Unnamed account' %> <span class="muted">act_<%= a.ad_account_id %> · <%= a.currency %> · <%= a.label %></span></label>
+        <input name="pct_<%= a.ad_account_id %>" aria-label="Percentage for <%= a.ad_account_name %>" placeholder="%" value="<%= fv('pct_' + a.ad_account_id, '') %>" style="width:80px">
+      </div><% } %>
+      <button type="submit" data-run-split>Show the split</button>
+    </form>
+    <% if (split) { %>
+    <div data-split-result style="margin-top:16px">
+      <h3>Proposed split of <%= money(split.total, split.currency) %> (<%= PERIODS[split.period].toLowerCase() %>)</h3>
+      <div class="table-wrap"><table class="stack"><thead><tr><th>Ad account</th><th>Status</th><% if (split.method === 'percent') { %><th>Percentage</th><% } %><th>Amount</th></tr></thead><tbody>
+        <% for (const r of split.rows) { %><tr data-split-row="<%= r.ad_account_id %>" data-split-minor="<%= r.share %>"><td><%= r.ad_account_name %> <span class="muted">act_<%= r.ad_account_id %></span></td><td><%= r.label %></td><% if (split.method === 'percent') { %><td><%= r.pct %>%</td><% } %><td><strong><%= money(r.share, split.currency) %></strong></td></tr><% } %>
+        <tr><td><strong>Total</strong></td><td></td><% if (split.method === 'percent') { %><td>100%</td><% } %><td><strong data-split-total="<%= split.rows.reduce((s, r) => s + r.share, 0) %>"><%= money(split.rows.reduce((s, r) => s + r.share, 0), split.currency) %></strong></td></tr>
+      </tbody></table></div>
+      <% if (split.limited) { %><p class="muted" style="font-size:13px">Some accounts have a saved minimum or maximum; the split was adjusted to respect them.</p><% } %>
+      <form method="post" action="<%= finBase %>/allocations">
+        <%- include('partials/csrf') %><input type="hidden" name="stamp" value="<%= stamp %>"><input type="hidden" name="source" value="split">
+        <% for (const r of split.rows) { %><input type="hidden" name="amount_<%= r.ad_account_id %>" value="<%= major(r.share) %>"><input type="hidden" name="period_<%= r.ad_account_id %>" value="<%= split.period %>"><input type="hidden" name="min_<%= r.ad_account_id %>" value="<%= major(r.min_minor) %>"><input type="hidden" name="max_<%= r.ad_account_id %>" value="<%= major(r.max_minor) %>"><% } %>
+        <button type="submit" data-save-split>Save these amounts</button> <span class="muted">Saves Skyfly's records only. No money moves.</span>
+      </form>
+    </div>
+    <% } %>
+  </div>
+  <% } %>
+
+  <div class="card" data-templates>
+    <h2 style="margin-top:0">Templates</h2>
+    <% if (!templates.length) { %><p class="muted">No templates yet.</p><% } %>
+    <% for (const t of templates) { %><div data-template="<%= t.id %>" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0">
+      <strong><%= t.name %></strong> <span class="muted"><%= t.items.length %> account(s)</span>
+      <% if (canEdit) { %>
+        <form method="post" action="<%= finBase %>/templates/<%= t.id %>/apply" style="margin:0"><%- include('partials/csrf') %><button type="submit" class="secondary" data-template-preview>Review and apply</button></form>
+        <form method="post" action="<%= finBase %>/templates/<%= t.id %>/delete" style="margin:0"><%- include('partials/csrf') %><button type="submit" class="secondary" data-template-delete>Delete</button></form>
+      <% } %>
+    </div><% } %>
+    <% if (preview) { %><div data-template-review style="margin-top:12px">
+      <h3>Apply "<%= preview.template.name %>"?</h3>
+      <div class="table-wrap"><table class="stack"><thead><tr><th>Ad account</th><th>Now</th><th>After</th><th></th></tr></thead><tbody>
+        <% for (const i of preview.items) { %><tr data-review-row="<%= i.ad_account_id %>" data-review-action="<%= i.action %>"><td><%= i.currentName || i.name || 'Unnamed account' %> <span class="muted">act_<%= i.ad_account_id %></span></td>
+          <td><%= i.current != null ? money(i.current, i.currency) : '—' %></td><td><%= money(i.amount, i.currency) %> <%= PERIODS[i.period].toLowerCase() %></td><td><%= i.action === 'skip' ? 'Skipped: ' + i.reason : '' %></td></tr><% } %>
+      </tbody></table></div>
+      <form method="post" action="<%= finBase %>/templates/<%= preview.template.id %>/apply"><%- include('partials/csrf') %>
+        <input type="hidden" name="confirm" value="yes"><input type="hidden" name="stamp" value="<%= stamp %>">
+        <button type="submit" data-template-confirm>Apply to the saved amounts</button> <span class="muted">Skyfly records only. No money moves.</span></form>
+    </div><% } %>
+    <% if (canEdit) { %><form method="post" action="<%= finBase %>/templates" style="margin-top:12px"><%- include('partials/csrf') %>
+      <label for="template-name">Save the current amounts as a template</label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><input id="template-name" name="name" maxlength="60" placeholder="e.g. Normal week"><button type="submit" class="secondary" data-template-save>Save template</button></div>
+    </form><% } %>
+  </div>
+
+  <% if (canEdit) { %><div class="card" data-viewers>
+    <h2 style="margin-top:0">Who can see this page</h2>
+    <p class="muted">Only you, the owner, can change anything here. You can let managers of <%= business.name %> view it (read-only). Staff can never open it.</p>
+    <% if (!managers.length) { %><p class="muted" style="margin:0">This business has no managers.</p><% } else { %>
+    <form method="post" action="<%= finBase %>/viewers"><%- include('partials/csrf') %>
+      <% for (const m of managers) { %><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="viewer" value="<%= m.id %>" <%= m.can_view ? 'checked' : '' %> data-viewer="<%= m.id %>"> <%= m.name %> <span class="muted"><%= m.email %></span></label><% } %>
+      <button type="submit" class="secondary" data-viewers-save>Save access</button>
+    </form><% } %>
+  </div><% } %>
+
+  <div class="card" data-history>
+    <h2 style="margin-top:0">History</h2>
+    <% if (!history.length) { %><p class="muted" style="margin:0">No changes yet.</p><% } else { %>
+    <div class="table-wrap"><table class="stack"><thead><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Details</th></tr></thead><tbody>
+      <% for (const h of history) { const d = h.details || {}; %><tr data-history-row="<%= h.action %>">
+        <td><%= new Date(h.created_at).toISOString().slice(0, 16).replace('T', ' ') %></td><td><%= h.user_name || '—' %></td><td><%= ACTIONS[h.action] || h.action %><%= d.source ? ' (' + (d.source === 'split' ? 'from the calculator' : 'typed') + ')' : '' %><%= d.name ? ': ' + d.name : '' %></td>
+        <td style="font-size:13px"><% for (const c of (d.changes || [])) { %><div><%= c.name || 'act_' + c.ad_account_id %>: <%= c.before ? money(c.before.amount, c.before.currency) + ' ' + PERIODS[c.before.period].toLowerCase() : 'none' %> → <%= c.after ? money(c.after.amount, c.after.currency) + ' ' + PERIODS[c.after.period].toLowerCase() : 'removed' %></div><% } %>
+          <% for (const s of (d.skipped || [])) { %><div class="muted">act_<%= s.ad_account_id %> skipped: <%= s.reason %></div><% } %>
+          <% if (d.added || d.removed) { %><div><%= (d.added || []).length %> given read access, <%= (d.removed || []).length %> removed</div><% } %>
+          <% if (h.action === 'ad_finance.denied') { %><div class="muted"><%= d.path %></div><% } %></td></tr><% } %>
+    </tbody></table></div><% } %>
+  </div>
+</main>
+</body></html>
