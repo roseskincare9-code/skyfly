@@ -164,6 +164,11 @@ if (process.env.RENDER_API_KEY) {
           const hits = ((await render(`${base}&type=request&text=${encodeURIComponent('/admin/settings')}&startTime=${encodeURIComponent(since)}`)).logs || [])
             .map((l) => `${l.timestamp ?? ''} ${mask(l.message || '').replace(/\b\d{1,3}(\.\d{1,3}){3}\b|\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}\b/gi, '<ip>')}`);
           report(null, 'Render logs: Platform settings requests (/admin/settings, last 48 h)', hits.length ? hits.slice(0, 15).join(' | ') : 'none');
+          // Control: the same search for /signup, which this check itself requests, shows the search works.
+          const ctl = ((await render(`${base}&type=request&text=${encodeURIComponent('/signup')}&startTime=${encodeURIComponent(since)}`)).logs || []).length;
+          report(null, 'Render logs: control search (/signup, last 48 h)', `${ctl} request(s) found`);
+          const all = ((await render(`${base}&type=request&startTime=${encodeURIComponent(since)}`)).logs || []);
+          report(null, 'Render logs: request log sample', all.slice(0, 2).map((l) => mask(l.message || JSON.stringify(l).slice(0, 200)).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '<ip>')).join(' | ') || 'no request lines returned');
         } catch (err) { report(null, 'Render logs: Platform settings requests', err.message); }
         // Google Sheets API: startup check and copies (references and outcomes only).
         const appAll = ((await render(`${base}&type=app`)).logs || []).map((l) => l.message || '');
