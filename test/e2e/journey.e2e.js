@@ -309,6 +309,117 @@ try {
     await ctx.close();
   });
 
+  // Phase 1 rehearsal of the production registration test: registration closed (invitation only), a Super Admin
+  // makes a one-time link in the admin screen, one person registers through it with the real checks (bot check,
+  // email confirmation), signs in, goes through Cloudy's guided setup and gets their own workspace. The link
+  // cannot be used again, a revoked link is refused, the registrant is not a Super Admin, and all is audited.
+  await step('one-time test registration link: closed registration, admin link, register, confirm, sign in, Cloudy setup, own workspace; reuse and revoked link refused; audited', async () => {
+    const tester = 'link-tester@glow.test';
+    const biz = 'Link Test Shop (test)';
+    const actx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const a = await actx.newPage(); current = a;
+    await a.goto(`${DASH}/admin/login`);
+    await a.fill('#email', 'founder@skyfly.test'); await a.fill('#password', PASSWORD);
+    await go(a, 'form button[type=submit]');
+    await a.goto(`${DASH}/admin/settings`);
+    await a.selectOption('#client_signup', 'invite_only');
+    await go(a, 'form[action="/admin/settings"] button[type=submit]');
+    assert.equal((await pool.query("SELECT value FROM platform_settings WHERE key = 'client_signup'")).rows[0].value, 'invite_only');
+
+    const vctx = await browser.newContext(devices['Pixel 7']);
+    await bot(vctx, 'pass-token');
+    const v = await vctx.newPage(); current = v;
+    await v.goto(`${DASH}/signup`);
+    assert.equal(await v.getAttribute('[data-signup-closed]', 'data-reason'), 'invite_only', 'registration is closed without a link');
+    assert.equal(await v.locator('#email').count(), 0);
+
+    current = a;
+    await go(a, 'form[action="/admin/signup-test-link"] button');
+    const url = (await a.textContent('[data-new-test-link] code')).trim();
+    assert.match(url, /\/signup\?test=[\w-]{20,}$/);
+    const token = url.split('test=')[1];
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM signup_test_links WHERE token_hash = $1', [token])).rows[0].n, 0, 'only a hash is stored');
+    await a.screenshot({ path: path.join(shots, 'test-link-admin.png'), fullPage: true });
+
+    current = v;
+    await v.goto(`${DASH}/signup?test=${token}`);
+    assert.match(v.url(), /\/signup$/, 'the token leaves the address bar');
+    assert.equal(await v.locator('[data-test-registration]').count(), 1);
+    assert.equal(await v.locator('[data-turnstile]').count(), 1, 'the real bot check stays on');
+    await fits(v, 'test-link registration');
+    await v.screenshot({ path: path.join(shots, 'test-link-signup.png'), fullPage: true });
+    // Every account above came from this computer, so the "5 new accounts per network per day" limit is spent
+    // (it refused this registration, as it should). The tester is a different person on a different network:
+    // the day's count for this address is cleared, the limit itself is unchanged.
+    await pool.query("DELETE FROM auth_attempts WHERE kind = 'signup_ip'");
+    await signUpInBrowser(v, DASH, { name: 'Link Tester', email: tester, password: PASSWORD, business: biz });
+    assert.match(v.url(), /\/verify-email$/);
+    const { rows: [u] } = await pool.query('SELECT id, must_verify, is_platform_admin, email_verified_at FROM users WHERE email = $1', [tester]);
+    assert.deepEqual([u.must_verify, u.is_platform_admin, u.email_verified_at], [true, false, null]);
+    const { rows: [l] } = await pool.query('SELECT used_by, used_at FROM signup_test_links ORDER BY id DESC LIMIT 1');
+    assert.equal(Number(l.used_by), Number(u.id)); assert.ok(l.used_at);
+    const { rows: [b] } = await pool.query('SELECT b.id, m.role FROM businesses b JOIN business_members m ON m.business_id = b.id WHERE b.name = $1 AND m.user_id = $2', [biz, u.id]);
+    assert.ok(b, 'the registrant owns a new workspace'); assert.equal(b.role, 'owner');
+    await v.goto(`${DASH}/businesses/${b.id}`);
+    assert.match(v.url(), /\/verify-email$/, 'nothing opens before the email is confirmed');
+
+    await v.goto(`${DASH}${linkIn(tester, /Confirm your email/)}`);
+    await logout(v);
+    await login(v, tester);
+    assert.match(v.url(), new RegExp(`/businesses/${b.id}`));
+    if (!/welcome/.test(v.url())) await go(v, '[data-welcome-card] a.btn');
+    assert.match(await v.textContent('[data-progress]'), /Step 1 of 7/);
+    await v.check('input[name=business_type][value=products]');
+    await v.selectOption('#industry', 'Beauty and skincare');
+    await v.fill('#location', 'Abuja, Nigeria');
+    await next(v);
+    await v.check('input[name=goals][value=online_sales]');
+    await next(v);
+    assert.match(v.url(), /step=cloudy/);
+    await next(v);
+    assert.equal((await v.locator('[data-agent] strong').allTextContents()).length, 6, 'Cloudy introduces the six agents');
+    await v.check('input[name=level][value=read]');
+    await next(v);
+    assert.equal((await pool.query("SELECT level FROM cloudy_permissions WHERE business_id = $1 AND connector = 'skyfly'", [b.id])).rows[0].level, 'read');
+    await v.goto(`${DASH}/businesses/${b.id}/welcome?step=done`);
+    await go(v, '[data-finish]');
+    assert.equal(await v.locator('[data-welcome-done]').count(), 1, 'the workspace is ready');
+    await v.screenshot({ path: path.join(shots, 'test-link-dashboard.png'), fullPage: true });
+
+    for (const path_ of ['/admin', '/admin/settings']) {
+      const r = await v.goto(`${DASH}${path_}`);
+      assert.equal(r.status(), 404, `registrant on ${path_} → ${r.status()} (not a Super Admin)`);
+    }
+    for (const path_ of [`/businesses/${ids.android}`, `/businesses/${ids.desktop}/welcome`]) {
+      const r = await v.goto(`${DASH}${path_}`);
+      assert.equal(r.status(), 404, `registrant on another customer's ${path_} → ${r.status()}`);
+    }
+
+    const again = await browser.newContext(devices['iPhone 13']);
+    await bot(again, 'pass-token');
+    const q = await again.newPage(); current = q;
+    await q.goto(`${DASH}/signup?test=${token}`);
+    assert.equal(await q.getAttribute('[data-test-link]', 'data-test-link'), 'invalid', 'a used link is refused');
+    assert.equal(await q.locator('#email').count(), 0);
+
+    current = a;
+    await a.goto(`${DASH}/admin/settings`);
+    await go(a, 'form[action="/admin/signup-test-link"] button');
+    const revokedToken = (await a.textContent('[data-new-test-link] code')).trim().split('test=')[1];
+    await go(a, '[data-revoke-link]');
+    assert.match(await a.textContent('[role=status]'), /revoked/);
+    current = q;
+    await q.goto(`${DASH}/signup?test=${revokedToken}`);
+    assert.equal(await q.getAttribute('[data-test-link]', 'data-test-link'), 'invalid', 'a revoked link is refused');
+
+    const { rows: acts } = await pool.query("SELECT action, details::text AS d FROM audit_log WHERE action LIKE 'signup_test_link.%'");
+    for (const want of ['created', 'used', 'refused', 'revoked']) assert.ok(acts.some((x) => x.action === `signup_test_link.${want}`), `audited: ${want}`);
+    assert.ok(acts.every((x) => !x.d?.includes(token) && !x.d?.includes(revokedToken)), 'no link in the audit trail');
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE email = $1', [tester])).rows[0].n, 1);
+    await Promise.all([actx.close(), vctx.close(), again.close()]);
+    await openClientSignup(pool);
+  });
+
   await step('sign-in bot check: after 3 wrong passwords it appears; without it even the right password is refused; ticked, the owner signs in', async () => {
     const email = 'owner-desktop@glow.test';
     const noWidget = await browser.newContext(devices['Pixel 7']); // the real widget cannot load here: no token is sent
