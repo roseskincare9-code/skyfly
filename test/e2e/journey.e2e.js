@@ -83,7 +83,15 @@ const fits = async (p, name) => {
   const w = await p.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(w <= p.viewportSize().width, `${name}: page is ${w}px wide on a ${p.viewportSize().width}px screen`);
 };
-const next = (p) => Promise.all([p.waitForLoadState('load'), p.click('.wz-next')]);
+// Click, then wait for the page the click leads to. waitForLoadState('load') alone returns at once when the
+// current page has already loaded, so (on WebKit especially) checks could run before the form was handled.
+const go = async (p, selector) => {
+  const navigated = p.waitForEvent('framenavigated', { predicate: (f) => f === p.mainFrame(), timeout: 30000 });
+  await p.click(selector);
+  await navigated;
+  await p.waitForLoadState('load');
+};
+const next = (p) => go(p, '.wz-next');
 // The Turnstile widget script is replaced by one that "ticks" the box with the given token (the real widget
 // cannot run against a local server). The server still checks the token with the (stand-in) siteverify.
 const bot = async (ctx, token) => {
@@ -149,7 +157,7 @@ try {
       await p.fill('#business_name', biz); await p.fill('#phone', '+234 803 000 0000'); await p.check('#accept_terms');
       // The browser's own check stops "not-an-email"; the server check is exercised without it.
       await p.evaluate(() => { document.querySelector('form').noValidate = true; });
-      await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
+      await go(p, 'form button[type=submit]');
       assert.match(await p.textContent('.error'), /valid email/);
       assert.equal(await p.inputValue('#business_name'), biz);
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE email = $1', ['not-an-email'])).rows[0].n, 0);
@@ -186,7 +194,7 @@ try {
       assert.match(p.url(), new RegExp(`/businesses/${ids[size]}`));
       if (!/welcome/.test(p.url())) {
         assert.equal(await p.locator('[data-welcome-card]').count(), 1);
-        await Promise.all([p.waitForLoadState('load'), p.click('[data-welcome-card] a.btn')]);
+        await go(p, '[data-welcome-card] a.btn');
       }
       assert.match(await p.textContent('[data-progress]'), /Step 1 of 7/);
     });
@@ -237,7 +245,7 @@ try {
     });
     await step(`${size}: finishes setup and reaches the dashboard; the "workspace ready" email is sent`, async () => {
       await p.goto(`${DASH}/businesses/${ids[size]}/welcome?step=done`);
-      await Promise.all([p.waitForLoadState('load'), p.click('[data-finish]')]);
+      await go(p, '[data-finish]');
       assert.match(p.url(), new RegExp(`/businesses/${ids[size]}\\?welcome=done$`));
       assert.equal(await p.locator('[data-welcome-done]').count(), 1);
       await fits(p, 'dashboard');
@@ -255,11 +263,11 @@ try {
       await logout(p);
       await p.goto(`${DASH}/forgot-password`);
       await p.fill('#email', email);
-      await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
+      await go(p, 'form button[type=submit]');
       assert.match(await p.textContent('main'), /If that address has a Skyfly account/);
       await p.goto(`${DASH}${linkIn(email, /Reset your Skyfly password/)}`);
       await p.fill('#password', 'a-brand-new-password'); await p.fill('#confirm', 'a-brand-new-password');
-      await Promise.all([p.waitForLoadState('load'), p.click('form button[type=submit]')]);
+      await go(p, 'form button[type=submit]');
       assert.ok(mail.some((x) => JSON.stringify(x.to).includes(email) && /password was changed/.test(x.subject)), 'security notice sent');
       await logout(p).catch(() => {});
       await login(p, email, PASSWORD, { refused: true });
@@ -280,7 +288,7 @@ try {
     assert.equal(r.status(), 410); assert.match(await p.textContent('main'), /not valid any more/);
     await p.goto(`${DASH}/verify-email`);
     const before = mail.length;
-    await Promise.all([p.waitForLoadState('load'), p.click('form[action="/verify-email/resend"] button')]);
+    await go(p, 'form[action="/verify-email/resend"] button');
     assert.equal(mail.length, before + 1, 'a fresh link is emailed');
     await ctx.close();
   });
