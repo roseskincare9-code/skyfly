@@ -394,7 +394,7 @@ Status words: **built** · **tested** · **merged** · **deployed** · **verifie
 | A5 Subscription and payment emails | Receipt, payment not completed, refund, plan ending, plan ended, to owners only, in the payment's currency. **Built and tested, not connected to billing** (connected with the Paystack set-up, after approval) | ✅ | ✅ | — | — | n/a until connected |
 | A6 Templates | One responsive Skyfly layout: viewport, phone spacing, hidden preview line, details table, plain-text copy, no images or tracking | ✅ | ✅ + phone/desktop renders | — | — | ⛔ |
 | B1/B3 Registration and reset protection | Turnstile (existing), now also checked for the form (action) and site (hostname) | ✅ | ✅ | — | — | ⛔ needs `CLOUDFLARE_API_TOKEN` |
-| B2 Sign-in protection | Turnstile asked for after 3 wrong passwords per email or 5 per network in 15 min; then required even with the right password. No change without Turnstile configured | ✅ | ✅ + browser (Chromium) | — | — | ⛔ |
+| B2 Sign-in protection | Turnstile asked for after 3 wrong passwords per email or 5 per network in 15 min; then required even with the right password. No change without Turnstile configured | ✅ | ✅ + browser (Chromium and WebKit) | — | — | ⛔ |
 | B4 Server-side verification | Every token checked with Cloudflare; fails closed; action and hostname checked | ✅ | ✅ (mutation-checked) | — | — | ⛔ |
 | B5 Rate limits | Per network 20 posts/15 min; per email 5 wrong passwords/15 min; 5 accounts/network/day; 3 reset emails/address/hour; 3 confirmation links/account/hour | ✅ | ✅ | — | — | ⛔ |
 | Stage 3 test registration (PR #152) | While registration is closed, a Super Admin's one-time link (24 h, one account, server-side single use, hash stored, revocable while unused) opens the real registration for one person; real Turnstile and email confirmation stay on; the registrant is never a Super Admin; creation, use, refusals, expiry and revocation audited | ✅ | ✅ 8 tests (reuse, readiness, revocation and approval gate mutation-checked) | — | — | ⛔ needs the keys |
@@ -403,9 +403,13 @@ Status words: **built** · **tested** · **merged** · **deployed** · **verifie
 | Existing businesses | Not sent through onboarding again (no prompt, no redirect) | ✅ (already) | ✅ new test | n/a | ✅ | — |
 | B6 Credentials | Secret keys only in Render environment, set through GitHub secrets and the existing workflow; never in pages, logs or Git (test checks the pages) | ✅ | ✅ | — | — | — |
 
-**Tests (local):** 16 new tests in `test/account-security-phase2.test.js` (three protections mutation-checked:
-removing the sign-in check, the action check or the verification gate each makes a test fail); full suite
-**944/944**; journey browser test (Chromium) with a new sign-in bot-check step: all checks passed.
+**Tests:** 18 new tests in `test/account-security-phase2.test.js` and 8 in `test/signup-test-link.test.js`
+(PR #152). Mutation checks: removing the sign-in check, the action check, the verification gate, single use, the
+readiness check, the approval gate or revocation each makes a test fail. Full suite in CI ("Tests" workflow, run
+manually on the PR branches): PR #151 **946/946** (run 48122587698), PR #152 **954/954** (run 48122593809). Browser
+journey (CI check `e2e`, Chromium and WebKit) with a new sign-in bot-check step: all checks passed on both PRs (runs
+48119749466 and 48119755309), plus all 11 browser suites. **Status: built and tested, CI green, not merged, not
+deployed.** Waiting for the owner's approval to merge.
 
 **Not changed:** Paystack and Meta code; Super Admin sign-in (`/admin/login`, own limit); the mobile app sign-in
 (same per-email limit, no bot check possible in the app).
