@@ -379,6 +379,22 @@ Evidence: the run log; screenshots and `evidence.json` in the run's `finance-evi
 
 ## Phase 2: email infrastructure and bot protection (8 Dec 2026), in progress
 
+**Agreed development sequence (owner decision, 8 Dec 2026).** The work below is used in this order:
+
+- **Phase 1: public registration and onboarding test (current priority).** PR #151 and PR #152, the one-time
+  registration link, email verification, sign-in, Cloudy-led onboarding, business workspace creation, tenant
+  isolation and the security checks. Public registration stays invitation-only until the test passes and the owner
+  explicitly approves opening it.
+- **Phase 2: email and bot protection.** Starts only after Phase 1 has passed and begins with an audit of what is
+  complete, what remains and which production credentials are missing: Resend set-up and sender-domain
+  verification, delivery tests, verification and reset checks, Turnstile, bot protection on registration and
+  sign-in, rate limits and spam protection, production verification. Configuring email or bot protection never
+  opens public registration.
+- Nothing is merged, deployed, changed in production or activated without the owner's approval.
+- **Dependency to be decided by the owner:** the one-time link works only when real email confirmation and the
+  real bot check are on (owner requirement), so the live Phase 1 test needs the Resend and Cloudflare credentials
+  (Phase 2 items 1 and 4) configured first. Until then Phase 1 is verified in CI with local stand-ins only.
+
 Paystack is on hold (owner arranging Skyfly's own Paystack business): no Paystack or Meta change in this phase.
 Much was already built in the launch phases (Resend sender, verification, reset, password-changed notice, Turnstile
 on registration and forgot-password, rate limits). This phase adds what was missing.
@@ -397,7 +413,7 @@ Status words: **built** · **tested** · **merged** · **deployed** · **verifie
 | B2 Sign-in protection | Turnstile asked for after 3 wrong passwords per email or 5 per network in 15 min; then required even with the right password. No change without Turnstile configured | ✅ | ✅ + browser (Chromium and WebKit) | — | — | ⛔ |
 | B4 Server-side verification | Every token checked with Cloudflare; fails closed; action and hostname checked | ✅ | ✅ (mutation-checked) | — | — | ⛔ |
 | B5 Rate limits | Per network 20 posts/15 min; per email 5 wrong passwords/15 min; 5 accounts/network/day; 3 reset emails/address/hour; 3 confirmation links/account/hour | ✅ | ✅ | — | — | ⛔ |
-| Stage 3 test registration (PR #152) | While registration is closed, a Super Admin's one-time link (24 h, one account, server-side single use, hash stored, revocable while unused) opens the real registration for one person; real Turnstile and email confirmation stay on; the registrant is never a Super Admin; creation, use, refusals, expiry and revocation audited | ✅ | ✅ 8 tests (reuse, readiness, revocation and approval gate mutation-checked) | — | — | ⛔ needs the keys |
+| Stage 3 test registration (PR #152) | While registration is closed, a Super Admin's one-time link (24 h, one account, server-side single use, hash stored, revocable while unused) opens the real registration for one person; real Turnstile and email confirmation stay on; the registrant is never a Super Admin; creation, use, refusals, expiry and revocation audited | ✅ | ✅ 8 tests (reuse, readiness, revocation and approval gate mutation-checked) + browser journey step (admin link → register → confirm → sign in → Cloudy setup → own workspace; not a Super Admin; no access to other customers; used and revoked links refused; audit) | — | — | ⛔ needs the keys |
 | Registration approval gate (PR #152) | Production: adding the keys never opens registration; a Super Admin opens it explicitly (confirmation box; only with email and bot check working and "New clients" open) and can close it; both audited | ✅ | ✅ | — | — | — |
 | Email logs | Provider error texts are stored and logged with addresses, links and tokens masked | ✅ | ✅ | — | — | — |
 | Existing businesses | Not sent through onboarding again (no prompt, no redirect) | ✅ (already) | ✅ new test | n/a | ✅ | — |
