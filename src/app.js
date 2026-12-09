@@ -116,8 +116,20 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
         const { rows: [w] } = await pool.query("SELECT seen_at, info, now() - seen_at < interval '2 minutes' AS alive FROM worker_heartbeats WHERE name = 'video'");
         videoWorker = w ? { alive: w.alive, seenAt: w.seen_at, commit: w.info?.commit ?? null, ffmpeg: w.info?.ffmpeg ?? null, processed: w.info?.processed ?? null, failed: w.info?.failed ?? null } : { alive: false, seenAt: null };
       } catch { /* table not there yet */ }
+      // Public registration state, so a deploy check can confirm the "New clients" setting directly (the value and
+      // when it was last saved; no account details). The closed /signup page already shows the same thing to anyone.
+      let registration = null;
+      try {
+        const { rows } = await pool.query("SELECT key, value, updated_at FROM platform_settings WHERE key IN ('client_signup', 'public_registration_approved')");
+        const row = (k) => rows.find((r) => r.key === k);
+        registration = {
+          newClients: row('client_signup')?.value === 'open' ? 'open' : 'invite_only',
+          newClientsSavedAt: row('client_signup')?.updated_at ?? null,
+          approved: Boolean(row('public_registration_approved')?.value?.at),
+        };
+      } catch { /* settings table not there yet */ }
       // Background jobs' last runs (times and counts only, no business data).
-      res.json(workers ? { status: 'ok', migrations, workers, videoWorker } : { status: 'ok', migrations, videoWorker });
+      res.json(workers ? { status: 'ok', migrations, registration, workers, videoWorker } : { status: 'ok', migrations, registration, videoWorker });
     } catch {
       res.status(503).json({ status: 'database_unavailable' });
     }

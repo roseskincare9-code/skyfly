@@ -36,11 +36,13 @@ export function authRoutes({ pool, config }) {
     if (!config.allowSignup) return false;
     const { rows } = await pool.query('SELECT EXISTS (SELECT 1 FROM users WHERE email NOT LIKE $1) AS any', [E2E_EMAIL_LIKE]);
     if (!rows[0].any) return true;
-    if (!config.signupFirstOnly) return !signupBlockers(config).length;
     const st = await platformSettings(pool);
     // In production, adding the email and bot-check keys never opens registration by itself: a Super Admin opens it
-    // explicitly (Platform settings → "Open public registration") after the production registration test.
-    if (config.requireRegistrationApproval && !st.registrationApproved) return false;
+    // explicitly (Platform settings → "Open public registration") after the production registration test, and
+    // "New clients" must say "Anyone may sign up". This comes before the ALLOW_SIGNUP mode, so ALLOW_SIGNUP=true
+    // cannot skip it.
+    if (config.requireRegistrationApproval && !(st.registrationApproved && st.clientSignup === 'open')) return false;
+    if (!config.signupFirstOnly) return !signupBlockers(config).length;
     return st.clientSignup === 'open' && !signupBlockers(config).length;
   }
 

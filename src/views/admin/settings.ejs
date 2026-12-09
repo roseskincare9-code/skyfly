@@ -12,6 +12,9 @@
       <option value="invite_only" <%= settings.clientSignup === 'invite_only' ? 'selected' : '' %>>By invitation only (you create their business)</option>
       <option value="open" <%= settings.clientSignup === 'open' ? 'selected' : '' %><%= locals.signupBlockers && signupBlockers.length ? ' disabled' : '' %>>Anyone may sign up and create a business (starts as a trial)<%= locals.signupBlockers && signupBlockers.length ? ' — needs set-up first' : '' %></option>
     </select>
+    <p class="muted" data-new-clients-now data-value="<%= settings.clientSignup %>" style="font-size:13px;margin:6px 0">Saved now: <strong><%= settings.clientSignup === 'open' ? 'Anyone may sign up' : 'By invitation only' %></strong>.
+      <% if (locals.lastSave) { %>Last saved <%= formatDate(lastSave.created_at) %><%= lastSave.email ? ` by ${lastSave.email}` : '' %>.<% } else { %>Never saved on this page.<% } %>
+      After pressing Save, look for the green "Saved." message and this line changing.</p>
     <% if (locals.launch) { %><div class="muted" data-launch-checks style="font-size:13px;margin:6px 0">
       <strong>Launch checks</strong> (registration opens only when both pass):<br>
       Email: <%= launch.email ? `${launch.email.ok ? 'PASS' : 'FAIL'} — ${launch.email.detail} (${formatDate(launch.email.at)})` : 'not run yet' %><br>

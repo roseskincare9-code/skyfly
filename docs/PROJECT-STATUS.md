@@ -450,6 +450,23 @@ deployed.** Waiting for the owner's approval to merge.
 **Not changed:** Paystack and Meta code; Super Admin sign-in (`/admin/login`, own limit); the mobile app sign-in
 (same per-email limit, no bot check possible in the app).
 
+**Consolidation (9 Dec 2026, after PR #151 was merged and deployed as `c0a7fc7`):** PR #152 retargeted to `main`
+(main merged in with a merge commit). Gate hardened in #152 itself, so #152 is safe even if deployed alone:
+- The approval check comes before the `ALLOW_SIGNUP` mode (`true` could skip it), and under approval "New clients"
+  must also be "Anyone may sign up". Tested under all 96 combinations of `ALLOW_SIGNUP` (off/true/first), email
+  sender, bot check, "New clients", approval required and approval given (`test/registration-gate.test.js`).
+- The Super Admin cannot approve without the email sender, the bot check, "Anyone may sign up" and the confirmation
+  box; "By invitation only" withdraws the approval (audited) and re-opening needs a new approval.
+- Platform settings save is now all or nothing: before, an invalid plan limit showed an error AFTER "New clients",
+  trial days and renewal text had already been saved (with no audit entry). Error pages now show the full page.
+- "New clients" investigation: with production's exact code and state (keys missing, "open" saved), choosing
+  "By invitation only" and pressing Save works in a real browser ("Saved.", database `invite_only`). No code path
+  resets it (migrations apply once; nothing at start-up writes it). Production still holds `open`, so the save did
+  not reach the server (most likely an expired sign-in, the business settings page instead of
+  /admin/settings, or the page left before "Saved."). To make the outcome provable: the settings page now shows the
+  value saved in the database and the last save (time, by whom), and `/healthz` reports `registration.newClients`,
+  when it was last saved and whether approval is given (no account details), which "Verify deployment" prints.
+
 **Owner set-up needed before anything can be verified live** (see `docs/email-bot-setup.md`): `RESEND_API_KEY`
 and `CLOUDFLARE_API_TOKEN` as GitHub secrets, then the "Activate public signup (Resend + Turnstile)" workflow. Keep
 "New clients" on "By invitation only" until the live checks pass. Public registration is **not** opened by this work.

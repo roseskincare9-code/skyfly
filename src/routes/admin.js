@@ -984,18 +984,26 @@ export function adminRoutes({ pool, config, load = null }) {
     res.redirect('/admin/admins?done=revoked');
   }));
 
+  // Platform settings page: one renderer for every outcome, so the page always shows the same parts (approval,
+  // launch checks, test links) and, under "New clients", the value the database holds now and the last save.
+  const settingsPage = async (res, { status = 200, notice = null, error = null, newTestLink = null } = {}) => {
+    const { rows: [saved] } = await pool.query(`SELECT a.created_at, a.details->>'clientSignup' AS client_signup, u.email
+      FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.action = 'admin.settings_updated' ORDER BY a.id DESC LIMIT 1`);
+    res.set('Cache-Control', 'no-store');
+    return res.status(status).render('admin/settings', { settings: await platformSettings(pool), notice, error, signupNeedsSender: signupNeedsSender(config),
+      signupBlockers: signupBlockers(config), launch: launchState(), testLinks: await recentTestLinks(pool), newTestLink,
+      approvalRequired: Boolean(config.requireRegistrationApproval), lastSave: saved ?? null });
+  };
   router.get('/admin/settings', asyncHandler(async (req, res) => {
     const notices = { revoked: 'Test registration link revoked.', not_revoked: 'That link could not be revoked (already used, expired or revoked).', reg_opened: 'Public registration is open.', reg_closed: 'Public registration is closed.' };
     const error = req.query.done === 'reg_refused' ? `Public registration was not opened. ${String(req.query.why ?? '').slice(0, 300)}` : null;
-    res.render('admin/settings', { settings: await platformSettings(pool), notice: error ? null : req.query.done ? notices[req.query.done] ?? 'Saved.' : null, error, signupNeedsSender: signupNeedsSender(config), signupBlockers: signupBlockers(config), launch: launchState(), testLinks: await recentTestLinks(pool), newTestLink: null, approvalRequired: Boolean(config.requireRegistrationApproval) });
+    return settingsPage(res, { error, notice: error ? null : req.query.done ? notices[req.query.done] ?? 'Saved.' : null });
   }));
 
   // One-time test registration link (see services/signupTestLinks.js). Shown once, never stored in clear.
   router.post('/admin/signup-test-link', asyncHandler(async (req, res) => {
     const token = await createTestLink(pool, req);
-    res.set('Cache-Control', 'no-store');
-    res.render('admin/settings', { settings: await platformSettings(pool), notice: null, error: null, signupNeedsSender: signupNeedsSender(config), signupBlockers: signupBlockers(config), launch: launchState(),
-      approvalRequired: Boolean(config.requireRegistrationApproval), testLinks: await recentTestLinks(pool), newTestLink: { url: `${config.publicBaseUrl || ''}/signup?test=${token}`, hours: TEST_LINK_HOURS } });
+    return settingsPage(res, { newTestLink: { url: `${config.publicBaseUrl || ''}/signup?test=${token}`, hours: TEST_LINK_HOURS } });
   }));
   router.post('/admin/signup-test-link/:id/revoke', asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
@@ -1027,22 +1035,13 @@ export function adminRoutes({ pool, config, load = null }) {
   router.post('/admin/settings', asyncHandler(async (req, res) => {
     const trialDays = Number(req.body.trial_days);
     if (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > 90) {
-      return res.status(400).render('admin/settings', { settings: await platformSettings(pool), notice: null, error: 'Trial days must be a whole number from 0 to 90.', signupNeedsSender: signupNeedsSender(config) });
+      return settingsPage(res, { status: 400, error: 'Trial days must be a whole number from 0 to 90. Nothing was saved.' });
     }
     const signup = req.body.client_signup === 'open' ? 'open' : 'invite_only';
     if (signup === 'open' && signupBlockers(config).length) {
-      return res.status(400).render('admin/settings', { settings: await platformSettings(pool), notice: null, signupNeedsSender: signupNeedsSender(config), signupBlockers: signupBlockers(config),
-        error: `Public registration stays closed until Skyfly can send verification emails and check for bots. Missing on Render: ${signupBlockers(config).join('; ')}.` });
+      return settingsPage(res, { status: 400, error: `Public registration stays closed until Skyfly can send verification emails and check for bots. Missing on Render: ${signupBlockers(config).join('; ')}. Nothing was saved.` });
     }
-    await savePlatformSetting(pool, 'client_signup', signup);
-    // Back to invitation only also withdraws any approval to open registration (it must be given again).
-    if (signup === 'invite_only' && (await platformSettings(pool)).registrationApproved) {
-      await savePlatformSetting(pool, 'public_registration_approved', null);
-      await audit(pool, req, { action: 'admin.public_registration_closed' });
-    }
-    await savePlatformSetting(pool, 'trial_days', trialDays);
-    await savePlatformSetting(pool, 'renewal_instructions', String(req.body.renewal_instructions ?? '').trim().slice(0, 2000));
-    // Plan entitlements: blank = no plan-specific limit.
+    // Plan entitlements: blank = no plan-specific limit. Everything is checked before anything is saved.
     const limits = {};
     for (const plan of Object.keys(PLANS)) {
       limits[plan] = {};
@@ -1051,13 +1050,33 @@ export function adminRoutes({ pool, config, load = null }) {
         if (raw === '') continue;
         const n = Number(raw);
         if (!Number.isInteger(n) || n < 0 || n > 1000) {
-          return res.status(400).render('admin/settings', { settings: await platformSettings(pool), notice: null, error: 'Plan limits must be whole numbers from 0 to 1000 (or blank).', signupNeedsSender: signupNeedsSender(config), signupBlockers: signupBlockers(config), launch: launchState() });
+          return settingsPage(res, { status: 400, error: 'Plan limits must be whole numbers from 0 to 1000 (or blank). Nothing was saved.' });
         }
         limits[plan][key] = n;
       }
     }
-    await savePlatformSetting(pool, 'plan_limits', limits);
-    await audit(pool, req, { action: 'admin.settings_updated', details: { clientSignup: signup, trialDays, planLimits: limits } });
+    // All or nothing, with the audit entry in the same transaction.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const wasApproved = (await platformSettings(client)).registrationApproved;
+      await savePlatformSetting(client, 'client_signup', signup);
+      // Back to invitation only also withdraws any approval to open registration (it must be given again).
+      if (signup === 'invite_only' && wasApproved) {
+        await savePlatformSetting(client, 'public_registration_approved', null);
+        await audit(client, req, { action: 'admin.public_registration_closed' });
+      }
+      await savePlatformSetting(client, 'trial_days', trialDays);
+      await savePlatformSetting(client, 'renewal_instructions', String(req.body.renewal_instructions ?? '').trim().slice(0, 2000));
+      await savePlatformSetting(client, 'plan_limits', limits);
+      await audit(client, req, { action: 'admin.settings_updated', details: { clientSignup: signup, trialDays, planLimits: limits } });
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
     res.redirect('/admin/settings?done=1');
   }));
 
