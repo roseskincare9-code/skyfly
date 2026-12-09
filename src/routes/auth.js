@@ -37,9 +37,10 @@ export async function registrationOpen(pool, config) {
   if (!rows[0].any) return true;
   const st = await platformSettings(pool);
   // In production, adding the email and bot-check keys never opens registration by itself: a Super Admin opens it
-  // explicitly (Platform settings → "Open public registration") after the production registration test. This comes
-  // before the ALLOW_SIGNUP mode, so ALLOW_SIGNUP=true cannot skip it either.
-  if (config.requireRegistrationApproval && !st.registrationApproved) return false;
+  // explicitly (Platform settings → "Open public registration") after the production registration test, and
+  // "New clients" must say "Anyone may sign up". This comes before the ALLOW_SIGNUP mode, so ALLOW_SIGNUP=true
+  // cannot skip it.
+  if (config.requireRegistrationApproval && !(st.registrationApproved && st.clientSignup === 'open')) return false;
   if (!config.signupFirstOnly) return !signupBlockers(config).length;
   return st.clientSignup === 'open' && !signupBlockers(config).length;
 }

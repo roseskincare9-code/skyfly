@@ -218,6 +218,11 @@ if (!url) {
   let hj = null;
   try { hj = JSON.parse(health.text); } catch { /* not JSON */ }
   report(health.status === 200 && hj?.status === 'ok', 'GET /healthz (app up, database connected)', `HTTP ${health.status} status ${hj?.status ?? health.text.slice(0, 80)}`);
+  // "New clients" read directly from the database through /healthz (versions from PR #152 on).
+  if (hj?.registration) {
+    const r = hj.registration;
+    report(null, 'New clients setting (database)', `${r.newClients === 'invite_only' ? 'By invitation only' : 'Anyone may sign up'} (last saved ${r.newClientsSavedAt ?? 'never'}); public registration approval: ${r.approved ? 'GIVEN' : 'not given'}`);
+  } else if (hj) report(null, 'New clients setting (database)', 'not reported by this version (read from the /signup page below)');
   // Migrations: every SQL file shipped with the live version must be applied in the production database.
   const m = hj?.migrations;
   if (m) report(m.pending === 0 && m.applied > 0, 'Database migrations (all shipped migrations applied)', `${m.applied} applied, latest ${m.latest ?? 'none'}, ${m.pending} pending`);
