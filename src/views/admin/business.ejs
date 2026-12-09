@@ -97,5 +97,14 @@
     <% history.forEach((h) => { %><p style="margin:6px 0"><span class="muted"><%= formatDate(h.created_at) %></span> · <strong><%= h.action %></strong> <span class="muted"><%= h.by_email || 'automatic' %></span><br>
       <span class="muted" style="font-size:12.5px"><%= h.details ? JSON.stringify(h.details) : '' %></span></p><% }) %>
   </div>
+
+  <div class="card" data-admin-views>
+    <h2>Super Admin views</h2>
+    <p class="muted" style="font-size:13px">The first view of this business in each Super Admin sign-in (its workspace or this page). Kept permanently; cannot be edited.</p>
+    <% if (!locals.views || !views.length) { %><p class="muted">No Super Admin views recorded.</p><% } else { %>
+    <div class="table-wrap"><table style="font-size:13px"><thead><tr><th>When</th><th>Super Admin</th><th>Where</th><th>Sign-in reference</th></tr></thead><tbody>
+      <% views.forEach((v) => { %><tr data-admin-view><td><%= formatDate(v.created_at) %></td><td><%= v.by_email || 'deleted account' %></td><td><%= v.where_viewed === 'admin_page' ? 'Super Admin page' : v.where_viewed === 'workspace' ? 'Workspace' : '—' %></td><td><code><%= v.session_ref ? v.session_ref.slice(0, 8) : '—' %></code></td></tr><% }) %>
+    </tbody></table></div><% } %>
+  </div>
 </main>
 </body></html>

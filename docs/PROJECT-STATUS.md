@@ -518,6 +518,24 @@ Turnstile keys until #152 is live: before #152, the keys alone would open regist
   and closed (visible, no overlap, side by side on desktop, stacked on phones, right button and link).
   **Status: built and tested locally, not merged, not deployed.** Registration stays closed.
 
+### Super Admin view logging and RLS roadmap (9 Dec 2026), stacked on PR #154
+
+- Correction to the isolation report of 9 Dec: Super Admin workspace views were already logged
+  (`admin.workspace_opened`, once per sign-in and business, kept in the session only). Now: one shared helper
+  (`logAdminView`, `src/lib/adminSession.js`) for the workspace and the business page in the Super Admin area; each
+  entry has the Super Admin (user_id), the business, the time, a random reference of that Super Admin sign-in (also
+  written to its `admin.signed_in` entry; never the session ID), where, the path and the IP. Duplicates are refused
+  by a unique index, so simultaneous first views give one entry (`migrations/089_admin_view_log.sql`).
+- Database guard: these entries can only be written for a Super Admin with a reference, and cannot be rewritten or
+  deleted (deleting the account clears the user; deleting the business removes its entries, as for all audit rows).
+- The business page in the Super Admin area lists "Super Admin views" separately from the subscription history.
+- Tests: `test/admin-view-log.test.js` (7): owners, staff, another business and a platform admin without the Super
+  Admin sign-in record nothing and cannot influence entries; one entry per sign-in; simultaneous views; new sign-in;
+  database guard; account and business deletion; no application code updates or deletes audit entries.
+- `docs/rls-roadmap.md`: row-level security plan, compatibility risks and tests (planned, not started; does not
+  block the production verification).
+  **Status: built and tested locally, not merged, not deployed.**
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real

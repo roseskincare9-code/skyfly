@@ -11,7 +11,7 @@ import { E2E_EMAIL_LIKE } from '../services/setup.js';
 import { setupChecklist } from '../services/onboarding.js';
 import { requireAuth, slugify } from '../lib/auth.js';
 import { verifyPassword } from '../lib/passwords.js';
-import { adminVerified, safeAdminNext, ADMIN_SESSION_HOURS } from '../lib/adminSession.js';
+import { adminVerified, safeAdminNext, ADMIN_SESSION_HOURS, adminSessionRef, logAdminView } from '../lib/adminSession.js';
 import { asyncHandler } from '../lib/http.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
 import { PLANS } from '../lib/plans.js';
@@ -157,7 +157,7 @@ export function adminLoginRoutes({ pool, config = {} }) {
     req.session.regenerate((err) => {
       if (err) return next(err);
       Object.assign(req.session, { userId: u.id, adminUserId: u.id, adminVerifiedAt: Date.now() });
-      audit(pool, req, { action: 'admin.signed_in' }).then(() => res.redirect(to), next);
+      audit(pool, req, { action: 'admin.signed_in', details: { session_ref: adminSessionRef(req) } }).then(() => res.redirect(to), next);
     });
   }));
   // Accepting a Super Admin invitation: creates a NEW admin-only account (it belongs to no business).
@@ -208,6 +208,7 @@ export function adminLoginRoutes({ pool, config = {} }) {
     delete req.session.adminUserId;
     delete req.session.adminVerifiedAt;
     delete req.session.adminVisits;
+    delete req.session.adminSessionRef;
     res.redirect('/');
   });
 
@@ -339,16 +340,19 @@ export function adminRoutes({ pool, config, load = null }) {
   }));
 
   async function renderBusiness(req, res, b, { error = null, notice = null, link = null, status = 200 } = {}) {
-    const [{ rows: members }, { rows: invites }, { rows: history }] = await Promise.all([
+    const [{ rows: members }, { rows: invites }, { rows: history }, { rows: views }] = await Promise.all([
       pool.query(`SELECT u.id, u.name, u.email, u.disabled_at, m.role FROM business_members m JOIN users u ON u.id = m.user_id WHERE m.business_id = $1 ORDER BY m.role = 'owner' DESC, u.email`, [b.id]),
       pool.query(`SELECT id, email, role, expires_at FROM business_invites WHERE business_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY id DESC`, [b.id]),
       pool.query(`SELECT a.action, a.details, a.created_at, u.email AS by_email FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
-                   WHERE a.business_id = $1 AND (a.action LIKE 'subscription.%' OR a.action LIKE 'admin.%') ORDER BY a.id DESC LIMIT 30`, [b.id]),
+                   WHERE a.business_id = $1 AND (a.action LIKE 'subscription.%' OR a.action LIKE 'admin.%') AND a.action <> 'admin.workspace_opened' ORDER BY a.id DESC LIMIT 30`, [b.id]),
+      // Super Admin views of this business (one per sign-in), shown on their own.
+      pool.query(`SELECT a.created_at, a.details->>'where' AS where_viewed, a.details->>'session_ref' AS session_ref, u.email AS by_email FROM audit_log a
+                  LEFT JOIN users u ON u.id = a.user_id WHERE a.business_id = $1 AND a.action = 'admin.workspace_opened' ORDER BY a.id DESC LIMIT 20`, [b.id]),
     ]);
     const checklist = await setupChecklist(pool, b);
     const { rows: [pagesUsed] } = await pool.query("SELECT count(*)::int AS n FROM landing_pages WHERE business_id = $1 AND status <> 'archived'", [b.id]);
     res.set('Cache-Control', 'no-store');
-    res.status(status).render('admin/business', {
+    res.status(status).render('admin/business', { views,
       checklist, b, pagesUsed: pagesUsed.n, sub: subscriptionState(b), members, invites, history, error, notice, link, ROLES, ROLE_LABELS, CURRENCIES, SUBSCRIPTION_LABELS,
       subdomain: { platformDomain: config.platformDomain, host: subdomainHost(b, config), status: b.subdomain_status, checkedAt: b.subdomain_checked_at,
         state: (await subdomainState(b, config)).message },
@@ -359,6 +363,7 @@ export function adminRoutes({ pool, config, load = null }) {
   router.get('/admin/businesses/:id', asyncHandler(async (req, res) => {
     const b = await loadBusiness(req.params.id);
     if (!b) return res.status(404).render('error', { message: 'Business not found.' });
+    await logAdminView(pool, req, b.id, 'admin_page');
     const notice = { subdomain: 'Subdomain saved.', checked: 'DNS checked.', saved: 'Subscription saved.', renewed: 'Renewed. Client access is restored.', locked: 'Locked. The client sees the renewal screen; all data is kept.', unlocked: 'Unlocked.' }[req.query.done] ?? null;
     await renderBusiness(req, res, b, { notice });
   }));

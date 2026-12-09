@@ -19,7 +19,7 @@ import { insightRoutes } from './insights.js';
 import { googleSheetsRoutes } from './googleSheets.js';
 import { SALES_DEFINITIONS, ORDER_STATUSES } from '../lib/statuses.js';
 import { audit } from '../lib/audit.js';
-import { adminVerified } from '../lib/adminSession.js';
+import { adminVerified, logAdminView } from '../lib/adminSession.js';
 import { workspaceAccess, subscriptionState, expireSubscriptions, platformSettings, can } from '../services/tenancy.js';
 import { teamRoutes } from './team.js';
 import { mediaBuyerRoutes } from './mediaBuyer.js';
@@ -72,14 +72,8 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
       if (daysLeft >= 0 && daysLeft <= 7) res.locals.subNotice = { status: b.subscription_status, daysLeft };
     }
     if (sub.becameExpired) await expireSubscriptions(pool);
-    if (access.viaAdmin) {
-      // Support access is logged once per sign-in and business.
-      req.session.adminVisits ??= [];
-      if (!req.session.adminVisits.includes(b.id)) {
-        req.session.adminVisits.push(b.id);
-        await audit(pool, req, { action: 'admin.workspace_opened', businessId: b.id });
-      }
-    }
+    // Support access is logged once per Super Admin sign-in and business (lib/adminSession.js).
+    if (access.viaAdmin) await logAdminView(pool, req, b.id, 'workspace');
     // An expired (not Super-Admin-locked) business can still open its subscription page and pay to renew.
     const renewing = sub.reason === 'expired' && /^\/subscription(\/checkout)?\/?$/.test(req.path);
     if (!sub.open && !renewing && !(access.isPlatformAdmin && adminVerified(req))) {
