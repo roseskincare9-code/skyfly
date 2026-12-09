@@ -1,6 +1,7 @@
 // Email verification for self-registered accounts: a one-time link (only its hash is stored, valid 48
-// hours) sent with Skyfly's email sender. Required only when that sender is set up; without it there is
-// no way to send the link, so accounts work unverified (the dashboard says so).
+// hours) sent with Skyfly's email sender. Required only for accounts created by public registration while
+// that sender was set up (users.must_verify); accounts made by invitation, by a Super Admin or earlier are
+// never locked out when the sender is switched on.
 import { createHash, randomBytes } from 'node:crypto';
 import { sendEmail } from './emailProviders.js';
 import { skyflyEmail } from '../lib/emailLayout.js';
@@ -9,7 +10,7 @@ const HOURS = 48;
 const sha256 = (v) => createHash('sha256').update(v).digest('hex');
 
 export const senderReady = (config) => Boolean(config.notifyEmail?.apiKey && config.notifyEmail?.fromEmail);
-export const needsVerification = (config, user) => senderReady(config) && Boolean(user) && !user.email_verified_at;
+export const needsVerification = (config, user) => senderReady(config) && Boolean(user) && user.must_verify === true && !user.email_verified_at;
 
 export async function markVerified(db, userId) {
   await db.query('UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1', [userId]);

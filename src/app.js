@@ -226,8 +226,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
     app.use(async (req, res, next) => {
       if (!senderReady(config) || !req.session.userId || open.test(req.path)) return next();
       try {
-        const { rows: [u] } = await pool.query('SELECT email_verified_at, is_platform_admin FROM users WHERE id = $1', [req.session.userId]);
-        if (!u || u.email_verified_at || u.is_platform_admin) return next();
+        const { rows: [u] } = await pool.query('SELECT email_verified_at, must_verify, is_platform_admin FROM users WHERE id = $1', [req.session.userId]);
+        if (!u || u.email_verified_at || !u.must_verify || u.is_platform_admin) return next();
         if (req.method === 'GET') return res.redirect('/verify-email');
         return res.status(403).render('error', { message: 'Confirm your email address first (see the link we sent you).' });
       } catch (err) { next(err); }

@@ -52,7 +52,7 @@ export function apiRoutes({ pool, config }) {
       await audit(pool, { session: {}, ip: req.ip }, { action: 'login.throttled', details: { email, via: 'app' } });
       return fail(res, 429, 'rate_limited', 'Too many failed sign-in attempts for this email. Wait 15 minutes, or reset your password on the website.');
     }
-    const { rows: [u] } = await pool.query('SELECT id, name, email, password_hash, disabled_at, email_verified_at FROM users WHERE email = $1', [email]);
+    const { rows: [u] } = await pool.query('SELECT id, name, email, password_hash, disabled_at, email_verified_at, must_verify FROM users WHERE email = $1', [email]);
     if (!u || !(await verifyPassword(password, u.password_hash))) {
       if (config.authThrottle) await record(pool, 'login_failed', email);
       await audit(pool, { session: {}, ip: req.ip }, { action: 'login.failed', details: { email, via: 'app' } });

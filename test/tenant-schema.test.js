@@ -18,7 +18,7 @@ const CHILDREN = {
 };
 const PLATFORM = ['account_requests', 'admin_invites', 'audit_log', 'auth_attempts', 'backup_runs', 'businesses', 'email_verifications', 'infra_service_reminders',
   'infra_service_renewals', 'infra_services', 'page_blobs', 'password_resets', 'platform_domain_reminders', 'platform_domains', 'platform_settings',
-  'mobile_sessions', 'schema_migrations', 'user_sessions', 'users', 'worker_heartbeats'];
+  'mobile_sessions', 'schema_migrations', 'user_devices', 'user_sessions', 'users', 'worker_heartbeats'];
 
 const { pool } = setup({});
 before(() => resetDatabase(pool));

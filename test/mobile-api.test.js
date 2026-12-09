@@ -68,11 +68,21 @@ describe('switch and sign-in', () => {
     assert.equal((await as(n.body.access_token).get('/api/v1/me')).status, 401, 'the stolen-copy case signs the device out');
   });
   test('an unverified email cannot sign in to the app when Skyfly can send verification emails', async () => {
-    await pool.query("UPDATE users SET email_verified_at = NULL WHERE email = 'ben@prime.test'");
+    // A publicly registered account (must_verify) that has not confirmed its email yet.
+    await pool.query("UPDATE users SET email_verified_at = NULL, must_verify = true WHERE email = 'ben@prime.test'");
     config.notifyEmail = { provider: 'resend', apiKey: 're_test_0123456789abcdef', fromEmail: 'a@skyfly.test' };
     try {
       const r = await login('ben@prime.test');
       assert.equal(r.status, 403); assert.equal(r.body.error, 'email_not_verified');
+    } finally { delete config.notifyEmail; await pool.query("UPDATE users SET email_verified_at = now(), must_verify = false WHERE email = 'ben@prime.test'"); }
+  });
+  test('an older account that was never asked to confirm its email is not locked out when the sender is switched on', async () => {
+    await pool.query("UPDATE users SET email_verified_at = NULL, must_verify = false WHERE email = 'ben@prime.test'");
+    config.notifyEmail = { provider: 'resend', apiKey: 're_test_0123456789abcdef', fromEmail: 'a@skyfly.test' };
+    try {
+      const r = await login('ben@prime.test');
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal((await as(r.body.access_token).get('/api/v1/me')).status, 200);
     } finally { delete config.notifyEmail; await pool.query("UPDATE users SET email_verified_at = now() WHERE email = 'ben@prime.test'"); }
   });
 });

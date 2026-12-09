@@ -113,9 +113,13 @@ const login = async (p, email, password = PASSWORD, { refused = false } = {}) =>
   // Wait for the sign-in post itself to be answered (a bare "load" wait can return before the post starts),
   // then, when it should succeed, for the browser to leave /login.
   const answered = p.waitForResponse((r) => new URL(r.url()).pathname === '/login' && r.request().method() === 'POST', { timeout: 15000 });
+  // The page the post leads to (a refused sign-in answers with the sign-in page again): waiting for "load" alone
+  // returned at once on the old page, so a following check or navigation could race it (seen on WebKit).
+  const navigated = p.waitForEvent('framenavigated', { predicate: (f) => f === p.mainFrame(), timeout: 15000 });
   await Promise.all([answered, p.click('form button[type=submit]')]);
-  if (refused) await p.waitForLoadState('load');
-  else await p.waitForURL((u) => u.pathname !== '/login', { timeout: 15000 });
+  await navigated;
+  await p.waitForLoadState('load');
+  if (!refused) await p.waitForURL((u) => u.pathname !== '/login', { timeout: 15000 });
 };
 
 try {
@@ -302,6 +306,28 @@ try {
       assert.equal(r.status(), 404, `${u} → ${r.status()}`);
       assert.doesNotMatch(await p.content(), /Glow Beauty Empire iphone/);
     }
+    await ctx.close();
+  });
+
+  await step('sign-in bot check: after 3 wrong passwords it appears; without it even the right password is refused; ticked, the owner signs in', async () => {
+    const email = 'owner-desktop@glow.test';
+    const noWidget = await browser.newContext(devices['Pixel 7']); // the real widget cannot load here: no token is sent
+    const q = await noWidget.newPage(); current = q;
+    for (let i = 0; i < 3; i += 1) await login(q, email, 'wrong-password-123', { refused: true });
+    assert.equal(await q.locator('[data-login-challenge]').count(), 1, 'the bot check is asked for');
+    assert.equal(await q.locator('.cf-turnstile[data-action="login"]').count(), 1);
+    await fits(q, 'sign-in with bot check');
+    await q.screenshot({ path: path.join(shots, 'login-challenge.png'), fullPage: true });
+    await login(q, email, 'a-brand-new-password', { refused: true });
+    assert.match(await q.textContent('[role=alert]'), /complete the security check/);
+    await noWidget.close();
+    const ctx = await browser.newContext(devices['Pixel 7']);
+    await bot(ctx, 'pass-token');
+    const p = await ctx.newPage(); current = p;
+    const before = mail.length;
+    await login(p, email, 'a-brand-new-password');
+    assert.doesNotMatch(p.url(), /\/login/, 'the real owner is not locked out');
+    assert.ok(mail.slice(before).some((m) => JSON.stringify(m.to).includes(email) && m.subject === 'New sign-in to your Skyfly account'), 'new-browser notice emailed');
     await ctx.close();
   });
 
