@@ -21,6 +21,7 @@
     <%- include('partials/csrf') %>
     <h2>Instruct Cloudy</h2>
     <% if (!engine) { %><p class="error">Cloudy is off: the server has no AI key.</p><% } %>
+    <% if (typeof cloudyToday !== 'undefined' && cloudyToday && cloudyToday.limit !== null) { %><p class="muted" style="font-size:13px;margin:6px 0 0" data-cloudy-allowance data-left="<%= cloudyToday.left %>"><%= cloudyToday.left %> of <%= cloudyToday.limit %> Cloudy messages left for this business (rolling 24 hours).</p><% } %>
     <% messages.forEach((m) => { %><div style="margin:8px 0" data-msg="<%= m.role %>"><strong><%= m.role === 'user' ? 'You' : 'Cloudy' %>:</strong> <span style="white-space:pre-wrap"><%= m.content %></span></div><% }) %>
     <% if (steps && steps.length) { %><details open data-steps><summary>What Cloudy did for the last instruction (<%= steps.length %> step<%= steps.length === 1 ? '' : 's' %>)</summary><ul>
       <% steps.forEach((s) => { %><li data-step="<%= s.tool %>" data-step-ok="<%= s.ok %>"><%= s.tool %> · <%= (agents.find((a) => a.key === s.agent) || {}).name %> · <%= s.ok ? 'done' : 'not done' %><%= s.note ? ` — ${s.note}` : '' %></li><% }) %></ul></details><% } %>

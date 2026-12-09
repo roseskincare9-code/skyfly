@@ -2,6 +2,7 @@
 // advertising profile, its own Meta account's live numbers, its creative library and its own conversation),
 // loaded by business ID here, so one business's data can never reach another business's answer.
 // Cloudy recommends and drafts; it never spends money, activates anything or changes live campaigns.
+import { requireCloudyAllowance } from './entitlements.js';
 import { metaLoginReady } from './metaLogin.js';
 import { performance, listConnections } from './metaAds.js';
 import { analystReady, latestAnalysis } from './analyst.js';
@@ -159,6 +160,7 @@ export async function ask(pool, config, { businessId, userId, question }) {
   if (!cloudyReady(config)) throw new CloudyError(OFF, 409);
   const q = String(question ?? '').trim().slice(0, 2000);
   if (!q) throw new CloudyError('Type a question for Cloudy.');
+  await requireCloudyAllowance(pool, businessId, (m, st) => new CloudyError(m, st));
   const ctx = await context(pool, config, businessId);
   const { rows: history } = await pool.query("SELECT role, content FROM ad_messages WHERE business_id = $1 AND topic = 'ask' ORDER BY id DESC LIMIT 10", [businessId]);
   const messages = [...history.reverse().map((m) => ({ role: m.role, content: m.content })), { role: 'user', content: q }];

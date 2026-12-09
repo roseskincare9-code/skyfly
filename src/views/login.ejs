@@ -1,36 +1,38 @@
-<%- include('partials/head', { title: 'Business owner sign in' }) %>
+<%- include('partials/head', { title: 'Log in' }) %>
 <main class="narrow auth">
-  <a class="auth-brand" href="/login"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
+  <a class="auth-brand" href="/"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
   <div class="card" data-owner-login>
-    <h1>Sign in to your business</h1>
+    <h1>Log in to Skyfly</h1>
     <p class="muted" style="margin-top:0">For business owners and their team.</p>
     <% if (typeof notice !== 'undefined' && notice) { %><p class="notice"><%= notice %></p><% } %>
     <% if (error) { %><p class="error" role="alert"><%= error %></p><% } %>
     <form method="post" action="/login">
       <%- include("partials/csrf") %>
       <label for="email">Email address</label>
-      <input id="email" name="email" type="email" autocomplete="email" required>
+      <input id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
       <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <div class="pw-field">
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button type="button" class="pw-toggle" data-toggle-password="password" aria-pressed="false" aria-label="Show password">Show</button>
+      </div>
+      <label class="remember" for="remember">
+        <input id="remember" name="remember" type="checkbox" value="1" checked data-remember>
+        <span>Remember my session on this device (<%= typeof rememberDays !== 'undefined' ? rememberDays : 30 %> days)</span>
+      </label>
       <% if (typeof turnstileSiteKey !== 'undefined' && turnstileSiteKey) { %>
       <p class="muted" style="margin:12px 0 0;font-size:13px" data-login-challenge>After several unsuccessful attempts, please confirm you are human.</p>
       <div class="cf-turnstile" data-turnstile data-action="login" data-sitekey="<%= turnstileSiteKey %>" data-theme="light" style="margin-top:8px"></div>
       <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
       <% } %>
-      <button type="submit">Sign In</button>
+      <button type="submit" data-login-submit>Log In</button>
     </form>
-    <p class="muted"><a href="/forgot-password">Forgot Password?</a></p>
+    <p style="text-align:center;margin:14px 0 0"><a href="/forgot-password" data-forgot-link>Forgot Password?</a></p>
     <% if (allowSignup) { %>
-    <div class="signup-cta" data-signup-cta style="margin-top:20px;padding-top:18px;border-top:1px solid var(--border, #e5e5e5);text-align:center">
-      <p style="margin:0 0 10px"><strong>New to Skyfly?</strong> Get your own private business workspace.</p>
-      <a class="btn" href="/signup" style="display:block;width:100%;box-sizing:border-box;text-align:center">Create Your Business Account</a>
-    </div>
+    <p class="auth-alt" data-signup-cta>Don't have an account? <a href="/signup" data-create-account><strong>Create an account.</strong></a></p>
     <% } else { %>
-    <div class="signup-cta" data-signup-soon style="margin-top:20px;padding-top:18px;border-top:1px solid var(--border, #e5e5e5);text-align:center">
-      <p style="margin:0 0 10px"><strong>New to Skyfly?</strong> Business registration opens soon.</p>
-      <a class="btn secondary" href="/signup" style="display:block;width:100%;box-sizing:border-box;text-align:center">Sign Up — Opening Soon</a>
-    </div>
+    <p class="auth-alt" data-signup-soon>Don't have an account? Business registration opens soon. <a href="/signup">More information</a></p>
     <% } %>
   </div>
 </main>
+<script src="/static/auth.js" defer></script>
 </body></html>

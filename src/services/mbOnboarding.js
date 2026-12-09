@@ -9,6 +9,7 @@
 // When the profile is complete and a Meta ad account is connected, Skyfly runs the business analysis and then
 // writes the campaign plan on its own (connection health → analysis → plan). The plan waits for the owner's
 // approval before anything is created in Meta.
+import { requireCloudyAllowance } from './entitlements.js';
 import { listConnections, connectionHealth } from './metaAds.js';
 import { AnalystError, ENGINES, runEngines, SECURITY_RULES, analyze } from './analyst.js';
 import { generatePlan } from './builder.js';
@@ -85,6 +86,7 @@ export async function onboardingTurn(pool, config, { businessId, userId, message
   if (!engine) throw new AnalystError('The AI conversation needs OPENAI_API_KEY or ANTHROPIC_API_KEY on the server. Meanwhile, fill in the profile under Advertising Settings.', 409);
   const text = String(message ?? '').trim().slice(0, 2000);
   if (!text) throw new AnalystError('Type a message.');
+  await requireCloudyAllowance(pool, businessId, (m, st) => new AnalystError(m, st));
   const before = await onboardingState(pool, businessId);
   const { rows: history } = await pool.query("SELECT role, content FROM ad_messages WHERE business_id = $1 AND topic = 'onboarding' ORDER BY id DESC LIMIT 16", [businessId]);
   const { rows: [b] } = await pool.query('SELECT name, currency FROM businesses WHERE id = $1', [businessId]);

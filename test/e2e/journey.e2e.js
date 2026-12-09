@@ -208,7 +208,7 @@ try {
     await step(`${size}: an invalid email is refused and the answers are kept`, async () => {
       await p.fill('#name', `Ada ${size}`); await p.fill('#email', 'not-an-email');
       await p.fill('#password', PASSWORD); await p.fill('#confirm', PASSWORD);
-      await p.fill('#business_name', biz); await p.fill('#phone', '+234 803 000 0000'); await p.check('#accept_terms');
+      await p.fill('#business_name', biz); await p.check('#accept_terms');
       // The browser's own check stops "not-an-email"; the server check is exercised without it.
       await p.evaluate(() => { document.querySelector('form').noValidate = true; });
       await go(p, 'form button[type=submit]');
@@ -232,6 +232,7 @@ try {
       const m = mail.find((x) => JSON.stringify(x.to).includes(email) && /Confirm your email/.test(x.subject));
       assert.ok(m, 'verification email sent'); assert.match(m.html, /Confirm my email/);
       ids[size] = (await pool.query('SELECT b.id FROM businesses b WHERE b.name = $1', [biz])).rows[0].id;
+      await p.screenshot({ path: path.join(shots, `${size}-02-registered.png`), fullPage: true });
     });
     await step(`${size}: a duplicate registration is refused`, async () => {
       const q = await (await browser.newContext(opts)).newPage();
@@ -241,8 +242,38 @@ try {
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM businesses WHERE name = $1', [`Copy ${size} (test)`])).rows[0].n, 0);
       await q.context().close();
     });
-    await step(`${size}: the customer verifies the email, logs in and is invited to finish setting up`, async () => {
+    await step(`${size}: confirming the email opens Cloudy's guided setup for the new business`, async () => {
       await p.goto(`${DASH}${linkIn(email, /Confirm your email/)}`);
+      assert.match(p.url(), new RegExp(`/businesses/${ids[size]}/welcome`));
+      assert.match(await p.textContent('[data-progress]'), /Step 1 of/);
+      assert.ok(await p.locator('[data-onboarding-help] a[data-support-whatsapp]').isVisible(), 'optional WhatsApp help');
+      await fits(p, 'first-time onboarding');
+      await p.screenshot({ path: path.join(shots, `${size}-03-onboarding.png`), fullPage: true });
+    });
+    await step(`${size}: the login page (show/hide password, remember my session) and the forgot-password page`, async () => {
+      const q = await (await browser.newContext(opts)).newPage();
+      await q.goto(`${DASH}/login`);
+      await fits(q, 'login');
+      assert.equal(await q.getAttribute('#password', 'type'), 'password');
+      await q.fill('#password', 'visible-check');
+      await q.click('[data-toggle-password="password"]');
+      assert.equal(await q.getAttribute('#password', 'type'), 'text', 'Show reveals the password');
+      assert.equal((await q.textContent('[data-toggle-password="password"]')).trim(), 'Hide');
+      await q.click('[data-toggle-password="password"]');
+      assert.equal(await q.getAttribute('#password', 'type'), 'password');
+      await q.fill('#password', '');
+      assert.ok(await q.isChecked('#remember'), 'remember my session is on by default');
+      assert.equal((await q.textContent('[data-login-submit]')).trim(), 'Log In');
+      await q.screenshot({ path: path.join(shots, `${size}-04-login.png`), fullPage: true });
+      await q.click('[data-forgot-link]');
+      await q.waitForURL(/\/forgot-password$/);
+      await fits(q, 'forgot password');
+      assert.ok(await q.locator('[data-back-to-login]').isVisible());
+      await q.screenshot({ path: path.join(shots, `${size}-04b-forgot-password.png`), fullPage: true });
+      await q.context().close();
+    });
+    await step(`${size}: the customer logs out, logs in again and is invited to finish setting up`, async () => {
+      await p.goto(`${DASH}/`);
       await logout(p);
       await login(p, email);
       assert.match(p.url(), new RegExp(`/businesses/${ids[size]}`));
@@ -303,7 +334,11 @@ try {
       assert.match(p.url(), new RegExp(`/businesses/${ids[size]}\\?welcome=done$`));
       assert.equal(await p.locator('[data-welcome-done]').count(), 1);
       await fits(p, 'dashboard');
+      assert.ok(await p.locator('[data-trial-card]').isVisible(), 'the trial status card');
+      assert.match(await p.textContent('[data-trial-end]'), /^\d{4}-\d{2}-\d{2} \(end of day, /);
+      assert.ok(await p.locator('[data-trial-card] [data-upgrade]').isVisible());
       await p.screenshot({ path: path.join(shots, `${size}-08-dashboard.png`), fullPage: true });
+      await p.locator('[data-trial-card]').screenshot({ path: path.join(shots, `${size}-08b-trial-status.png`) });
       assert.ok(mail.some((x) => JSON.stringify(x.to).includes(email) && /is set up on Skyfly/.test(x.subject)));
     });
     await step(`${size}: the session persists in a new tab and after a reload`, async () => {
@@ -490,7 +525,7 @@ try {
       assert.equal(new URL(p.url()).pathname, '/login');
       await fits(p, 'login (closed)');
       assert.ok(await p.locator('[data-signup-soon]').isVisible(), 'the sign-in page has the registration section');
-      assert.match(await p.textContent('[data-signup-soon]'), /New to Skyfly\?\s*Business registration opens soon\./);
+      assert.match(await p.textContent('[data-signup-soon]'), /Don't have an account\?\s*Business registration opens soon\./);
       assert.equal(await p.locator('[data-signup-cta]').count(), 0);
       assert.equal(await p.locator('a[href^="/admin"]').count(), 0);
       await p.screenshot({ path: path.join(shots, `${size}-closed-login.png`), fullPage: true });

@@ -64,8 +64,8 @@ for (const name of ['keysMissing', 'emailOnly', 'turnstileOnly', 'keysButNotAppr
     assert.doesNotMatch(home.text, /Create Your (Free )?Business Account/, 'never promise registration that is closed');
 
     const login = await request(app).get('/login').expect(200);
-    assert.match(login.text, /data-signup-soon[\s\S]*New to Skyfly\?[\s\S]*Business registration opens soon\.[\s\S]*href="\/signup"/);
-    assert.doesNotMatch(login.text, /data-signup-cta/);
+    assert.match(login.text, /data-signup-soon[^>]*>Don't have an account\? Business registration opens soon\.[\s\S]*href="\/signup"/);
+    assert.doesNotMatch(login.text, /data-signup-cta|Create an account/);
 
     const closed = await request(app).get('/signup').expect(404);
     assert.match(closed.text, /data-closed-explained[^>]*>[\s\S]*temporarily closed/);
@@ -86,7 +86,7 @@ test('open (keys configured and opening allowed): the wording switches to "Creat
   assert.match(home.text, /data-home-signup data-open="yes"[^>]*>Create Your Free Business Account</);
   assert.doesNotMatch(home.text, /Opening Soon/);
   const login = await request(app).get('/login').expect(200);
-  assert.match(login.text, /data-signup-cta[\s\S]*href="\/signup"[^>]*>Create Your Business Account</);
+  assert.match(login.text, /data-signup-cta[^>]*>Don't have an account\? <a href="\/signup"[^>]*><strong>Create an account\.<\/strong><\/a>/);
   assert.doesNotMatch(login.text, /data-signup-soon/);
   const form = await request(app).get('/signup').expect(200);
   assert.match(form.text, /name="business_name"/);

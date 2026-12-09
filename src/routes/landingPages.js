@@ -22,7 +22,8 @@ import { previewToken } from '../hosting/preview.js';
 import { domainReadiness, normalizeDomain } from '../hosting/domains.js';
 import { testPageConnection } from '../services/pageConnection.js';
 import { setNotifyEmail, validNotifyEmail } from '../services/orderNotifications.js';
-import { workspaceAccess, can } from '../services/tenancy.js';
+import { workspaceAccess, can, platformSettings } from '../services/tenancy.js';
+import { pageLimit } from '../services/entitlements.js';
 
 export const ORDER_DESTINATIONS = {
   checkout_whatsapp: 'Skyfly checkout + WhatsApp: the order is saved first, then the confirmation offers an optional WhatsApp button',
@@ -115,8 +116,8 @@ export class PageLimitError extends Error {
 
 export async function pageAllowance(pool, businessId) {
   const { rows: [r] } = await pool.query(
-    "SELECT b.max_landing_pages AS limit, (SELECT count(*)::int FROM landing_pages lp WHERE lp.business_id = b.id AND lp.status <> 'archived') AS used FROM businesses b WHERE b.id = $1", [businessId]);
-  return r;
+    "SELECT b.max_landing_pages, b.subscription_status, b.plan, (SELECT count(*)::int FROM landing_pages lp WHERE lp.business_id = b.id AND lp.status <> 'archived') AS used FROM businesses b WHERE b.id = $1", [businessId]);
+  return r && { limit: pageLimit(await platformSettings(pool), r), used: r.used };
 }
 
 export function landingPageRoutes({ pool, config }) {
@@ -160,9 +161,10 @@ export function landingPageRoutes({ pool, config }) {
       await client.query('BEGIN');
       let pageId = id;
       if (!id) {
-        const { rows: [b] } = await client.query('SELECT max_landing_pages FROM businesses WHERE id = $1 FOR UPDATE', [businessId]);
+        const { rows: [b] } = await client.query('SELECT max_landing_pages, subscription_status, plan FROM businesses WHERE id = $1 FOR UPDATE', [businessId]);
         const { rows: [n] } = await client.query("SELECT count(*)::int AS n FROM landing_pages WHERE business_id = $1 AND status <> 'archived'", [businessId]);
-        if (n.n >= b.max_landing_pages) throw new PageLimitError(b.max_landing_pages);
+        const limit = pageLimit(await platformSettings(client), b);
+        if (n.n >= limit) throw new PageLimitError(limit);
       }
       if (id) {
         await client.query(

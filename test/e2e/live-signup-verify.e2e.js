@@ -38,18 +38,19 @@ const resend = async (path) => {
 const s = session();
 let biz = null; let link = null;
 try {
-  await step('button', 'Sign-in page shows a prominent "Create Your Business Account" button linking to /signup', async () => {
+  await step('button', 'Log-in page says "Don\'t have an account? Create an account." linking to /signup', async () => {
     const r = await s.req('GET', '/login');
     assert(r.status === 200, `/login → ${r.status}`);
-    const cta = r.text.match(/data-signup-cta[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([^<]+)</);
-    assert(cta, 'no sign-up button on /login (registration is closed: no email sender configured)');
-    assert(cta[1] === '/signup' && /Create Your Business Account/.test(cta[2]), `button "${cta[2]}" → ${cta[1]}`);
+    const cta = r.text.match(/data-signup-cta[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>(?:<strong>)?([^<]+)</);
+    assert(cta, 'no create-account link on /login (registration is closed)');
+    assert(cta[1] === '/signup' && /Create an account/.test(cta[2]), `link "${cta[2]}" → ${cta[1]}`);
     return `"${cta[2].trim()}" → ${SKYFLY}/signup`;
   });
-  const open = await step('registration', '/signup is public: Full name, Business name, Email, Phone, Password, Confirm, Terms checkbox', async () => {
+  const open = await step('registration', '/signup is public: Full name, Business name, Email, Password, Confirm, Terms checkbox (no phone)', async () => {
     const r = await s.req('GET', '/signup');
     assert(r.status === 200, `/signup → ${r.status} (closed: email sender not configured, see the report)`);
-    for (const f of ['name', 'business_name', 'email', 'phone', 'password', 'confirm', 'accept_terms']) assert(new RegExp(`name="${f}"`).test(r.text), `missing ${f}`);
+    for (const f of ['name', 'business_name', 'email', 'password', 'confirm', 'accept_terms']) assert(new RegExp(`name="${f}"`).test(r.text), `missing ${f}`);
+    assert(!/name="phone"/.test(r.text), 'no phone field');
   });
   if (!open) throw new Error('registration closed');
   // With Cloudflare Turnstile on, only a person can complete registration: this script never bypasses it.
@@ -60,7 +61,7 @@ try {
 
   await step('registration', 'A new owner registers and is sent to "Confirm your email" (no dashboard before confirming)', async () => {
     const _csrf = await s.csrf('/signup');
-    const r = await s.req('POST', '/signup', { _csrf, name: 'Signup Verify Owner', business_name: BUSINESS, email: EMAIL, phone: '+234 800 000 0009', password: PASSWORD, confirm: PASSWORD, accept_terms: 'on' });
+    const r = await s.req('POST', '/signup', { _csrf, name: 'Signup Verify Owner', business_name: BUSINESS, email: EMAIL, password: PASSWORD, confirm: PASSWORD, accept_terms: 'on' });
     assert(r.status === 302, `HTTP ${r.status}: ${r.text.match(/role="alert">([^<]+)/)?.[1] ?? ''}`);
     assert(r.location === '/verify-email', `went to ${r.location}${r.location.includes('failed') ? ' (the verification email could not be sent)' : ''}`);
     const page = await s.req('GET', '/verify-email');

@@ -42,7 +42,8 @@ test('open: the self-service button is "Create Your Free Business Account" and o
   assert.match(section(home), /<a class="btn" href="\/signup" data-start-signup data-open="yes">Create Your Free Business Account<\/a>/);
   assert.match(home, /data-home-signup data-open="yes"[^>]*>Create Your Free Business Account</);
   const form = await request(app).get('/signup').expect(200);
-  for (const field of ['name', 'business_name', 'email', 'phone', 'password', 'confirm', 'accept_terms']) assert.match(form.text, new RegExp(`name="${field}"`), field);
+  for (const field of ['name', 'business_name', 'email', 'password', 'confirm', 'accept_terms']) assert.match(form.text, new RegExp(`name="${field}"`), field);
+  assert.doesNotMatch(form.text, /name="phone"/, 'no phone or WhatsApp number is asked for');
   assert.match(form.text, /class="cf-turnstile"/, 'the bot check');
   assert.match(form.text, /data-signup-free[\s\S]*7-day free trial/);
   await closed();

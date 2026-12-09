@@ -9,6 +9,7 @@
 //               account settings are NEVER executed by a tool: they are prepared and the owner approves them in Skyfly.
 //   activity  → every tool use is logged (cloudy_activity) with its outcome; refusals are logged too.
 // Every tool reads and writes ONLY the business in ctx.businessId (loaded by ID, never from tool arguments).
+import { requireCloudyAllowance } from './entitlements.js';
 import { cloudyProvider, CloudyError } from './cloudy.js';
 import { performance, listConnections } from './metaAds.js';
 import { metaLoginReady } from './metaLogin.js';
@@ -527,6 +528,7 @@ export async function direct(pool, config, { businessId, userId, message }) {
   if (!provider) throw new CloudyError('Cloudy is not switched on yet: the server has no AI key.', 409);
   const q = str(message, 3000);
   if (!q) throw new CloudyError('Type an instruction for Cloudy.');
+  await requireCloudyAllowance(pool, businessId, (m, st) => new CloudyError(m, st));
   const ctx = { pool, config, businessId, userId, source: 'chat' };
   const b = await one(pool, 'SELECT name, currency, timezone FROM businesses WHERE id = $1', [businessId]);
   const connections = await connectorStatuses(pool, businessId, config);

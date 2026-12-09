@@ -60,6 +60,15 @@ export async function expireSubscriptions(pool) {
   return rows.length;
 }
 
+// New businesses use their owner's browser time zone when it is a real one (any country), else this one.
+export const DEFAULT_TIMEZONE = 'Africa/Lagos';
+export async function validTimezone(db, name) {
+  const tz = String(name ?? '').trim().slice(0, 64);
+  if (!/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/.test(tz)) return null;
+  const { rows: [r] } = await db.query('SELECT name FROM pg_timezone_names WHERE name = $1', [tz]);
+  return r ? r.name : null;
+}
+
 export async function platformSettings(pool) {
   const { rows } = await pool.query('SELECT key, value FROM platform_settings');
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
@@ -180,16 +189,17 @@ export function setupStatus(b) {
 // Creates a business with a unique address name and makes the user its owner. A client's business
 // starts as a trial for the platform's trial days (or locked until the platform owner activates it, with
 // 0 trial days); one created by a signed-in Super Admin starts active.
-export async function createBusiness(db, { userId, name, slug, asAdmin = false, trialDays = 7 }) {
+// timezone: the owner's own (checked with validTimezone); the trial's dates are days in that time zone.
+export async function createBusiness(db, { userId, name, slug, asAdmin = false, trialDays = 7, timezone = DEFAULT_TIMEZONE }) {
   const status = asAdmin ? 'active' : (trialDays > 0 ? 'trial' : 'locked');
   const { rows: [b] } = await db.query(
-    `INSERT INTO businesses (owner_id, name, slug, subscription_status, subscription_started_on, subscription_expires_on, subscription_updated_at)
+    `INSERT INTO businesses (owner_id, name, slug, subscription_status, subscription_started_on, subscription_expires_on, subscription_updated_at, timezone)
      VALUES ($1, $2, $3 || CASE WHEN EXISTS (SELECT 1 FROM businesses WHERE slug = $3)
                                 THEN '-' || substr(md5(random()::text), 1, 6) ELSE '' END,
-             $4, CASE WHEN $5 THEN NULL ELSE (now() AT TIME ZONE 'Africa/Lagos')::date END,
-             CASE WHEN $5 OR $6 = 0 THEN NULL ELSE (now() AT TIME ZONE 'Africa/Lagos')::date + $6::int END, now())
+             $4, CASE WHEN $5 THEN NULL ELSE (now() AT TIME ZONE $7)::date END,
+             CASE WHEN $5 OR $6 = 0 THEN NULL ELSE (now() AT TIME ZONE $7)::date + $6::int END, now(), $7)
      RETURNING id`,
-    [userId, name, slug, status, asAdmin, trialDays]);
+    [userId, name, slug, status, asAdmin, trialDays, timezone]);
   await db.query("INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, 'owner')", [b.id, userId]);
   return { id: b.id, status };
 }

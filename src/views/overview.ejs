@@ -36,6 +36,19 @@
   </section>
 
   <% if (typeof welcomeDone !== 'undefined' && welcomeDone) { %><div class="notice" role="status" data-welcome-done>Setup finished. Cloudy and your AI team are ready: open <a href="<%= base %>/cloudy">Cloudy Command Center</a> to give them work.</div><% } %>
+  <% if (typeof trial !== 'undefined' && trial) { %>
+  <div class="card" data-trial-card data-trial-ends="<%= trial.endsOn %>" data-days-left="<%= trial.daysLeft %>">
+    <h2 style="margin-top:0">Free introductory access</h2>
+    <dl class="kv">
+      <dt>Started</dt><dd data-trial-start><%= trial.startedOn || '—' %></dd>
+      <dt>Last free day</dt><dd data-trial-end><%= trial.endsOn %> (end of day, <%= trial.timezone %>)</dd>
+      <dt>Days left</dt><dd data-trial-left><%= trial.daysLeft === null ? '—' : trial.daysLeft === 0 ? 'Last day today' : trial.daysLeft %></dd>
+      <% if (typeof cloudyToday !== 'undefined' && cloudyToday && cloudyToday.limit !== null) { %><dt>Cloudy AI today</dt><dd data-cloudy-left><%= cloudyToday.left %> of <%= cloudyToday.limit %> messages left (resets over 24 hours)</dd><% } %>
+    </dl>
+    <p class="muted" style="font-size:13px;margin:8px 0 10px">You will be reminded before it ends. After the last day, the paid tools stop until you choose a plan; nothing is deleted: your customers, products, orders, pages and campaign history are kept.</p>
+    <% if (role === 'owner') { %><a class="btn secondary" href="<%= base %>/subscription" data-upgrade>View plans and upgrade</a><% } %>
+  </div>
+  <% } %>
   <% if (typeof welcomeCard !== 'undefined' && welcomeCard) { %>
   <div class="card" data-welcome-card>
     <h2 style="margin-top:0">Finish setting up <%= business.name %></h2>

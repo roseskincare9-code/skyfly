@@ -58,3 +58,19 @@ The wording must never promise unlimited AI. Limits are shown in the app before 
 An optional "How did you hear about Skyfly?" on the registration form (found it myself / recommended / referred by
 a customer / helped by the Skyfly team) and an optional `?ref=` code kept with the new business. Stored as data
 only; never used for sign-in, access or permissions. Needs a small migration; not built yet.
+
+## Built in the self-service registration PR (9 Dec 2026)
+The free introductory access is the existing trial, made configurable (0–365 days, Super Admin), with its own limits
+("Free trial" row in Platform settings), a dashboard card with its dates, owner reminder emails, and a Cloudy daily
+cap for every plan (default 25 messages / 24 h on a trial, 100 on a plan). The "Starter" tier (free forever) above is
+**not** built and still needs a decision.
+
+### External services that can create third-party charges
+| Service | What triggers a charge | Limit in Skyfly |
+| --- | --- | --- |
+| OpenAI / Anthropic (platform keys) | Cloudy chat, guided setup, Command Center, analyses, research, strategy, audiences, creative review | Cloudy cap (new) and existing daily caps per business |
+| Resend (email) | Confirmation, password reset, trial reminders, order notifications, owners' own customer emails (their own key) | Free tier 3,000/month; trial reminders at most 3 per trial |
+| Render (hosting, database, video worker) | More businesses, storage, video rendering | Video daily limits (30 analyses, 30 renders) |
+| Cloudflare Turnstile | None (free) | — |
+| Paystack | Fees only on real payments (live billing is not on) | Not changed |
+| Meta / Google Sheets / Telegram / WordPress | Owners connect their own accounts; Skyfly does not pay for them | — |

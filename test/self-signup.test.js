@@ -57,16 +57,22 @@ describe('public registration', () => {
     assert.match(res.text, /already exists/);
   });
 
-  test('the phone number is required, checked, and kept on the owner\'s account only', async () => {
+  test('a phone number is optional (never required); one that is given is checked and kept on the owner\'s account only', async () => {
     const { rows: [a] } = await pool.query("SELECT phone FROM users WHERE email = 'owner-a@shop-a.test'");
     assert.equal(a.phone, '+234 803 123 4567');
-    for (const phone of ['', 'call me', '12345', '+1234567890123456']) {
+    for (const phone of ['call me', '12345', '+1234567890123456']) {
       const { res } = await register(server, { name: 'Bad Phone', email: 'badphone@x.test', business: 'Phone Shop', phone });
       assert.equal(res.status, 400, `phone "${phone}"`);
-      assert.match(res.text, /valid phone number/);
+      assert.match(res.text, /Check the phone number/);
     }
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM users WHERE email = 'badphone@x.test'")).rows[0].n, 0, 'no account without a valid phone');
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM businesses WHERE name = 'Phone Shop'")).rows[0].n, 0, 'no business either');
+    // No phone at all: the account and its business are created; nothing is stored for the phone.
+    const { res: ok } = await register(server, { name: 'No Phone', email: 'nophone@x.test', business: 'No Phone Shop', phone: '' });
+    assert.equal(ok.status, 302);
+    const { rows: [np] } = await pool.query("SELECT u.phone, b.subscription_status FROM users u JOIN businesses b ON b.owner_id = u.id WHERE u.email = 'nophone@x.test'");
+    assert.equal(np.phone, null);
+    assert.equal(np.subscription_status, 'trial');
     const { rows: [admin] } = await pool.query("SELECT phone FROM users WHERE email = 'admin@skyfly.test'");
     assert.equal(admin.phone, null, 'existing accounts are left as they were');
   });
@@ -136,7 +142,8 @@ describe('email confirmation (with Skyfly\'s email sender set up)', () => {
       assert.equal(mailed.length, 1);
       assert.deepEqual(mailed[0].to, ['owner-d@shop-d.test']);
       const token = mailed[0].text.match(/\/verify-email\/([A-Za-z0-9_-]+)/)[1];
-      assert.equal((await agent.get(`/verify-email/${token}`)).headers.location, '/');
+      // Confirmed: straight on to the guided setup of the owner's own business.
+      assert.equal((await agent.get(`/verify-email/${token}`)).headers.location, `/businesses/${b.id}/welcome`);
       assert.equal((await agent.get('/')).headers.location, `/businesses/${b.id}`);
       await agent.get(`/businesses/${b.id}`).expect(200);
       assert.equal((await request(srv).get(`/verify-email/${token}`)).status, 410, 'a link works once');
@@ -153,9 +160,10 @@ describe('routing for each browser state', () => {
     const anon = request(server);
     const s = await anon.get('/signup');
     assert.equal(s.status, 200);
-    for (const f of ['name="name"', 'name="business_name"', 'name="email"', 'name="phone"', 'name="password"', 'name="confirm"', 'Create Business Account']) assert.ok(s.text.includes(f), f);
+    for (const f of ['name="name"', 'name="business_name"', 'name="email"', 'name="password"', 'name="confirm"', 'name="accept_terms"', 'Create Business Account']) assert.ok(s.text.includes(f), f);
+    assert.ok(!s.text.includes('name="phone"'), 'no phone field');
     const l = await anon.get('/login');
-    for (const f of ['data-owner-login', 'name="email"', 'name="password"', 'Sign In', 'href="/forgot-password"']) assert.ok(l.text.includes(f), f);
+    for (const f of ['data-owner-login', 'name="email"', 'name="password"', 'name="remember"', 'data-toggle-password="password"', '>Log In</button>', 'href="/forgot-password"']) assert.ok(l.text.includes(f), f);
     assert.equal((await anon.get('/admin')).headers.location, '/admin/login?next=%2Fadmin');
   });
 

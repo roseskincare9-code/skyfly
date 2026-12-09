@@ -242,7 +242,7 @@ describe('public registration needs email verification (production rule)', () =>
     assert.equal((await request(srv).get('/signup')).status, 200);
     // The sign-in page now shows the prominent sign-up button.
     const loginPage = await request(srv).get('/login').expect(200);
-    assert.match(loginPage.text, /data-signup-cta[\s\S]*href="\/signup"[^>]*>Create Your Business Account</);
+    assert.match(loginPage.text, /data-signup-cta[^>]*>Don't have an account\? <a href="\/signup"[^>]*><strong>Create an account\.<\/strong><\/a>/);
     // This test's mail server is unreachable: the account is saved, but the page must not claim the email was sent.
     const { agent, res } = await register(srv, { email: 'verified@x.test', business_name: 'Verified Shop', accept_terms: 'on' });
     assert.equal(res.status, 302);
@@ -260,8 +260,8 @@ describe('public registration needs email verification (production rule)', () =>
     await pool.query("UPDATE platform_settings SET value = '\"open\"' WHERE key = 'client_signup'");
     const page = await request(srv).get('/login').expect(200);
     assert.doesNotMatch(page.text, /data-signup-cta/);
-    assert.doesNotMatch(page.text, /Create Your Business Account/);
-    assert.match(page.text, /data-signup-soon[\s\S]*New to Skyfly\?[\s\S]*Business registration opens soon\.[\s\S]*href="\/signup"/);
+    assert.doesNotMatch(page.text, /Create an account|Create Your Business Account/);
+    assert.match(page.text, /data-signup-soon[^>]*>Don't have an account\? Business registration opens soon\.[\s\S]*href="\/signup"/);
     // The link leads to the closed page, never to a form.
     const closed = await request(srv).get('/signup').expect(404);
     assert.match(closed.text, /data-closed-explained/);

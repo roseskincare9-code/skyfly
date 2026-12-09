@@ -536,6 +536,39 @@ Turnstile keys until #152 is live: before #152, the keys alone would open regist
   block the production verification).
   **Status: built and tested locally, not merged, not deployed.**
 
+### PR #152 merged and deployed (9 Dec 2026)
+- Merged with a merge commit (`a7d9c8f`), auto-deployed by Render (live at 19:30 UTC). Read-only verification on
+  getskyfly.com: `/healthz` 200, migration 088 applied, "New clients" = "Anyone may sign up", public registration
+  approval **not given**, `/signup` closed ("Business registration opens soon"). **Merged, deployed, verified live.**
+
+### Self-service registration, login and free introductory access (9 Dec 2026), stacked on PR #155
+Product direction: any business owner, anywhere, registers and logs in without Super Admin help once public
+registration is opened. The production approval gate from #152 is kept: nothing here opens registration.
+- Login: email, password with Show/Hide, "Remember my session on this device (30 days)" (unticked: the cookie ends
+  with the browser), Log In, Forgot Password?, "Don't have an account? Create an account." (only when registration is
+  open; otherwise "Business registration opens soon"). Script served from `/static/auth.js` (no inline scripts).
+- Registration asks only for full name, business name, email, password, confirm password and agreement to the Terms
+  and Privacy Policy. The phone number is no longer asked for (an old form that still sends one is checked). No NIN,
+  ID, documents, invitation code, approval or WhatsApp. The browser's time zone sets the business's time zone (any
+  country; unknown names fall back to Africa/Lagos). Email confirmation unchanged; the confirmation link now opens
+  Cloudy's guided setup of the owner's own business.
+- Free introductory access (existing trial, extended): length set by a Super Admin (0–365 days; set to 90 or 60 in
+  Platform settings, not hard-coded), its own limits for landing pages, team size and Cloudy messages (blank = plan's
+  usual), a dashboard card with start date, last free day, days left, Cloudy messages left and an upgrade link; owner
+  emails 7 and 3 days before the last day and on it (once each, `trial_reminders`). After the last day the existing
+  rule applies (paid tools stop, subscription page stays open); nothing is deleted.
+- Cloudy daily cap (closes the gap in `docs/free-access-proposal.md`): every Cloudy message (chat, guided setup,
+  Command Center) counts; default 25 per 24 hours on a trial, 100 on a plan, configurable; refused before any AI call;
+  internal businesses uncapped. Shown as "N of M left".
+- Super Admin: "New registrations (last 30 days)" on the overview (registered date, trial dates, account status,
+  subscription, verification); the business page shows registration, trial dates and verification.
+- Verification prepared only: `businesses.verification_status` (default `unverified`); `docs/business-verification-roadmap.md`.
+- WhatsApp help ("Need help setting up your business? Speak with our onboarding team") on registration and in the
+  guided setup; optional.
+- Tests: `test/self-service.test.js` (16), updated wording tests, browser journey (Pixel 7, iPhone 13, desktop) with
+  login, forgot password, registration, onboarding and trial card checks. Screenshots: `docs/screenshots/self-service/`.
+  **Status: built and tested locally, not merged, not deployed. Public registration stays closed in production.**
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
