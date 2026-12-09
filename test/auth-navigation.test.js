@@ -103,6 +103,18 @@ test('production approval gate: configuring keys alone never opens registration;
   await use('keysButNotApproved');
 });
 
+test('production approval gate cannot be skipped with ALLOW_SIGNUP=true (not "first")', async () => {
+  await use('keysButNotApproved');
+  config.signupFirstOnly = false;
+  try {
+    assert.equal((await request(app).get('/signup')).status, 404);
+    assert.match((await request(app).get('/').expect(200)).text, /data-open="no"/);
+    const tried = await tryRegister('walkin-allowsignup-true@x.test');
+    assert.equal(tried.status, 404);
+    assert.equal(tried.saved, 0);
+  } finally { config.signupFirstOnly = true; }
+});
+
 test('the navigation links lead to the real pages (sign-in form; registration or its closed page)', async () => {
   for (const name of ['keysMissing', 'open']) {
     await use(name);
