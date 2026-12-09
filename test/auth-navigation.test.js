@@ -61,7 +61,7 @@ for (const name of ['keysMissing', 'emailOnly', 'turnstileOnly', 'keysButNotAppr
     const home = await request(app).get('/').expect(200);
     assertNav(home.text);
     assert.match(home.text, /data-home-signup data-open="no"[^>]*>Sign Up — Opening Soon</);
-    assert.doesNotMatch(home.text, /Create Your Business Account/, 'never promise registration that is closed');
+    assert.doesNotMatch(home.text, /Create Your (Free )?Business Account/, 'never promise registration that is closed');
 
     const login = await request(app).get('/login').expect(200);
     assert.match(login.text, /data-signup-soon[\s\S]*New to Skyfly\?[\s\S]*Business registration opens soon\.[\s\S]*href="\/signup"/);
@@ -79,11 +79,11 @@ for (const name of ['keysMissing', 'emailOnly', 'turnstileOnly', 'keysButNotAppr
   });
 }
 
-test('open (keys configured and opening allowed): the wording switches to "Create Your Business Account"', async () => {
+test('open (keys configured and opening allowed): the wording switches to "Create Your Free Business Account"', async () => {
   await use('open');
   const home = await request(app).get('/').expect(200);
   assertNav(home.text);
-  assert.match(home.text, /data-home-signup data-open="yes"[^>]*>Create Your Business Account</);
+  assert.match(home.text, /data-home-signup data-open="yes"[^>]*>Create Your Free Business Account</);
   assert.doesNotMatch(home.text, /Opening Soon/);
   const login = await request(app).get('/login').expect(200);
   assert.match(login.text, /data-signup-cta[\s\S]*href="\/signup"[^>]*>Create Your Business Account</);

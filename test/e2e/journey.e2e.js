@@ -92,6 +92,27 @@ const go = async (p, selector) => {
   await p.waitForLoadState('load');
 };
 const next = (p) => go(p, '.wz-next');
+// "Two ways to get started": self-service registration and personal help, both visible, side by side on wide
+// screens and stacked on phones, never overlapping; the sign-up button follows the real registration state.
+const getStarted = async (p, name, open) => {
+  const self = p.locator('[data-start-self]'); const help = p.locator('[data-start-assisted]');
+  await self.scrollIntoViewIfNeeded();
+  assert.ok(await self.isVisible() && await help.isVisible(), `${name}: both options visible`);
+  assert.equal((await self.locator('h3').textContent()).trim(), "Create Your Business — It's Free");
+  assert.equal((await p.textContent('[data-start-signup]')).trim(), open ? 'Create Your Free Business Account' : 'Free Registration — Opening Soon');
+  assert.equal(await p.getAttribute('[data-start-signup]', 'href'), '/signup');
+  assert.match(await help.textContent(), /Would you like personal assistance getting started\? Contact our team and we'll help you\./);
+  assert.match(await help.locator('a[data-support-whatsapp]').getAttribute('href'), /^https:\/\/wa\.me\/2349049206695\?/);
+  const [a, b] = [await self.boundingBox(), await help.boundingBox()];
+  const overlap = a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+  assert.ok(!overlap, `${name}: the two options overlap`);
+  const vw = p.viewportSize().width;
+  for (const box of [a, b]) assert.ok(box.x >= 0 && box.x + box.width <= vw + 0.5, `${name}: option fits the screen`);
+  if (vw >= 900) assert.ok(Math.abs(a.y - b.y) < 2, `${name}: side by side on a wide screen`);
+  else assert.ok(b.y >= a.y + a.height - 0.5, `${name}: stacked on a phone`);
+  await p.screenshot({ path: path.join(shots, `${name.replace(/[^a-z0-9]+/gi, '-')}-full.png`), fullPage: true });
+  await p.locator('[data-get-started]').screenshot({ path: path.join(shots, `${name.replace(/[^a-z0-9]+/gi, '-')}-get-started.png`) });
+};
 // The home page's account links: "Log In" and "Sign Up" are both visible, inside the screen, and overlap nothing
 // else in the header, on every screen size and whatever the registration state.
 const homeNav = async (p, name) => {
@@ -175,7 +196,8 @@ try {
       await p.goto(DASH);
       await fits(p, 'home');
       await homeNav(p, `${size} home (open)`);
-      assert.equal(await p.textContent('[data-home-signup]'), 'Create Your Business Account', 'registration is open here, and the page says so');
+      assert.equal(await p.textContent('[data-home-signup]'), 'Create Your Free Business Account', 'registration is open here, and the page says so');
+      await getStarted(p, `${size} home (open)`, true);
       await p.screenshot({ path: path.join(shots, `${size}-00-home-open.png`), fullPage: false });
       await go(p, '.home-top [data-home-nav-signup]');
       assert.equal(new URL(p.url()).pathname, '/signup');
@@ -460,6 +482,7 @@ try {
       await fits(p, 'home (closed)');
       await homeNav(p, `${size} home (closed)`);
       assert.equal(await p.textContent('[data-home-signup]'), 'Sign Up — Opening Soon');
+      await getStarted(p, `${size} home (closed)`, false);
       assert.equal(await p.getAttribute('[data-home-signup]', 'data-open'), 'no');
       await p.screenshot({ path: path.join(shots, `${size}-closed-home.png`), fullPage: false });
 

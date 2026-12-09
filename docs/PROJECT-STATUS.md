@@ -503,6 +503,21 @@ automatically. Next #152 (now based on `main`), then #153 (retarget to `main` af
 Turnstile keys until #152 is live: before #152, the keys alone would open registration (New clients still says
 "open" in production).
 
+### Self-service start and free-access proposal (9 Dec 2026), stacked on PR #153
+
+- Home page: a "Two ways to get started" section. **Create Your Business — It's Free** (self-service; button
+  "Create Your Free Business Account" when registration is open, "Free Registration — Opening Soon" while closed,
+  both to the one `/signup`) and **Prefer personal assistance?** (the existing WhatsApp link and number).
+  Before, while registration was closed (as in production), the home page's only route in was WhatsApp.
+- What "free" means is taken from Platform settings (trial days) in one shared snippet used on the home, pricing
+  and sign-up pages: free to create, no payment details, an N-day free trial (or "switched on by the team" with 0).
+  No price, plan, subscription, Paystack or billing change.
+- `docs/free-access-proposal.md`: today's access model, a proposed free "Starter" access with caps on every service
+  that costs money, the one uncapped AI cost found (Cloudy chat / Command Center), and optional referral attribution.
+- Tests: `test/get-started.test.js` (5) and browser checks of the section on Android, iPhone and desktop, open
+  and closed (visible, no overlap, side by side on desktop, stacked on phones, right button and link).
+  **Status: built and tested locally, not merged, not deployed.** Registration stays closed.
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real

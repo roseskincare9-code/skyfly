@@ -313,7 +313,7 @@ export function authRoutes({ pool, config }) {
         testLink = true;
       }
       if (config.turnstile) allowTurnstile(res);
-      res.render('signup', { error: null, values: {}, askBusiness: await businessWithSignup(), turnstileSiteKey: config.turnstile?.siteKey ?? null, testLink });
+      res.render('signup', { error: null, values: {}, trialDays: (await platformSettings(pool)).trialDays, askBusiness: await businessWithSignup(), turnstileSiteKey: config.turnstile?.siteKey ?? null, testLink });
     } catch (err) {
       next(err);
     }
@@ -332,7 +332,8 @@ export function authRoutes({ pool, config }) {
       const phone = cleanPhone(phoneInput);
       const askBusiness = await businessWithSignup();
       if (config.turnstile) allowTurnstile(res);
-      const again = (status, error) => res.status(status).render('signup', { turnstileSiteKey: config.turnstile?.siteKey ?? null, error, testLink: Boolean(testHash), values: { name, email, phone: phoneInput, business_name: businessName, accept_terms: req.body.accept_terms === 'on' }, askBusiness });
+      const trialDays = (await platformSettings(pool)).trialDays;
+      const again = (status, error) => res.status(status).render('signup', { trialDays, turnstileSiteKey: config.turnstile?.siteKey ?? null, error, testLink: Boolean(testHash), values: { name, email, phone: phoneInput, business_name: businessName, accept_terms: req.body.accept_terms === 'on' }, askBusiness });
       if (!validSignup({ name, email, password })) return again(400, 'Enter your full name, a valid email and a password of at least 10 characters.');
       if (password !== String(req.body.confirm || '')) return again(400, 'The two passwords are not the same.');
       if (askBusiness && !slugify(businessName)) return again(400, 'Enter your business name (letters or numbers).');
