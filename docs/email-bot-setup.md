@@ -61,6 +61,8 @@ sender is switched on, so nobody already using Skyfly is locked out.
 Save each one as a GitHub repository secret with exactly that name: Settings → Secrets and variables →
 Actions → New repository secret. Then:
 
+- (Despite its name, this workflow only sets up email and the bot check: registration stays closed until a Super
+  Admin opens it, see below.)
 - GitHub → Actions → **"Activate public signup (Resend + Turnstile)"** → Run with an empty confirmation
   first: a **dry run** that checks every permission and prints what is missing. Then run again with
   `activate signup`. It creates the "Skyfly signup" widget, adds only the missing Resend DNS records for
@@ -73,10 +75,22 @@ What ends up on the Render service (names only; values are never printed): `RESE
 `TURNSTILE_SITE_KEY` (public: it is meant to be in the page) and `TURNSTILE_SECRET_KEY` (server only; used only
 for Cloudflare's check). No secret is ever sent to the browser, written to logs or put in Git.
 
-**Public registration stays closed** until both work and the launch checks pass. It then opens **by itself** if
-Platform admin → Settings → "New clients" is "Anyone may sign up" (production's current setting). To keep it closed until the
-live email and sign-up checks have passed, set "New clients" to **By invitation only** *before* adding the keys, run
-the live checks, then set it back to open.
+**Public registration stays closed** when the keys are added. In production it opens only when a Super Admin
+opens it explicitly: Platform admin → Settings → **"Public registration: CLOSED" → tick "I completed the production
+registration test and reviewed the evidence" → "Open public registration"**. That button works only when email
+confirmation and the bot check are set up and "New clients" is "Anyone may sign up". "Close public registration"
+(or setting "New clients" back to "By invitation only") closes it again. Opening and closing are audited.
+
+### Testing the real registration while it is still closed
+
+Platform admin → Settings → **"Create a one-time test registration link"**. The link (shown once) lets one person
+go through the real public registration: the real Turnstile check, the real confirmation email (to a real inbox you
+own), sign-in and the guided setup, exactly as a customer will. It works for one account, for 24 hours, and only
+once email confirmation and the bot check are set up. Name the business with "(test)" at the end. The table under
+the button shows each link as used, revoked, expired or not used yet, with a **Revoke** button for unused links.
+The registrant is an ordinary business owner (never a Super Admin). Creation, use, refusals (used, expired, revoked,
+unknown), expiry and revocation are written to the audit log; the link itself is never stored or logged. Every
+other visitor still sees the registration-closed page.
 
 Resend domain verification can take minutes to hours (DNS). Skyfly re-checks every 5 minutes and turns email
 on as soon as Resend reports the domain verified.

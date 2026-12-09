@@ -8,9 +8,11 @@
 // read from the route files, so a new route is swept automatically.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import request from 'supertest';
 import { setup, resetDatabase, csrfToken, adminSignIn } from './helpers.js';
+import { hashPassword } from '../src/lib/passwords.js';
+import { routesDir, routesOf, workspaceMounts, workspaceRoutes, NOT_WORKSPACE, ruleOf } from './lib/workspace-routes.js';
 
 const { pool, app: expressApp } = setup({ allowedOrigins: [] });
 // One listening server for the whole sweep (a new server per request runs out of ports).
@@ -23,43 +25,18 @@ async function signUp(server, { name, email, password = 'correct-horse-battery' 
   await adminSignIn(agent, { email, password });
   return agent;
 }
-const routesDir = new URL('../src/routes/', import.meta.url);
 const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretVideoPlan', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy',
-  'AlphaSecretStore', 'AlphaSecretStoreProduct', 'alphasecretbot', 'AlphaSecretChatName', 'AlphaSecretTelegramText', 'AlphaSecretTask'];
-let admin; let ownerA; let ownerB;
+  'AlphaSecretStore', 'AlphaSecretStoreProduct', 'alphasecretbot', 'AlphaSecretChatName', 'AlphaSecretTelegramText', 'AlphaSecretTask',
+  'AlphaSecretFinanceAccount', 'AlphaSecretBudgetPlan', 'AlphaSecretBrand', 'AlphaSecretTagline'];
+let admin; let ownerA; let ownerB; let staffA;
 const A = {}; const B = {};
 
-// Every route of a route file: [method, path] pairs, as written in the file.
-function routesOf(file, { from = 0, to = Infinity } = {}) {
-  const src = readFileSync(new URL(file, routesDir), 'utf8').slice(from, to);
-  const out = [];
-  for (const m of src.matchAll(/router\.(get|post)\((\[[^\]]*\]|'[^']*')/g)) {
-    for (const p of m[2].match(/'[^']*'/g)) out.push([m[1], p.slice(1, -1)]);
-  }
-  return out;
-}
-function workspaceRoutes() {
-  const emailSrc = readFileSync(new URL('email.js', routesDir), 'utf8');
-  const split = emailSrc.indexOf('export function emailContactRoutes');
-  const groups = [
-    ['orders.js', '/orders'], ['checkouts.js', '/checkouts'], ['googleSheets.js', '/google-sheets'], ['products.js', '/products'],
-    ['insights.js', ''], ['pageEditor.js', '/landing-pages'], ['landingPages.js', '/landing-pages'], ['settings.js', '/settings'],
-    ['apiKeys.js', '/api-keys'], ['pixels.js', '/pixels'], ['team.js', '/team'], ['mediaBuyer.js', '/media-buyer'],
-    ['director.js', '/cloudy'], ['wordpress.js', '/wordpress'],
-  ];
-  const list = groups.flatMap(([f, prefix]) => routesOf(f).map(([m, p]) => [m, prefix + (p === '/' ? '' : p), prefix]));
-  // Files that also hold routes mounted elsewhere: only the workspace part is swept here.
-  const part = (file, marker) => { const src = readFileSync(new URL(file, routesDir), 'utf8'); return src.indexOf(marker); };
-  list.push(...routesOf('payments.js', { to: part('payments.js', 'export function paymentCallbackRoutes') }).map(([m, p]) => [m, `/payments${p === '/' ? '' : p}`, '/payments']));
-  list.push(...routesOf('telegram.js', { from: part('telegram.js', 'export function telegramRoutes') }).map(([m, p]) => [m, `/telegram${p === '/' ? '' : p}`, '/telegram']));
-  list.push(...routesOf('email.js', { to: split }).map(([m, p]) => [m, `/email${p === '/' ? '' : p}`, '/email']));
-  list.push(...routesOf('email.js', { from: split }).map(([m, p]) => [m, `/email-contacts${p === '/' ? '' : p}`, '/email-contacts']));
-  list.push(['get', '', ''], ['get', '/activity', ''], ['get', '/subscription', ''], ['get', '/integrations', ''], ['get', '/sheet-backup', '']);
-  return list;
-}
+
 // Fills a route's parameters with Business A's record IDs (":id" depends on the section).
 function fill(path, prefix, ids = A) {
   const byId = { '/checkouts': ids.checkout, '/google-sheets': ids.sheet, '/pixels': ids.pixel };
+  // In the Ad Finance Center, ":templateId" is a saved budget plan (elsewhere an email template).
+  if (prefix === '/media-buyer/finance') ids = { ...ids, templateId: ids.templateIdFinance };
   // ":action(apply|reject)": a fixed choice of words takes the first one.
   return path.replace(/:(\w+)(?:\(([^)]*)\))?/g, (_, name, choices) => {
     if (choices && /^[\w|-]+$/.test(choices)) return choices.split('|')[0];
@@ -160,6 +137,17 @@ async function seed(ids, business, tag) {
     [business, ids.chatId, ids.batch, `${tag}SecretTelegramText`]);
   ids.userId = await q("INSERT INTO users (email, password_hash, name) VALUES ($1, 'x', 'Staff') RETURNING id", [`${tag.toLowerCase()}-staff@secret.test`]);
   await pool.query("INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, 'staff')", [business, ids.userId]);
+  // Ad Finance Center: an amount set aside for the business's ad account and a saved budget plan.
+  await pool.query("INSERT INTO ad_finance_allocations (business_id, ad_account_id, verified_name, currency, amount_minor, period) VALUES ($1, $2, $3, 'NGN', 4321000, 'monthly')",
+    [business, ids.accountId, `${tag}SecretFinanceAccount`]);
+  ids.templateIdFinance = await q("INSERT INTO ad_finance_templates (business_id, name, items) VALUES ($1, $2, $3) RETURNING id",
+    [business, `${tag}SecretBudgetPlan`, JSON.stringify([{ ad_account_id: ids.accountId, amount_minor: 1000000, period: 'monthly' }])]);
+  // Branding (name, tagline, logo) and the guided setup (/welcome) answers.
+  await pool.query("INSERT INTO business_branding (business_id, display_name, tagline, primary_color, logo, logo_mime) VALUES ($1, $2, $3, '#123456', '\\x89504e470d0a1a0a', 'image/png')",
+    [business, `${tag}SecretBrand`, `${tag}SecretTagline`]);
+  await pool.query("INSERT INTO business_onboarding (business_id, business_type, goals, steps_done) VALUES ($1, 'products', '{online_sales}', '{business}')", [business]);
+  ids.step = 'business';
+  ids.adAccountId = ids.accountId;
 }
 
 const BODY = (extra = {}) => ({
@@ -188,14 +176,74 @@ before(async () => {
   await pool.query('DELETE FROM business_members m USING users u WHERE u.id = m.user_id AND u.email = $1', ['admin@skyfly.test']);
   await seed(A, A.business, 'Alpha');
   await seed(B, B.business, 'Beta');
+  // A's staff member signs in (role: staff, orders only).
+  await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [A.userId, await hashPassword('correct-horse-battery')]);
+  staffA = request.agent(app);
+  const _csrf = await csrfToken(staffA, '/login');
+  await staffA.post('/login').type('form').send({ _csrf, email: 'alpha-staff@secret.test', password: 'correct-horse-battery' }).expect(302);
 });
 after(async () => { app.close(); await pool.end(); });
 
 describe('every workspace route', () => {
-  const routes = workspaceRoutes();
+  // Read at load time; if workspace.js cannot be read, the coverage test below fails (not just a load error).
+  let routes = []; let routeError = null;
+  try { routes = workspaceRoutes(); } catch (err) { routeError = err; }
 
-  test('the sweep covers every route in the route files', () => {
-    assert.ok(routes.length >= 110, `only ${routes.length} routes found`);
+  test('the sweep covers every workspace section and every route file is accounted for', () => {
+    assert.equal(routeError, null, `the sweep could not read the workspace routes: ${routeError?.message}`);
+    const mounts = workspaceMounts();
+    // Every swept route has a written access rule.
+    const noRule = routes.filter(([, path, prefix]) => !ruleOf(path, prefix)).map(([m, p]) => `${m.toUpperCase()} ${p}`);
+    assert.deepEqual(noRule, [], 'routes without an access rule in SECTION_RULES / DIRECT_RULES');
+    const swept = new Set(mounts.map((m) => m.file));
+    // Every section mounted in workspace.js is swept, with at least one route (none silently empty).
+    for (const { prefix, fn, file } of mounts) {
+      assert.ok(routes.some(([, , pre]) => pre === prefix), `section ${prefix || '(no prefix)'} (${fn} in ${file}) has no swept route`);
+      const src = readFileSync(new URL(file, routesDir), 'utf8');
+      // The sweep reads GET and POST routes; any other kind would not be swept, so it is not allowed in a section.
+      assert.doesNotMatch(src, /\brouter\.(put|patch|delete|all)\(/, `${file} uses a route method the sweep does not cover`);
+      assert.doesNotMatch(src, /\brouter\.use\('\//, `${file} mounts a sub-router the sweep does not read`);
+    }
+    // The three sections added to the sweep in Phase 1 are among them.
+    for (const prefix of ['/media-buyer/finance', '/branding', '/welcome']) assert.ok(mounts.some((m) => m.prefix === prefix), `${prefix} is not swept`);
+    // Every route file is either a swept section or listed (with its reason) as not a workspace section.
+    const files = readdirSync(routesDir).filter((f) => f.endsWith('.js'));
+    const unclassified = files.filter((f) => !swept.has(f) && !NOT_WORKSPACE[f]);
+    assert.deepEqual(unclassified, [], 'route files neither swept nor classified');
+    assert.ok(routes.length >= 140, `only ${routes.length} routes found`);
+    console.log(`  sweep: ${routes.length} workspace routes (${mounts.length} sections + workspace.js's own routes); section files: ${[...swept].sort().join(', ')}`);
+  });
+
+  test("signed out: every route of A's workspace asks for sign-in, shows nothing of A and changes nothing", async () => {
+    const before = await fingerprintA();
+    const anon = request.agent(app);
+    const _csrf = await csrfToken(anon, '/login'); // a valid form token, so a POST is refused for being signed out, not for the token
+    for (const [method, path, prefix] of routes) {
+      const url = `/businesses/${A.business}${fill(path, prefix)}`;
+      const res = method === 'get' ? await anon.get(url) : await anon.post(url).type('form').send(BODY({ _csrf }));
+      assert.equal(res.status, 302, `${method.toUpperCase()} ${url} -> ${res.status}`);
+      assert.match(res.headers.location ?? '', /^\/login(\?|$)/, `${method.toUpperCase()} ${url} -> ${res.headers.location}`);
+      assert.deepEqual(leaks(res.text), [], url);
+    }
+    assert.equal(await fingerprintA(), before);
+  });
+
+  test("A's staff member (orders only) is refused every section their role does not include, and changes nothing", async () => {
+    const before = await fingerprintA();
+    const STAFF = new Set(['member', 'orders']); // what a staff member may use
+    const refused = routes.filter(([, path, prefix]) => !STAFF.has(ruleOf(path, prefix)));
+    assert.ok(refused.length >= 100, `${refused.length} routes`);
+    for (const [method, path, prefix] of refused) {
+      const url = `/businesses/${A.business}${fill(path, prefix)}`;
+      const res = method === 'get' ? await staffA.get(url)
+        : await staffA.post(url).type('form').send(BODY({ _csrf: await csrfToken(staffA, `/businesses/${A.business}/orders`) }));
+      assert.equal(res.status, 403, `${method.toUpperCase()} ${url} -> ${res.status}`);
+      assert.deepEqual(leaks(res.text), [], url);
+    }
+    assert.equal(await fingerprintA(), before);
+    // Staff cannot make themselves owner or reach the Super Admin area either.
+    assert.equal((await pool.query('SELECT role FROM business_members WHERE business_id = $1 AND user_id = $2', [A.business, A.userId])).rows[0].role, 'staff');
+    assert.equal((await staffA.get('/admin')).status, 404);
   });
 
   test("B, in its own workspace, gets nothing of A's with A's record IDs (every GET and POST), and changes nothing", async () => {
@@ -238,8 +286,8 @@ describe('every workspace route', () => {
   });
 
   test("A's own records open for A (the sweep is not passing because the routes are broken)", async () => {
-    for (const path of ['/orders/:orderId', '/products', '/landing-pages/:pageId', '/pixels', '/email-contacts', '/checkouts/:id', '/cloudy', '/wordpress', '/telegram']) {
-      const prefix = `/${path.split('/')[1]}`;
+    for (const path of ['/orders/:orderId', '/products', '/landing-pages/:pageId', '/pixels', '/email-contacts', '/checkouts/:id', '/cloudy', '/wordpress', '/telegram', '/media-buyer/finance', '/branding']) {
+      const prefix = path.startsWith('/media-buyer/finance') ? '/media-buyer/finance' : `/${path.split('/')[1]}`;
       const res = await ownerA.get(`/businesses/${A.business}${fill(path, prefix)}`).expect(200);
       assert.ok(leaks(res.text).length > 0, `${path} shows A's data to A`);
     }

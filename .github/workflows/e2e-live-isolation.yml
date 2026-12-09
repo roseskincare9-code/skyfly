@@ -3,6 +3,12 @@
 # route signed out, as B (inside A's workspace and with A's IDs in its own), tampered forms and API
 # requests, searches/exports, the Super Admin area and staff restrictions. Uses no secrets and only
 # made-up test data (one test order in A, marked test). Manual only.
+#
+# Phase 1 production test (owner decision, Option A): the two test businesses are registered by a person through
+# two one-time test registration links (real bot check, real email confirmation). Their sign-in details are saved
+# for the run as the repository secrets SKYFLY_ISO_A_EMAIL / SKYFLY_ISO_A_PASSWORD / SKYFLY_ISO_B_EMAIL /
+# SKYFLY_ISO_B_PASSWORD (ordinary business test accounts, never a Super Admin). At the end of the run each test
+# account's password is replaced by a random one nobody knows, so the saved secrets stop working; delete them after.
 name: Live isolation audit (two test businesses)
 on:
   workflow_dispatch:
@@ -31,14 +37,18 @@ jobs:
         run: node scripts/resend-key-env.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Three-business isolation audit (A, B, C)
+      - name: Isolation audit (two test-link businesses A and B; older modes A, B, C)
         if: always()
         # Test businesses are created by the Super Admin test account (secrets SKYFLY_ADMIN_EMAIL and
         # SKYFLY_ADMIN_PASSWORD) with owner invitations, so the public bot check is never bypassed.
         # Without those secrets it uses public registration, which only works while no bot check is required.
         run: |
-          if [ -n "$SKYFLY_ADMIN_EMAIL" ] || curl -fsS -o /dev/null "${{ inputs.url }}/signup"; then node test/e2e/live-isolation.e2e.js; else echo "::warning::Not run: add the SKYFLY_ADMIN_EMAIL and SKYFLY_ADMIN_PASSWORD secrets (a Super Admin test account), or open registration. Last full run: 41318450903."; fi
+          if [ -n "$SKYFLY_ISO_A_EMAIL" ] || [ -n "$SKYFLY_ADMIN_EMAIL" ] || curl -fsS -o /dev/null "${{ inputs.url }}/signup"; then node test/e2e/live-isolation.e2e.js; else echo "::warning::Not run: register two test businesses through one-time test links and save their sign-in details as SKYFLY_ISO_A_EMAIL / _PASSWORD and SKYFLY_ISO_B_EMAIL / _PASSWORD. Last full run: 41318450903."; fi
         env:
           SKYFLY_URL: ${{ inputs.url }}
           SKYFLY_ADMIN_EMAIL: ${{ secrets.SKYFLY_ADMIN_EMAIL }}
           SKYFLY_ADMIN_PASSWORD: ${{ secrets.SKYFLY_ADMIN_PASSWORD }}
+          SKYFLY_ISO_A_EMAIL: ${{ secrets.SKYFLY_ISO_A_EMAIL }}
+          SKYFLY_ISO_A_PASSWORD: ${{ secrets.SKYFLY_ISO_A_PASSWORD }}
+          SKYFLY_ISO_B_EMAIL: ${{ secrets.SKYFLY_ISO_B_EMAIL }}
+          SKYFLY_ISO_B_PASSWORD: ${{ secrets.SKYFLY_ISO_B_PASSWORD }}

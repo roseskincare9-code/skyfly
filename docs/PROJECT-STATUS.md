@@ -379,6 +379,22 @@ Evidence: the run log; screenshots and `evidence.json` in the run's `finance-evi
 
 ## Phase 2: email infrastructure and bot protection (8 Dec 2026), in progress
 
+**Agreed development sequence (owner decision, 8 Dec 2026).** The work below is used in this order:
+
+- **Phase 1: public registration and onboarding test (current priority).** PR #151 and PR #152, the one-time
+  registration link, email verification, sign-in, Cloudy-led onboarding, business workspace creation, tenant
+  isolation and the security checks. Public registration stays invitation-only until the test passes and the owner
+  explicitly approves opening it.
+- **Phase 2: email and bot protection.** Starts only after Phase 1 has passed and begins with an audit of what is
+  complete, what remains and which production credentials are missing: Resend set-up and sender-domain
+  verification, delivery tests, verification and reset checks, Turnstile, bot protection on registration and
+  sign-in, rate limits and spam protection, production verification. Configuring email or bot protection never
+  opens public registration.
+- Nothing is merged, deployed, changed in production or activated without the owner's approval.
+- **Dependency to be decided by the owner:** the one-time link works only when real email confirmation and the
+  real bot check are on (owner requirement), so the live Phase 1 test needs the Resend and Cloudflare credentials
+  (Phase 2 items 1 and 4) configured first. Until then Phase 1 is verified in CI with local stand-ins only.
+
 Paystack is on hold (owner arranging Skyfly's own Paystack business): no Paystack or Meta change in this phase.
 Much was already built in the launch phases (Resend sender, verification, reset, password-changed notice, Turnstile
 on registration and forgot-password, rate limits). This phase adds what was missing.
@@ -397,7 +413,31 @@ Status words: **built** · **tested** · **merged** · **deployed** · **verifie
 | B2 Sign-in protection | Turnstile asked for after 3 wrong passwords per email or 5 per network in 15 min; then required even with the right password. No change without Turnstile configured | ✅ | ✅ + browser (Chromium and WebKit) | — | — | ⛔ |
 | B4 Server-side verification | Every token checked with Cloudflare; fails closed; action and hostname checked | ✅ | ✅ (mutation-checked) | — | — | ⛔ |
 | B5 Rate limits | Per network 20 posts/15 min; per email 5 wrong passwords/15 min; 5 accounts/network/day; 3 reset emails/address/hour; 3 confirmation links/account/hour | ✅ | ✅ | — | — | ⛔ |
+| Stage 3 test registration (PR #152) | While registration is closed, a Super Admin's one-time link (24 h, one account, server-side single use, hash stored, revocable while unused) opens the real registration for one person; real Turnstile and email confirmation stay on; the registrant is never a Super Admin; creation, use, refusals, expiry and revocation audited | ✅ | ✅ 8 tests (reuse, readiness, revocation and approval gate mutation-checked) + browser journey step (admin link → register → confirm → sign in → Cloudy setup → own workspace; not a Super Admin; no access to other customers; used and revoked links refused; audit) | — | — | ⛔ needs the keys |
+| Registration approval gate (PR #152) | Production: adding the keys never opens registration; a Super Admin opens it explicitly (confirmation box; only with email and bot check working and "New clients" open) and can close it; both audited | ✅ | ✅ | — | — | — |
+| Email logs | Provider error texts are stored and logged with addresses, links and tokens masked | ✅ | ✅ | — | — | — |
+| Existing businesses | Not sent through onboarding again (no prompt, no redirect) | ✅ (already) | ✅ new test | n/a | ✅ | — |
 | B6 Credentials | Secret keys only in Render environment, set through GitHub secrets and the existing workflow; never in pages, logs or Git (test checks the pages) | ✅ | ✅ | — | — | — |
+
+**Phase 1 isolation coverage (PR #152, owner approval 1 and 2, 8 Dec 2026): built and tested, not merged.**
+
+- The local isolation test (`test/isolation-sweep.test.js`) now reads every workspace section from
+  `src/routes/workspace.js` (shared list: `test/lib/workspace-routes.js`): **231 routes in 21 sections**, including
+  **Ad Finance, Branding and Welcome**, which were not swept before. It fails when a section cannot be read, a route
+  has no written access rule, a route file is neither swept nor classified, or a section uses a route kind or
+  sub-router the sweep does not read. New checks: signed out (every route → sign-in, nothing shown or changed) and
+  A's staff member (208 requests outside the staff role → 403, nothing changed). Mutation-checked (each makes a test
+  fail): Welcome open to every role; Ad Finance template looked up without the business; Branding without its role
+  check; an unclassified route file; an unreadable section; a section without an access rule.
+- Production isolation audit prepared for **Option A, two one-time test links** (`docs/phase1-production-isolation-test.md`,
+  workflow "Live isolation audit (two test businesses)"): signs in as two business owners registered by a person
+  through the links (no Super Admin account, no Super Admin sign-in stored); plants marked records including
+  branding, guided-setup answers, a Cloudy task and the AI Media Buyer profile; sweeps all 231 routes; replaces the
+  three test passwords at the end. Rehearsed against a local server: 16/16 checks, 971 cross-business attempts,
+  0 leaks. **Not run in production** (waits for Resend and Turnstile to be approved and active).
+- With the sign-in bot check on, the production abuse check and the Ad Finance live check's final sign-in check
+  were adjusted so they neither fail falsely nor pass without proof (a bot-check answer is never counted as a
+  refused password). Checked locally with and without Turnstile.
 
 **Tests:** 18 new tests in `test/account-security-phase2.test.js` and 8 in `test/signup-test-link.test.js`
 (PR #152). Mutation checks: removing the sign-in check, the action check, the verification gate, single use, the
@@ -409,6 +449,23 @@ deployed.** Waiting for the owner's approval to merge.
 
 **Not changed:** Paystack and Meta code; Super Admin sign-in (`/admin/login`, own limit); the mobile app sign-in
 (same per-email limit, no bot check possible in the app).
+
+**Consolidation (9 Dec 2026, after PR #151 was merged and deployed as `c0a7fc7`):** PR #152 retargeted to `main`
+(main merged in with a merge commit). Gate hardened in #152 itself, so #152 is safe even if deployed alone:
+- The approval check comes before the `ALLOW_SIGNUP` mode (`true` could skip it), and under approval "New clients"
+  must also be "Anyone may sign up". Tested under all 96 combinations of `ALLOW_SIGNUP` (off/true/first), email
+  sender, bot check, "New clients", approval required and approval given (`test/registration-gate.test.js`).
+- The Super Admin cannot approve without the email sender, the bot check, "Anyone may sign up" and the confirmation
+  box; "By invitation only" withdraws the approval (audited) and re-opening needs a new approval.
+- Platform settings save is now all or nothing: before, an invalid plan limit showed an error AFTER "New clients",
+  trial days and renewal text had already been saved (with no audit entry). Error pages now show the full page.
+- "New clients" investigation: with production's exact code and state (keys missing, "open" saved), choosing
+  "By invitation only" and pressing Save works in a real browser ("Saved.", database `invite_only`). No code path
+  resets it (migrations apply once; nothing at start-up writes it). Production still holds `open`, so the save did
+  not reach the server (most likely an expired sign-in, the business settings page instead of
+  /admin/settings, or the page left before "Saved."). To make the outcome provable: the settings page now shows the
+  value saved in the database and the last save (time, by whom), and `/healthz` reports `registration.newClients`,
+  when it was last saved and whether approval is given (no account details), which "Verify deployment" prints.
 
 **Owner set-up needed before anything can be verified live** (see `docs/email-bot-setup.md`): `RESEND_API_KEY`
 and `CLOUDFLARE_API_TOKEN` as GitHub secrets, then the "Activate public signup (Resend + Turnstile)" workflow. Keep

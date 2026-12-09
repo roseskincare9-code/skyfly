@@ -12,6 +12,9 @@
       <option value="invite_only" <%= settings.clientSignup === 'invite_only' ? 'selected' : '' %>>By invitation only (you create their business)</option>
       <option value="open" <%= settings.clientSignup === 'open' ? 'selected' : '' %><%= locals.signupBlockers && signupBlockers.length ? ' disabled' : '' %>>Anyone may sign up and create a business (starts as a trial)<%= locals.signupBlockers && signupBlockers.length ? ' — needs set-up first' : '' %></option>
     </select>
+    <p class="muted" data-new-clients-now data-value="<%= settings.clientSignup %>" style="font-size:13px;margin:6px 0">Saved now: <strong><%= settings.clientSignup === 'open' ? 'Anyone may sign up' : 'By invitation only' %></strong>.
+      <% if (locals.lastSave) { %>Last saved <%= formatDate(lastSave.created_at) %><%= lastSave.email ? ` by ${lastSave.email}` : '' %>.<% } else { %>Never saved on this page.<% } %>
+      After pressing Save, look for the green "Saved." message and this line changing.</p>
     <% if (locals.launch) { %><div class="muted" data-launch-checks style="font-size:13px;margin:6px 0">
       <strong>Launch checks</strong> (registration opens only when both pass):<br>
       Email: <%= launch.email ? `${launch.email.ok ? 'PASS' : 'FAIL'} — ${launch.email.detail} (${formatDate(launch.email.at)})` : 'not run yet' %><br>
@@ -33,5 +36,26 @@
     <p><button type="submit">Save</button></p>
   </form>
   <form method="post" action="/admin/launch-checks" style="margin-top:8px" data-run-launch-checks><%- include('../partials/csrf') %><button class="secondary" type="submit">Run launch checks now</button></form>
+  <% if (locals.approvalRequired) { %><div class="card" data-registration-approval data-open="<%= settings.registrationApproved ? 'yes' : 'no' %>" style="margin-top:16px">
+    <h2>Public registration: <%= settings.registrationApproved ? 'OPEN' : 'CLOSED' %></h2>
+    <% if (settings.registrationApproved) { %>
+      <p class="muted" style="font-size:13px">Opened <%= formatDate(settings.registrationApproval.at) %>. Anyone can create a business account (email confirmation and the security check still apply).</p>
+      <form method="post" action="/admin/registration"><%- include('../partials/csrf') %><input type="hidden" name="action" value="close"><button class="secondary" type="submit">Close public registration</button></form>
+    <% } else { %>
+      <p class="muted" style="font-size:13px">Adding the email and bot-check keys never opens registration by itself. Open it here once the production registration test (one-time link below) has been completed and reviewed. Needs: email confirmation and bot check set up, and "New clients" set to "Anyone may sign up".</p>
+      <form method="post" action="/admin/registration"><%- include('../partials/csrf') %><input type="hidden" name="action" value="open">
+        <label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal"><input type="checkbox" name="confirm" value="yes" style="width:auto;margin-top:4px"> I completed the production registration test and reviewed the evidence.</label>
+        <button type="submit"<%= locals.signupBlockers && signupBlockers.length ? ' disabled' : '' %>>Open public registration</button></form>
+    <% } %>
+  </div><% } %>
+  <div class="card" data-test-links style="margin-top:16px">
+    <h2>Test the public registration before opening it</h2>
+    <p class="muted" style="font-size:13px">While "New clients" is by invitation only, a one-time link lets one person go through the real registration (security check, email confirmation, guided setup), exactly as a customer will. It works once, for 24 hours, and only once email confirmation and the bot check are set up. Name the test business with "(test)" at the end.</p>
+    <% if (locals.newTestLink) { %><div class="notice" role="status" data-new-test-link>Copy this link now (it is not shown again): <code style="word-break:break-all"><%= newTestLink.url %></code><br>Valid for <%= newTestLink.hours %> hours, for one registration.</div><% } %>
+    <form method="post" action="/admin/signup-test-link"><%- include('../partials/csrf') %><button class="secondary" type="submit">Create a one-time test registration link</button></form>
+    <% if (locals.testLinks && testLinks.length) { %><div class="table-wrap"><table style="margin-top:10px;font-size:13px"><thead><tr><th>Created</th><th>By</th><th>Status</th></tr></thead><tbody>
+      <% testLinks.forEach((l) => { %><tr data-test-link-row><td><%= formatDate(l.created_at) %></td><td><%= l.created_by_email || '—' %></td><td><%= l.used_at ? `Used${l.used_by_email ? ` by ${l.used_by_email}` : ''}` : l.revoked_at ? 'Revoked' : new Date(l.expires_at) < new Date() ? 'Expired' : 'Not used yet' %><% if (l.usable) { %> <form method="post" action="/admin/signup-test-link/<%= l.id %>/revoke" style="display:inline"><%- include('../partials/csrf') %><button class="secondary" type="submit" data-revoke-link="<%= l.id %>" style="padding:2px 8px;font-size:12px">Revoke</button></form><% } %></td></tr><% }) %>
+    </tbody></table></div><% } %>
+  </div>
 </main>
 </body></html>
