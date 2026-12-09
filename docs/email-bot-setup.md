@@ -58,6 +58,11 @@ sender is switched on, so nobody already using Skyfly is locked out.
 
 ## Where to put them (never in chat, code or screenshots)
 
+**Order matters.** Add the keys only after PR #152 is merged and live ("Verify deployment" prints a line "New
+clients setting (database)"; older versions do not have the approval gate, so the keys alone would open
+registration while "New clients" says "Anyone may sign up"). Before adding them, set "New clients" to "By invitation
+only" and confirm it in that same line.
+
 Save each one as a GitHub repository secret with exactly that name: Settings → Secrets and variables →
 Actions → New repository secret. Then:
 

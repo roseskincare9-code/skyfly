@@ -486,22 +486,22 @@ only; no auth rule changed):
 - No public page links to `/admin` (tested). Fixed a home-page layout clash on desktop (the dashboard's `.hero`
   style squeezed the heading, text and buttons into columns).
 
-- Combined review of #151–#153 (9 Dec 2026) found one gap in the approval gate (PR #152): with `ALLOW_SIGNUP=true`
-  instead of `first`, the registration rule returned "open" as soon as the keys were set, skipping the approval and
-  the "New clients" setting. Production uses `first` (render.yaml), so it was not reachable there; fixed anyway in
-  PR #153 (the approval check now comes first) with a test that fails on the old order.
+- Combined review of #151–#153 (9 Dec 2026) found one gap in the approval gate: with `ALLOW_SIGNUP=true` instead
+  of `first`, the registration rule returned "open" as soon as the keys were set, skipping the approval and "New
+  clients". Production uses `first` (render.yaml), so it was not reachable there. Fixed in PR #152 itself during the
+  consolidation (see above), so #152 is safe on its own; #153 merged the updated #152 (one conflict in
+  `src/routes/auth.js`, resolved by keeping #153's single shared rule with #152's stricter condition).
 
-Tests: `test/auth-navigation.test.js` (11; closed with keys missing, email only, Turnstile only, keys but not
-approved, by invitation; open; approval gate; approval with `ALLOW_SIGNUP=true`; links; recovery; no admin links)
-and three closed-state browser steps in the journey (Pixel 7, iPhone 13, desktop: visible, inside the screen, no
-overlap, links followed). Full suite 967/967 locally; CI on the PR. **Status: built and tested, not merged, not
+Tests: `test/auth-navigation.test.js` (11) and three closed-state browser steps in the journey (Pixel 7, iPhone 13,
+desktop: visible, inside the screen, no overlap, links followed). In #153 the 96-combination gate test also checks
+that the home page and the sign-in page follow the same rule. **Status: built and tested, not merged, not
 deployed.** Registration stays closed.
 
-**Merge plan (owner approval needed for each step):** merge #151 → #152 → #153 in that order, each with a merge
-commit (not squash, which would make the next stacked PR conflict), retargeting the next PR to `main` after each
-merge. Do not leave #151 alone on `main` (a deploy of `main` would then lack the approval gate, which #152 adds).
-Nothing changes for customers until the email and Turnstile keys are added, which is a separate approved step.
-Blocker unchanged: production does not yet confirm "By invitation only".
+**Merge plan (owner approval needed for each step):** PR #151 was merged (`c0a7fc7`) and Render deployed it
+automatically. Next #152 (now based on `main`), then #153 (retarget to `main` after #152), each with a merge commit
+(not squash). Render deploys `main` automatically, so each merge is also a deploy. Do not add the Resend or
+Turnstile keys until #152 is live: before #152, the keys alone would open registration (New clients still says
+"open" in production).
 
 ## What is live and what still needs the owner
 
