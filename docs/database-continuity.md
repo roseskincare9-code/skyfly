@@ -48,6 +48,15 @@ same. Confirm the option in the Render dashboard before the day.
    ```
    The script applies the migrations, loads every table, and **refuses to run on a database that already
    holds businesses**.
+
+   **Audit history is restored exactly as it was.** Super Admin view entries (`admin.workspace_opened`) are
+   protected by a database guard (`migrations/089_admin_view_log.sql`): new ones need a Super Admin and a sign-in
+   reference, and none can be changed or deleted. Entries written before that guard existed have no reference,
+   and some may be by accounts that are no longer Super Admins. The restore copies them back unchanged by writing
+   a **restore mark** for its own transaction (table `backup_restore_marks`) and removing it before committing.
+   The database accepts that mark only from the transaction that writes it and only while the database has no
+   businesses, so it cannot be used on a live database or by the app. Even during a restore, view entries cannot
+   be changed or deleted. Tested by `test/backup-restore-audit.test.js`.
 4. Point the skyfly service's `DATABASE_URL` at the new database and deploy.
 5. Check with "Verify deployment", "Database status" and "Access links and domain check". Compare the row
    counts with the backup log.
@@ -64,3 +73,4 @@ demand right before any database change.
 | The passphrase depends on a Render setting | Add a `BACKUP_PASSPHRASE` GitHub secret and keep a copy offline |
 | A new table is not backed up | `test/backup.test.js` blocks any change that misses one |
 | A restore into a non-empty database | `restore-backup.mjs` refuses to run |
+| Protected audit entries block a restore | The restore's own transaction mark (see Plan B, step 3); `test/backup-restore-audit.test.js` |

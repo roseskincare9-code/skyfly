@@ -13,7 +13,7 @@ export const TABLE_ORDER = [
   'platform_domains', 'platform_domain_reminders', 'infra_services', 'infra_service_reminders', 'infra_service_renewals', 'account_requests', 'backup_runs',
   'audit_log',
 ];
-export const SKIPPED_TABLES = ['signup_test_links', 'user_devices', 'user_sessions', 'mobile_sessions', 'schema_migrations', 'password_resets', 'email_verifications', 'auth_attempts', 'admin_invites', 'payment_oauth_states', 'meta_oauth_states', 'meta_oauth_grants', 'worker_heartbeats']; // sign-ins, migration bookkeeping, one-time links and short-lived sign-in attempt counts are not data
+export const SKIPPED_TABLES = ['signup_test_links', 'user_devices', 'user_sessions', 'mobile_sessions', 'schema_migrations', 'password_resets', 'email_verifications', 'auth_attempts', 'admin_invites', 'payment_oauth_states', 'meta_oauth_states', 'meta_oauth_grants', 'worker_heartbeats', 'backup_restore_marks']; // sign-ins, migration bookkeeping, one-time links and short-lived sign-in attempt counts and a restore's own transaction mark are not data
 const LATE = { users: ['last_business_id'], businesses: ['default_sheet_connection_id'], landing_pages: ['published_version_id'], ad_creatives: ['source_creative_id'] };
 
 async function columnsOf(db, table) {
@@ -69,6 +69,10 @@ export async function restoreBackup(pool, backup) {
     await client.query('BEGIN');
     const { rows: [{ n }] } = await client.query('SELECT count(*)::int AS n FROM businesses');
     if (n > 0) throw new Error('The target database already has businesses. Restore only into a new, empty database.');
+    // Restore mark (migrations/089_admin_view_log.sql): lets this transaction, and only this one, copy back Super Admin
+    // view entries exactly as they were (older ones have no sign-in reference). The database itself refuses the mark
+    // unless it belongs to the current transaction and the database has no businesses yet.
+    await client.query('INSERT INTO backup_restore_marks (txid) VALUES (txid_current())');
     for (const table of TABLE_ORDER) {
       const data = backup.tables[table];
       if (!data) continue;
@@ -102,6 +106,7 @@ export async function restoreBackup(pool, backup) {
     for (const s of seqs) {
       await client.query(`SELECT setval($1, GREATEST((SELECT coalesce(max(${s.col}), 0) FROM ${s.tbl}), 1), (SELECT count(*) > 0 FROM ${s.tbl}))`, [s.seq]);
     }
+    await client.query('DELETE FROM backup_restore_marks WHERE txid = txid_current()');
     await client.query('COMMIT');
     return counts;
   } catch (err) {

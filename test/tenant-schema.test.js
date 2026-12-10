@@ -16,7 +16,7 @@ const CHILDREN = {
   page_files: ['version_id', 'page_versions'], landing_page_products: ['landing_page_id', 'landing_pages'], tracking_pixel_pages: ['tracking_pixel_id', 'tracking_pixels'],
   conversion_events: ['order_id', 'orders'], payment_webhook_events: ['order_id', 'orders'],
 };
-const PLATFORM = ['account_requests', 'admin_invites', 'audit_log', 'auth_attempts', 'backup_runs', 'businesses', 'email_verifications', 'infra_service_reminders',
+const PLATFORM = ['account_requests', 'admin_invites', 'audit_log', 'auth_attempts', 'backup_restore_marks', 'backup_runs', 'businesses', 'email_verifications', 'infra_service_reminders',
   'infra_service_renewals', 'infra_services', 'page_blobs', 'password_resets', 'platform_domain_reminders', 'platform_domains', 'platform_settings',
   'mobile_sessions', 'schema_migrations', 'signup_test_links', 'user_devices', 'user_sessions', 'users', 'worker_heartbeats'];
 
