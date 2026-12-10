@@ -1,5 +1,6 @@
 // Cloudy Command Center: connections (verified status and Cloudy's permission per connection), agents, pending
 // approvals, tasks, recent activity, headline numbers and the conversation where the owner instructs Cloudy.
+import { cloudyAllowance } from '../services/entitlements.js';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -28,7 +29,7 @@ export function directorRoutes({ pool, config }) {
     res.status(status).render('cloudy-director', {
       active: 'cloudy', connections, planned: PLANNED, pending, summary, activity, messages: messages.reverse(), running, error, notice, steps,
       agents: Object.entries(AGENTS).map(([k, a]) => ({ key: k, ...a, tools: tools.filter((t) => t.agent === k).map((t) => `${t.name} (${t.level})`), uses: agentUse.find((u) => u.agent === k)?.n ?? 0 })),
-      LEVELS, LEVEL_LABELS, isOwner: req.role === 'owner', engine: cloudyProvider(config),
+      LEVELS, LEVEL_LABELS, isOwner: req.role === 'owner', engine: cloudyProvider(config), cloudyToday: await cloudyAllowance(pool, req.business.id),
     });
   }
 

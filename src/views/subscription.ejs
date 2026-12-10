@@ -2,7 +2,7 @@
 <%- include('partials/nav', { active: 'subscription' }) %>
 <main class="narrow">
   <div class="page-head"><div><h1>Subscription</h1><p>Your Skyfly account for <%= business.name %>.</p></div></div>
-  <% const labels = { internal: 'Internal account', trial: 'Trial', active: 'Active', expired: 'Expired', locked: 'Locked' }; %>
+  <% const labels = { internal: 'Internal account', trial: 'Free trial', active: 'Active', expired: 'Expired', locked: 'Locked' }; %>
   <% const notes = {
        activated: ['ok', 'Payment confirmed by Paystack. Your plan is active.'],
        already_applied: ['ok', 'This payment was already confirmed. Your plan is active.'],
@@ -22,7 +22,7 @@
       <% if (business.subscription_status !== 'internal') { %>
       <dt>Monthly price</dt><dd><%= business.subscription_price_minor == null ? '—' : formatMoney(business.subscription_price_minor, business.subscription_currency) %></dd>
       <dt>Started</dt><dd><%= business.subscription_started_on || '—' %></dd>
-      <dt>Paid until</dt><dd data-paid-until><%= business.subscription_expires_on ? business.subscription_expires_on + ' (end of day, ' + business.timezone + ')' : 'No end date' %></dd>
+      <dt><%= business.subscription_status === 'trial' ? 'Last free day' : 'Paid until' %></dt><dd data-paid-until><%= business.subscription_expires_on ? business.subscription_expires_on + ' (end of day, ' + business.timezone + ')' : 'No end date' %></dd>
       <% } %>
     </dl>
   </div>

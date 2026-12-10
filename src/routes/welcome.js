@@ -6,6 +6,7 @@ import { PLANS } from '../lib/plans.js';
 import { canPayOnline, billingMode } from '../services/billing.js';
 import { cloudyReady } from '../services/cloudy.js';
 import { onboardingTurn } from '../services/mbOnboarding.js';
+import { cloudyAllowance } from '../services/entitlements.js';
 import { AnalystError } from '../services/analyst.js';
 import {
   STEPS, BUSINESS_TYPES, INDUSTRIES, GOALS, CHALLENGES, TEAM_LEVELS, WelcomeError, saveStep, completeWelcome, welcomeData, startWelcome, welcomeState, sendWelcomeDone,
@@ -23,7 +24,7 @@ export function welcomeRoutes({ pool, config }) {
     const current = STEPS.find((s) => s.key === step) ?? STEPS.find((s) => !data.done.has(s.key)) ?? STEPS.at(-1);
     res.status(status).render('welcome', {
       active: 'overview', STEPS, step: current, index: STEPS.indexOf(current), BUSINESS_TYPES, INDUSTRIES, GOALS, CHALLENGES, TEAM_LEVELS, PLANS,
-      ...data, error, values, wbase: base(req), aiOn: cloudyReady(config), payOn: canPayOnline(config, req.business), billingTest: billingMode(config) === 'test',
+      ...data, error, values, wbase: base(req), cloudyToday: await cloudyAllowance(pool, req.business.id), aiOn: cloudyReady(config), payOn: canPayOnline(config, req.business), billingTest: billingMode(config) === 'test',
     });
   };
 

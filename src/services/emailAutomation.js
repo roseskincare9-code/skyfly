@@ -9,6 +9,7 @@
 // Emails stuck in "sending" (the server stopped mid-send) are marked failed with
 // "outcome unknown" and are never retried automatically, so nobody gets two copies.
 import { logExpiredTestLinks } from './signupTestLinks.js';
+import { remindTrialOwners } from './entitlements.js';
 import { runAdMonitoring } from './analyst.js';
 import { singleRunner, JOB_LOCKS } from '../lib/singleRunner.js';
 import { decrypt } from '../lib/secrets.js';
@@ -365,6 +366,8 @@ export async function runEmailJobs(pool, config) {
   // Skyfly's own plan payments: pending ones asked again at Paystack; expiry alerts (14/7/3/0 days) to Super Admins.
   await reconcileBilling(pool, config).catch((err) => console.error('Plan payment reconciliation:', err.message));
   await remindSubscriptions(pool, config).catch((err) => console.error('Subscription reminders:', err.message));
+  // Free trials: the owner is emailed 7 and 3 days before the last day and on it (services/entitlements.js).
+  await remindTrialOwners(pool, config).catch((err) => console.error('Trial reminders:', err.message));
   // One-time test registration links that expired unused: written to the audit log once.
   await logExpiredTestLinks(pool).catch((err) => console.error('Test registration links:', err.message));
   // Online payments still pending after 10 minutes: asked again at Stripe / PayPal (server to server).

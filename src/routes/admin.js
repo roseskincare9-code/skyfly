@@ -16,6 +16,7 @@ import { asyncHandler } from '../lib/http.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
 import { PLANS } from '../lib/plans.js';
 import { subscriptionAlerts, verifyReference, billingReady, BillingError, payCurrencies } from '../services/billing.js';
+import { TRIAL, LIMIT_KEYS, CLOUDY_DAILY_DEFAULTS, VERIFICATION_LABELS } from '../services/entitlements.js';
 import { planLimit, belongsElsewhere, ONE_BUSINESS_MESSAGE } from '../services/tenancy.js';
 import { CATEGORIES, FREQUENCIES, PAYMENT_STATUSES, PAYMENT_METHODS, listServices, serviceSummary, serviceDomain, paymentProblem, remindInfra, recordBackupRun, backupHealth, totals as infraTotals, monthlyMinor } from '../services/infra.js';
 import { signupNeedsSender, signupBlockers } from './auth.js';
@@ -215,6 +216,9 @@ export function adminLoginRoutes({ pool, config = {} }) {
   return router;
 }
 
+// Longest free trial a Super Admin can set for self sign-ups (Platform settings).
+export const MAX_TRIAL_DAYS = 365;
+
 export function adminRoutes({ pool, config, load = null }) {
   const router = Router();
   const isAdmin = async (userId) => Boolean(userId && (await pool.query('SELECT is_platform_admin FROM users WHERE id = $1', [userId])).rows[0]?.is_platform_admin);
@@ -280,7 +284,16 @@ export function adminRoutes({ pool, config, load = null }) {
     const backupAgeHours = lastBackupAt ? Math.round((Date.now() - new Date(lastBackupAt)) / 36e5) : null;
     const backupAlerts = backups.lastOk ? backups.alerts : backups.alerts.filter((a) => !a.startsWith('No successful backup'));
     const subAlerts = await subscriptionAlerts(pool);
-    res.render('admin/index', { subAlerts, businesses, counts, plans, platform, mrr, overdue, infraAlerts, backupAlerts, lastBackupAt, backupAgeHours, soon, domainAlerts, SUBSCRIPTION_LABELS, notice: req.query.done === 'created' ? 'Client business created.' : null });
+    // Newest registrations (self-service and created by a Super Admin): last 30 days, newest first.
+    const { rows: registrations } = await pool.query(
+      `SELECT b.id, b.name, b.created_at, b.subscription_status, b.subscription_started_on, b.subscription_expires_on, b.verification_status,
+              (now() AT TIME ZONE b.timezone)::date::text AS local_today, b.timezone,
+              u.email AS owner_email, u.email_verified_at, u.must_verify, u.disabled_at,
+              EXISTS (SELECT 1 FROM audit_log a WHERE a.business_id = b.id AND a.action = 'business.created' AND a.details->>'via' = 'signup') AS self_service
+         FROM businesses b LEFT JOIN users u ON u.id = b.owner_id
+        WHERE b.created_at > now() - interval '30 days'
+        ORDER BY b.created_at DESC LIMIT 50`);
+    res.render('admin/index', { registrations: registrations.map((r) => ({ ...r, sub: subscriptionState(r) })), VERIFICATION_LABELS, subAlerts, businesses, counts, plans, platform, mrr, overdue, infraAlerts, backupAlerts, lastBackupAt, backupAgeHours, soon, domainAlerts, SUBSCRIPTION_LABELS, notice: req.query.done === 'created' ? 'Client business created.' : null });
   }));
 
   router.get('/admin/businesses/new', (req, res) => {
@@ -997,7 +1010,7 @@ export function adminRoutes({ pool, config, load = null }) {
     res.set('Cache-Control', 'no-store');
     return res.status(status).render('admin/settings', { settings: await platformSettings(pool), notice, error, signupNeedsSender: signupNeedsSender(config),
       signupBlockers: signupBlockers(config), launch: launchState(), testLinks: await recentTestLinks(pool), newTestLink,
-      approvalRequired: Boolean(config.requireRegistrationApproval), lastSave: saved ?? null });
+      approvalRequired: Boolean(config.requireRegistrationApproval), lastSave: saved ?? null, MAX_TRIAL_DAYS, TRIAL, CLOUDY_DAILY_DEFAULTS });
   };
   router.get('/admin/settings', asyncHandler(async (req, res) => {
     const notices = { revoked: 'Test registration link revoked.', not_revoked: 'That link could not be revoked (already used, expired or revoked).', reg_opened: 'Public registration is open.', reg_closed: 'Public registration is closed.' };
@@ -1039,8 +1052,8 @@ export function adminRoutes({ pool, config, load = null }) {
   }));
   router.post('/admin/settings', asyncHandler(async (req, res) => {
     const trialDays = Number(req.body.trial_days);
-    if (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > 90) {
-      return settingsPage(res, { status: 400, error: 'Trial days must be a whole number from 0 to 90. Nothing was saved.' });
+    if (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > MAX_TRIAL_DAYS) {
+      return settingsPage(res, { status: 400, error: `Trial days must be a whole number from 0 to ${MAX_TRIAL_DAYS}. Nothing was saved.` });
     }
     const signup = req.body.client_signup === 'open' ? 'open' : 'invite_only';
     if (signup === 'open' && signupBlockers(config).length) {
@@ -1048,9 +1061,10 @@ export function adminRoutes({ pool, config, load = null }) {
     }
     // Plan entitlements: blank = no plan-specific limit. Everything is checked before anything is saved.
     const limits = {};
-    for (const plan of Object.keys(PLANS)) {
+    // The free trial has its own limits ("trial"), used while a business is on its free trial.
+    for (const plan of [TRIAL, ...Object.keys(PLANS)]) {
       limits[plan] = {};
-      for (const key of ['landing_pages', 'team_members']) {
+      for (const key of LIMIT_KEYS) {
         const raw = String(req.body[`limit_${plan}_${key}`] ?? '').trim();
         if (raw === '') continue;
         const n = Number(raw);

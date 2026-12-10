@@ -37,16 +37,19 @@ try {
     await shot(anon, '1-super-admin');
     return anon.url();
   });
-  if ((await (await fetch(`${SKYFLY}/signup`)).text()).includes('data-owner-signup')) await step('2. /signup (no invitation needed): Full name, Business name, Email address, Phone number, Password, Confirm password, "Create Business Account"', async () => {
+  if ((await (await fetch(`${SKYFLY}/signup`)).text()).includes('data-owner-signup')) await step('2. /signup (no invitation needed): Full name, Business name, Email address, Password, Confirm password, "Create Business Account" (no phone)', async () => {
     await anon.goto(`${SKYFLY}/signup`);
-    for (const s of ['#name', '#business_name', '#email', '#phone', '#password', '#confirm']) assert(await anon.locator(`[data-owner-signup] ${s}`).count() === 1, `missing ${s}`);
+    for (const s of ['#name', '#business_name', '#email', '#password', '#confirm']) assert(await anon.locator(`[data-owner-signup] ${s}`).count() === 1, `missing ${s}`);
+    assert(await anon.locator('[data-owner-signup] #phone').count() === 0, 'no phone field');
     assert((await anon.textContent('[data-owner-signup] button[type=submit]')).trim() === 'Create Business Account', 'button text');
     await shot(anon, '2-signup');
   });
-  await step('3. /login: Email address, Password, "Sign In", "Forgot Password?"', async () => {
+  await step('3. /login: Email address, Password (Show/Hide), "Remember my session", "Log In", "Forgot Password?"', async () => {
     await anon.goto(`${SKYFLY}/login`);
     assert(await anon.locator('[data-owner-login] #email').count() === 1 && await anon.locator('[data-owner-login] #password').count() === 1, 'fields');
-    assert((await anon.textContent('[data-owner-login] button[type=submit]')).trim() === 'Sign In', 'button text');
+    assert((await anon.textContent('[data-owner-login] button[type=submit]')).trim() === 'Log In', 'button text');
+    assert(await anon.locator('[data-owner-login] [data-toggle-password="password"]').count() === 1, 'show/hide');
+    assert(await anon.locator('[data-owner-login] #remember').count() === 1, 'remember my session');
     assert(await anon.locator('a[href="/forgot-password"]').count() === 1, 'no Forgot Password link');
     await shot(anon, '3-login');
   });
@@ -68,7 +71,7 @@ try {
   if (regOpen) await step('5. A new owner registers on /signup and lands in their OWN new business (not Larose)', async () => {
     await owner.goto(`${SKYFLY}/signup`);
     await owner.fill('#name', 'Signup Test Owner'); await owner.fill('#business_name', BUSINESS);
-    await owner.fill('#email', EMAIL); await owner.fill('#phone', '+234 800 000 0000'); await owner.fill('#password', PASSWORD); await owner.fill('#confirm', PASSWORD); await owner.check('#accept_terms');
+    await owner.fill('#email', EMAIL); await owner.fill('#password', PASSWORD); await owner.fill('#confirm', PASSWORD); await owner.check('#accept_terms');
     await Promise.all([owner.waitForURL(/\/(businesses\/\d+|verify-email)$/, { waitUntil: 'load' }), owner.click('[data-owner-signup] button[type=submit]')]);
     if (owner.url().endsWith('/verify-email')) return 'email confirmation required (sender configured) — confirm via the emailed link';
     biz = owner.url().match(/\/businesses\/(\d+)$/)[1];

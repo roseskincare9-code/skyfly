@@ -9,6 +9,7 @@
 //               account settings are NEVER executed by a tool: they are prepared and the owner approves them in Skyfly.
 //   activity  → every tool use is logged (cloudy_activity) with its outcome; refusals are logged too.
 // Every tool reads and writes ONLY the business in ctx.businessId (loaded by ID, never from tool arguments).
+import { withCloudyMessage } from './entitlements.js';
 import { cloudyProvider, CloudyError } from './cloudy.js';
 import { performance, listConnections } from './metaAds.js';
 import { metaLoginReady } from './metaLogin.js';
@@ -527,45 +528,47 @@ export async function direct(pool, config, { businessId, userId, message }) {
   if (!provider) throw new CloudyError('Cloudy is not switched on yet: the server has no AI key.', 409);
   const q = str(message, 3000);
   if (!q) throw new CloudyError('Type an instruction for Cloudy.');
-  const ctx = { pool, config, businessId, userId, source: 'chat' };
-  const b = await one(pool, 'SELECT name, currency, timezone FROM businesses WHERE id = $1', [businessId]);
-  const connections = await connectorStatuses(pool, businessId, config);
-  const system = `${DIRECTOR_RULES}\n\nBusiness: ${b.name} (currency ${b.currency}, time zone ${b.timezone}). Today: ${new Date().toISOString().slice(0, 10)}.\nConnections now: ${JSON.stringify(connections.map((c) => ({ key: c.key, name: c.name, status: c.status, permission: c.level })))}\nNot available yet: ${PLANNED.map((p) => p.name).join(', ')}.`;
-  const tools = TOOLS;
-  const { rows: history } = await pool.query("SELECT role, content FROM ad_messages WHERE business_id = $1 AND topic = 'director' ORDER BY id DESC LIMIT 8", [businessId]);
-  const past = history.reverse().map((m) => ({ role: m.role, content: m.content }));
-  const steps = [];
-  let answer = '';
-  if (provider === 'claude') {
-    const messages = [...past, { role: 'user', content: q }];
-    const spec = tools.map((t) => ({ name: t.name, description: `[${t.level} · ${AGENTS[t.agent].name}] ${t.description}`, input_schema: t.inputSchema }));
-    for (let round = 0; round < MAX_ROUNDS; round += 1) {
-      const r = await claudeRound(config, { system, messages, tools: spec });
-      if (!r.calls.length) { answer = r.text; break; }
-      messages.push({ role: 'assistant', content: r.content });
-      const results = [];
-      for (const c of r.calls) {
-        const out = await callTool(ctx, c.name, c.args);
-        steps.push({ tool: c.name, agent: TOOL_MAP[c.name]?.agent ?? 'cloudy', ok: out.ok, note: out.ok ? out.result?.summary ?? null : out.error });
-        results.push({ type: 'tool_result', tool_use_id: c.id, content: resultText(out), ...(out.ok ? {} : { is_error: true }) });
+  return withCloudyMessage(pool, { businessId, userId, source: 'director' }, (m, st) => new CloudyError(m, st), async () => {
+    const ctx = { pool, config, businessId, userId, source: 'chat' };
+    const b = await one(pool, 'SELECT name, currency, timezone FROM businesses WHERE id = $1', [businessId]);
+    const connections = await connectorStatuses(pool, businessId, config);
+    const system = `${DIRECTOR_RULES}\n\nBusiness: ${b.name} (currency ${b.currency}, time zone ${b.timezone}). Today: ${new Date().toISOString().slice(0, 10)}.\nConnections now: ${JSON.stringify(connections.map((c) => ({ key: c.key, name: c.name, status: c.status, permission: c.level })))}\nNot available yet: ${PLANNED.map((p) => p.name).join(', ')}.`;
+    const tools = TOOLS;
+    const { rows: history } = await pool.query("SELECT role, content FROM ad_messages WHERE business_id = $1 AND topic = 'director' ORDER BY id DESC LIMIT 8", [businessId]);
+    const past = history.reverse().map((m) => ({ role: m.role, content: m.content }));
+    const steps = [];
+    let answer = '';
+    if (provider === 'claude') {
+      const messages = [...past, { role: 'user', content: q }];
+      const spec = tools.map((t) => ({ name: t.name, description: `[${t.level} · ${AGENTS[t.agent].name}] ${t.description}`, input_schema: t.inputSchema }));
+      for (let round = 0; round < MAX_ROUNDS; round += 1) {
+        const r = await claudeRound(config, { system, messages, tools: spec });
+        if (!r.calls.length) { answer = r.text; break; }
+        messages.push({ role: 'assistant', content: r.content });
+        const results = [];
+        for (const c of r.calls) {
+          const out = await callTool(ctx, c.name, c.args);
+          steps.push({ tool: c.name, agent: TOOL_MAP[c.name]?.agent ?? 'cloudy', ok: out.ok, note: out.ok ? out.result?.summary ?? null : out.error });
+          results.push({ type: 'tool_result', tool_use_id: c.id, content: resultText(out), ...(out.ok ? {} : { is_error: true }) });
+        }
+        messages.push({ role: 'user', content: results });
       }
-      messages.push({ role: 'user', content: results });
-    }
-  } else {
-    const input = [...past, { role: 'user', content: q }];
-    const spec = tools.map((t) => ({ type: 'function', name: t.name, description: `[${t.level} · ${AGENTS[t.agent].name}] ${t.description}`, parameters: t.inputSchema, strict: false }));
-    for (let round = 0; round < MAX_ROUNDS; round += 1) {
-      const r = await openaiRound(config, { system, input, tools: spec });
-      if (!r.calls.length) { answer = r.text; break; }
-      input.push(...r.output);
-      for (const c of r.calls) {
-        const out = await callTool(ctx, c.name, c.args);
-        steps.push({ tool: c.name, agent: TOOL_MAP[c.name]?.agent ?? 'cloudy', ok: out.ok, note: out.ok ? out.result?.summary ?? null : out.error });
-        input.push({ type: 'function_call_output', call_id: c.id, output: resultText(out) });
+    } else {
+      const input = [...past, { role: 'user', content: q }];
+      const spec = tools.map((t) => ({ type: 'function', name: t.name, description: `[${t.level} · ${AGENTS[t.agent].name}] ${t.description}`, parameters: t.inputSchema, strict: false }));
+      for (let round = 0; round < MAX_ROUNDS; round += 1) {
+        const r = await openaiRound(config, { system, input, tools: spec });
+        if (!r.calls.length) { answer = r.text; break; }
+        input.push(...r.output);
+        for (const c of r.calls) {
+          const out = await callTool(ctx, c.name, c.args);
+          steps.push({ tool: c.name, agent: TOOL_MAP[c.name]?.agent ?? 'cloudy', ok: out.ok, note: out.ok ? out.result?.summary ?? null : out.error });
+          input.push({ type: 'function_call_output', call_id: c.id, output: resultText(out) });
+        }
       }
     }
-  }
-  if (!answer) answer = steps.length ? `I used ${steps.length} tool(s) but did not finish within ${MAX_ROUNDS} rounds. Ask a narrower question.` : 'No answer was returned; nothing was done.';
-  await pool.query("INSERT INTO ad_messages (business_id, user_id, role, content, topic) VALUES ($1, $2, 'user', $3, 'director'), ($1, NULL, 'assistant', $4, 'director')", [businessId, userId, q, answer]);
-  return { answer, steps };
+    if (!answer) answer = steps.length ? `I used ${steps.length} tool(s) but did not finish within ${MAX_ROUNDS} rounds. Ask a narrower question.` : 'No answer was returned; nothing was done.';
+    await pool.query("INSERT INTO ad_messages (business_id, user_id, role, content, topic) VALUES ($1, $2, 'user', $3, 'director'), ($1, NULL, 'assistant', $4, 'director')", [businessId, userId, q, answer]);
+    return { answer, steps };
+  });
 }

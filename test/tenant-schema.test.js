@@ -8,7 +8,7 @@ import { setup, resetDatabase } from './helpers.js';
 
 const BUSINESS_OWNED = ['ad_action_log', 'ad_alerts', 'ad_analyses', 'ad_builds', 'ad_connections', 'ad_creatives', 'ad_items', 'ad_messages', 'ad_monitor_settings', 'ad_onboarding', 'business_onboarding', 'business_branding', 'ad_finance_allocations', 'ad_finance_templates', 'ad_finance_viewers', 'ad_profiles', 'additional_pixels', 'api_keys', 'research_reports', 'audience_plans', 'campaign_strategies', 'cloudy_permissions', 'cloudy_activity', 'cloudy_tasks', 'business_invites', 'business_members', 'checkout_sessions', 'email_automation_steps', 'email_automations',
   'email_contacts', 'email_messages', 'email_settings', 'email_templates', 'landing_pages', 'meta_oauth_grants', 'meta_oauth_states', 'orders', 'payment_connections', 'payment_oauth_states',
-  'payment_transactions', 'pixel_settings', 'products', 'sheet_connections', 'sheet_recoveries', 'stripe_link_payments', 'stripe_link_webhooks', 'subscription_payments', 'subscription_reminders', 'tracking_pixels', 'wa_leads',
+  'payment_transactions', 'pixel_settings', 'products', 'sheet_connections', 'sheet_recoveries', 'stripe_link_payments', 'stripe_link_webhooks', 'subscription_payments', 'subscription_reminders', 'tracking_pixels', 'trial_reminders', 'cloudy_usage', 'wa_leads',
   'wordpress_connections', 'wordpress_changes', 'telegram_connections', 'telegram_chats', 'telegram_messages', 'video_concepts', 'video_jobs'];
 // child table → [column, parent table]
 const CHILDREN = {

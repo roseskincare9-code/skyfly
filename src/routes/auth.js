@@ -4,7 +4,7 @@ import { hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
 import { ensureLaroseForOwner, E2E_EMAIL_LIKE } from '../services/setup.js';
 import { requestResetEmail, findReset, completeReset, sendPasswordChanged } from '../services/passwordReset.js';
-import { platformSettings, findInvite, acceptInvite, inviteProblem, INVITE_PROBLEMS, createBusiness, ONE_BUSINESS_MESSAGE } from '../services/tenancy.js';
+import { platformSettings, findInvite, acceptInvite, inviteProblem, INVITE_PROBLEMS, createBusiness, ONE_BUSINESS_MESSAGE, validTimezone, DEFAULT_TIMEZONE } from '../services/tenancy.js';
 import { slugify } from '../lib/auth.js';
 import { senderReady, needsVerification, sendVerification, useVerification, markVerified } from '../services/emailVerification.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
@@ -43,6 +43,15 @@ export async function registrationOpen(pool, config) {
   if (config.requireRegistrationApproval && !(st.registrationApproved && st.clientSignup === 'open')) return false;
   if (!config.signupFirstOnly) return !signupBlockers(config).length;
   return st.clientSignup === 'open' && !signupBlockers(config).length;
+}
+
+// "Remember my session": the sign-in lasts REMEMBER_DAYS on this device. Without it, the cookie ends when the
+// browser closes (the server-side session also ends after a day without use). Either way the session can be
+// ended at any time by "Log out", a password change or a password reset.
+export const REMEMBER_DAYS = 30;
+export function rememberSession(req, remember) {
+  if (remember) req.session.cookie.maxAge = REMEMBER_DAYS * 864e5;
+  else req.session.cookie.expires = false;
 }
 
 export function authRoutes({ pool, config }) {
@@ -126,7 +135,7 @@ export function authRoutes({ pool, config }) {
   // The sign-in page; the bot check is shown only after repeated wrong passwords (see accountSecurity.js).
   const loginPage = async (res, { status = 200, error = null, notice = null, challenge = false } = {}) => {
     if (challenge) allowTurnstile(res);
-    return res.status(status).render('login', { error, notice, allowSignup: await signupOpen(), turnstileSiteKey: challenge ? config.turnstile?.siteKey ?? null : null });
+    return res.status(status).render('login', { error, notice, rememberDays: REMEMBER_DAYS, allowSignup: await signupOpen(), turnstileSiteKey: challenge ? config.turnstile?.siteKey ?? null : null });
   };
   router.get('/login', async (req, res, next) => {
     if (req.session.userId && await signedIn(req, res, 'login').catch(next)) return;
@@ -170,10 +179,12 @@ export function authRoutes({ pool, config }) {
       // A browser this account has not used before: the account's email is told (security notice).
       await noteSignIn(pool, config, req, res, user, base(req)).catch((err) => console.error('Sign-in device check failed:', err.message));
       const returnTo = /^\/invite\/[A-Za-z0-9_-]+$/.test(req.session.returnTo ?? '') ? req.session.returnTo : '/';
+      const remember = req.body.remember === '1' || req.body.remember === 'on';
       req.session.regenerate((err) => {
         if (err) return next(err);
         req.session.userId = user.id;
-        audit(pool, req, { action: 'login.succeeded' }).then(() => res.redirect(returnTo), next);
+        rememberSession(req, remember);
+        audit(pool, req, { action: 'login.succeeded', details: { remember } }).then(() => res.redirect(returnTo), next);
       });
     } catch (err) {
       next(err);
@@ -313,7 +324,7 @@ export function authRoutes({ pool, config }) {
         testLink = true;
       }
       if (config.turnstile) allowTurnstile(res);
-      res.render('signup', { error: null, values: {}, trialDays: (await platformSettings(pool)).trialDays, askBusiness: await businessWithSignup(), turnstileSiteKey: config.turnstile?.siteKey ?? null, testLink });
+      res.render('signup', { confirmsEmail: senderReady(config), error: null, values: {}, trialDays: (await platformSettings(pool)).trialDays, askBusiness: await businessWithSignup(), turnstileSiteKey: config.turnstile?.siteKey ?? null, testLink });
     } catch (err) {
       next(err);
     }
@@ -333,11 +344,12 @@ export function authRoutes({ pool, config }) {
       const askBusiness = await businessWithSignup();
       if (config.turnstile) allowTurnstile(res);
       const trialDays = (await platformSettings(pool)).trialDays;
-      const again = (status, error) => res.status(status).render('signup', { trialDays, turnstileSiteKey: config.turnstile?.siteKey ?? null, error, testLink: Boolean(testHash), values: { name, email, phone: phoneInput, business_name: businessName, accept_terms: req.body.accept_terms === 'on' }, askBusiness });
+      const again = (status, error) => res.status(status).render('signup', { confirmsEmail: senderReady(config), trialDays, turnstileSiteKey: config.turnstile?.siteKey ?? null, error, testLink: Boolean(testHash), values: { name, email, phone: phoneInput, business_name: businessName, accept_terms: req.body.accept_terms === 'on' }, askBusiness });
       if (!validSignup({ name, email, password })) return again(400, 'Enter your full name, a valid email and a password of at least 10 characters.');
       if (password !== String(req.body.confirm || '')) return again(400, 'The two passwords are not the same.');
       if (askBusiness && !slugify(businessName)) return again(400, 'Enter your business name (letters or numbers).');
-      if (askBusiness && !phone) return again(400, 'Enter a valid phone number (7 to 15 digits, for example +234 803 123 4567).');
+      // The phone / WhatsApp number is optional (never required to register); checked only when given.
+      if (askBusiness && phoneInput && !phone) return again(400, 'Check the phone number (7 to 15 digits, with the country code, for example +44 7700 900123), or leave it empty.');
       // Public registration: the Terms and Privacy Policy must be accepted (recorded with their version).
       const acceptedTerms = req.body.accept_terms === 'on';
       if (askBusiness && !acceptedTerms) return again(400, 'Please read and accept the Terms of Service and Privacy Policy to create your account.');
@@ -378,8 +390,10 @@ export function authRoutes({ pool, config }) {
       let to = '/';
       if (askBusiness) {
         const settings = await platformSettings(pool);
-        const b = await createBusiness(pool, { userId: user.id, name: businessName, slug: slugify(businessName), trialDays: settings.trialDays });
-        await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'business.created', businessId: b.id, details: { status: b.status, via: 'signup' } });
+        // The business starts in the owner's own time zone (from the browser; any country), so trial dates are theirs.
+        const timezone = await validTimezone(pool, req.body.timezone) ?? DEFAULT_TIMEZONE;
+        const b = await createBusiness(pool, { userId: user.id, name: businessName, slug: slugify(businessName), trialDays: settings.trialDays, timezone });
+        await audit(pool, { session: { userId: user.id }, ip: req.ip }, { action: 'business.created', businessId: b.id, details: { status: b.status, via: 'signup', trialDays: settings.trialDays, timezone } });
         await startWelcome(pool, b.id); // guided setup (/welcome) for the new business
         to = `/businesses/${b.id}/welcome`;
       }
@@ -481,7 +495,13 @@ export function authRoutes({ pool, config }) {
       if (!userId) return res.status(410).render('error', { message: 'This confirmation link is not valid any more (it works once, for 48 hours). Sign in to get a new one.' });
       await audit(pool, { session: { userId }, ip: req.ip }, { action: 'email.verified' });
       await sendWelcomeOnce(pool, config, userId, base(req));
-      res.redirect(req.session.userId === userId ? '/' : '/login');
+      if (req.session.userId !== userId) return res.redirect('/login');
+      // A new owner goes straight on to the guided setup with Cloudy (their own business only, unfinished setup).
+      const { rows: [own] } = await pool.query(
+        `SELECT b.id FROM business_members m JOIN businesses b ON b.id = m.business_id
+           JOIN business_onboarding o ON o.business_id = b.id AND o.completed_at IS NULL
+          WHERE m.user_id = $1 AND m.role = 'owner' ORDER BY b.created_at LIMIT 1`, [userId]);
+      res.redirect(own ? `/businesses/${own.id}/welcome` : '/');
     } catch (err) { next(err); }
   });
 

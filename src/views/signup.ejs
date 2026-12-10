@@ -1,13 +1,13 @@
-<%- include('partials/head', { title: 'Create a business account' }) %>
+<%- include('partials/head', { title: 'Create an account' }) %>
 <main class="narrow auth">
-  <a class="auth-brand" href="/signup"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
+  <a class="auth-brand" href="/"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
   <div class="card" data-owner-signup>
     <h1>Create your business account</h1>
     <% if (typeof testLink !== 'undefined' && testLink) { %><p class="warn-box" data-test-registration>One-time test registration link: registration is not open to the public yet. Everything works as for a real customer (security check, email confirmation, guided setup). This link works for one account only.</p><% } %>
-    <p class="muted" style="margin-top:0">Your own private Skyfly workspace for your business.</p>
+    <p class="muted" style="margin-top:0">Your own private Skyfly workspace, for businesses in any country. Only you and the team you invite can see it.</p>
     <% if (askBusiness && typeof trialDays !== 'undefined') { %><p style="font-size:14px" data-signup-free><%- include('partials/free-start', { trialDays }) %></p><% } %>
     <% if (error) { %><p class="error" role="alert"><%= error %></p><% } %>
-    <form method="post" action="/signup">
+    <form method="post" action="/signup" data-signup-form>
       <%- include("partials/csrf") %>
       <label for="name">Full name</label>
       <input id="name" name="name" autocomplete="name" required maxlength="200" value="<%= values.name || '' %>">
@@ -16,20 +16,24 @@
       <input id="business_name" name="business_name" autocomplete="organization" required maxlength="100" value="<%= values.business_name || '' %>">
       <% } %>
       <label for="email">Email address</label>
-      <input id="email" name="email" type="email" autocomplete="email" required value="<%= values.email || '' %>">
-      <% if (askBusiness) { %>
-      <label for="phone">Phone number</label>
-      <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" placeholder="+234 803 123 4567" value="<%= values.phone || '' %>">
-      <% } %>
+      <input id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required value="<%= values.email || '' %>">
       <label for="password">Password (at least 10 characters)</label>
-      <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+      <div class="pw-field">
+        <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+        <button type="button" class="pw-toggle" data-toggle-password="password" aria-pressed="false" aria-label="Show password">Show</button>
+      </div>
       <label for="confirm">Confirm password</label>
-      <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="10" required>
+      <div class="pw-field">
+        <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="10" required>
+        <button type="button" class="pw-toggle" data-toggle-password="confirm" aria-pressed="false" aria-label="Show password">Show</button>
+      </div>
       <% if (askBusiness) { %>
-      <label class="check" for="accept_terms" style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-weight:normal">
+      <label class="check" for="accept_terms" style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;font-weight:normal;color:var(--text)">
         <input id="accept_terms" name="accept_terms" type="checkbox" required <%= values.accept_terms ? 'checked' : '' %> style="width:auto;margin-top:3px">
-        <span>I have read and accept the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+        <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
       </label>
+      <%# The browser's time zone (filled by /static/auth.js), so the business's dates are the owner's own. %>
+      <input type="hidden" name="timezone" value="" data-detect-timezone>
       <% } %>
       <%# Left empty by people (hidden from view and from screen readers); automated sign-ups fill it in. %>
       <div aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden">
@@ -41,7 +45,10 @@
       <% } %>
       <button type="submit"><%= askBusiness ? 'Create Business Account' : 'Create account' %></button>
     </form>
-    <p class="muted">Already registered? <a href="/login">Sign in</a></p>
+    <p class="muted" style="font-size:13px;margin:12px 0 0" data-signup-needs><% if (typeof confirmsEmail !== 'undefined' && confirmsEmail) { %>We will email you a link to confirm your address before your workspace opens. <% } %>No payment details, ID documents or phone number are needed.</p>
+    <p class="assist" data-onboarding-help>Need help setting up your business? <a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-whatsapp>Speak with our onboarding team on WhatsApp (<%= SUPPORT.whatsappDisplay %>)</a>. Optional: you can complete everything on your own.</p>
+    <p class="auth-alt">Already have an account? <a href="/login"><strong>Log in.</strong></a></p>
   </div>
 </main>
+<script src="/static/auth.js" defer></script>
 </body></html>

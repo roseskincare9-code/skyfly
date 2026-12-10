@@ -1,4 +1,5 @@
-import { platformSettings, planLimit } from '../services/tenancy.js';
+import { platformSettings } from '../services/tenancy.js';
+import { limitFor } from '../services/entitlements.js';
 // Team members of one business: invite by email (a one-time link), change roles, remove.
 import { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
@@ -77,12 +78,13 @@ export function teamRoutes({ pool, config }) {
     const f = readInvite(req.body);
     if (f.errors.length) return render(req, res, { error: f.errors.join(' '), status: 400 });
     // The plan's team size (members + pending invitations), when the Super Admin has set one.
-    const max = planLimit(await platformSettings(pool), req.business.plan, 'team_members');
+    // The free trial's limit while on a trial, else the plan's (services/entitlements.js).
+    const max = limitFor(await platformSettings(pool), req.business, 'team_members');
     if (max !== null) {
       const { rows: [n] } = await pool.query(
         `SELECT (SELECT count(*) FROM business_members WHERE business_id = $1)
               + (SELECT count(*) FROM business_invites WHERE business_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()) AS used`, [req.business.id]);
-      if (Number(n.used) >= max) return render(req, res, { error: `Your plan includes up to ${max} team member${max === 1 ? '' : 's'} (including you and pending invitations). Remove someone or ask Skyfly about upgrading.`, status: 403 });
+      if (Number(n.used) >= max) return render(req, res, { error: `Your plan includes up to ${max} team member${max === 1 ? '' : 's'} (including you and pending invitations). Remove someone or choose a plan with a larger team.`, status: 403 });
     }
     const result = await inviteOrAdd(pool, req, config, { businessId: req.business.id, email: f.email, role: f.role });
     if (result.alreadyMember) return render(req, res, { error: `${f.email} is already in this business as ${ROLE_LABELS[result.alreadyMember]}. Change their role under Team.`, status: 409 });

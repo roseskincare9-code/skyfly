@@ -8,6 +8,7 @@
     <% STEPS.forEach((s, i) => { %><li class="<%= s.key === step.key ? 'on' : done.has(s.key) ? 'ok' : '' %>"><a href="<%= wbase %>?step=<%= s.key %>" data-step-link="<%= s.key %>"><%= done.has(s.key) ? '✓' : i + 1 %><span> <%= s.title %></span></a></li><% }) %>
   </ol>
   <% if (error) { %><div class="error" role="alert" data-error><%= error %></div><% } %>
+  <% if (step.key !== 'done') { %><p class="muted" style="font-size:14px" data-onboarding-help>Need help setting up your business? <a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-whatsapp>Speak with our onboarding team on WhatsApp (<%= SUPPORT.whatsappDisplay %>)</a>. Optional: every step can be done on your own.</p><% } %>
   <% const v = (k, d = '') => (values && values[k] != null ? values[k] : d); const P = mb.profile || {}; const W = welcome || {}; %>
 
   <% if (step.key === 'business') { %>
@@ -48,6 +49,7 @@
         <label for="message"><%= messages.length ? 'Your answer' : 'Start: what do you sell, to whom, and at what price?' %></label>
         <textarea id="message" name="message" rows="3" maxlength="2000" required placeholder="We sell skincare sets in Lagos and Abuja, ₦15,000–₦40,000, mostly to women 25–40. Customers pay on delivery."></textarea>
         <button class="btn secondary" type="submit">Send to Cloudy</button>
+        <% if (typeof cloudyToday !== 'undefined' && cloudyToday && cloudyToday.limit !== null) { %><p class="muted" style="font-size:13px;margin:6px 0 0" data-cloudy-allowance data-left="<%= cloudyToday.left %>"><%= cloudyToday.left %> of <%= cloudyToday.limit %> Cloudy messages left for this business (rolling 24 hours).</p><% } %>
       </form>
     <% } else { %><p class="warn-box" data-ai-off>Cloudy's conversation is not switched on on this server. You can fill in the same profile in <a href="/businesses/<%= business.id %>/media-buyer?tab=settings#profile">AI Media Buyer → Advertising Settings</a>.</p><% } %>
     <form method="post" action="<%= wbase %>/cloudy" style="margin-top:12px"><%- include('partials/csrf') %><button class="btn wz-next" type="submit"><%= mb.complete ? 'Continue' : 'Continue (finish this later)' %></button></form>

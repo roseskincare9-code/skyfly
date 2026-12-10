@@ -42,9 +42,17 @@ test('open: the self-service button is "Create Your Free Business Account" and o
   assert.match(section(home), /<a class="btn" href="\/signup" data-start-signup data-open="yes">Create Your Free Business Account<\/a>/);
   assert.match(home, /data-home-signup data-open="yes"[^>]*>Create Your Free Business Account</);
   const form = await request(app).get('/signup').expect(200);
-  for (const field of ['name', 'business_name', 'email', 'phone', 'password', 'confirm', 'accept_terms']) assert.match(form.text, new RegExp(`name="${field}"`), field);
+  for (const field of ['name', 'business_name', 'email', 'password', 'confirm', 'accept_terms']) assert.match(form.text, new RegExp(`name="${field}"`), field);
+  assert.doesNotMatch(form.text, /name="phone"/, 'no phone or WhatsApp number is asked for');
+  // Exactly the approved registration details; the rest is hidden (CSRF token, time zone, bot trap, bot check).
+  const fields = [...new Set([...form.text.matchAll(/<(?:input|select|textarea)\b[^>]*\bname="([^"]+)"/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(fields, ['_csrf', 'accept_terms', 'business_name', 'confirm', 'email', 'name', 'password', 'timezone', 'website'].sort());
+  // The home page describes the same details: never that a phone number is needed.
+  const steps = (home.match(/<ol class="steps">([\s\S]*?)<\/ol>/) || [])[1] || '';
+  assert.match(steps, /with your name, business name, email address and a password, then confirm your email address/);
+  assert.doesNotMatch(home, /phone number|email, phone|phone and a password|WhatsApp number/i, 'the home page does not ask for a phone number');
   assert.match(form.text, /class="cf-turnstile"/, 'the bot check');
-  assert.match(form.text, /data-signup-free[\s\S]*7-day free trial/);
+  assert.match(form.text, /data-signup-free[\s\S]*90-day free trial/, "the default free access is 90 days");
   await closed();
 });
 

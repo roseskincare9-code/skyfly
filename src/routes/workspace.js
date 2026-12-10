@@ -25,6 +25,7 @@ import { teamRoutes } from './team.js';
 import { mediaBuyerRoutes } from './mediaBuyer.js';
 import { adFinanceRoutes } from './adFinance.js';
 import { welcomeRoutes } from './welcome.js';
+import { trialSummary, cloudyAllowance } from '../services/entitlements.js';
 import { welcomeState } from '../services/welcome.js';
 import { listConnections } from '../services/metaAds.js';
 import { metaLoginReady } from '../services/metaLogin.js';
@@ -144,6 +145,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     const w = req.role === 'owner' && !res.locals.viaAdmin ? await welcomeState(pool, businessId) : null;
     const welcomeCard = w && !w.completed_at ? { done: (w.steps_done ?? []).length } : null;
     res.render('overview', {
+      trial: trialSummary(req.business), cloudyToday: can(req.role, 'marketing') ? await cloudyAllowance(pool, businessId) : null,
       pixelStep, welcomeCard, welcomeDone: req.query.welcome === 'done',
       days, summary, series, statusCounts, top, PERIODS,
       sheetFailed: sheet.failed,

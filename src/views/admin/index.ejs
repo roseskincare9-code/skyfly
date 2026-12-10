@@ -28,6 +28,23 @@
   <% domainAlerts.forEach((d) => { %><div class="<%= d.level === 'act' ? 'error' : 'warn-box' %>" role="status" data-domain-alert><strong><%= d.domain %>:</strong> <%= d.headline %><%= d.expiresOn ? ` (${d.expiresOn}, ${d.source === 'verified' ? 'verified from the registry' : 'entered by you'})` : '' %>. <a href="/admin/domains">Domain details</a></div><% }) %>
   <% if (subAlerts.length) { %><div class="warn-box" role="status" data-sub-alerts><strong>Subscription expiry:</strong> <%= subAlerts.map((a) => `${a.name} — ${PLANS[a.plan]?.label ?? 'no plan'}${a.subscription_price_minor == null ? '' : ', ' + formatMoney(a.subscription_price_minor, a.subscription_currency)}, ${a.days_left < 0 ? 'expired' : a.days_left === 0 ? 'expires today' : 'expires in ' + a.days_left + ' days'} (${a.expires_on}), ${a.renewal}`).join('; ') %>. <a href="/admin/subscriptions">Subscriptions</a></div><% } %>
   <% if (soon.length) { %><div class="warn-box" role="status"><strong>Expiring within 7 days:</strong> <%= soon.map((b) => `${b.name} (${b.subscription_expires_on})`).join(', ') %></div><% } %>
+  <div class="card" data-registrations>
+    <h2 style="margin-top:0">New registrations (last 30 days)</h2>
+    <% if (!registrations.length) { %><p class="muted">No new businesses in the last 30 days.</p><% } else { %>
+    <div class="table-wrap"><table class="stack"><thead><tr><th>Business</th><th>Registered</th><th>Trial</th><th>Account</th><th>Subscription</th><th>Verification</th></tr></thead><tbody>
+    <% registrations.forEach((r) => { %>
+      <tr data-registration="<%= r.id %>">
+        <td><a href="/admin/businesses/<%= r.id %>"><strong><%= r.name %></strong></a><br><span class="muted"><%= r.owner_email || 'no owner' %> · <%= r.self_service ? 'self-service' : 'created by Super Admin' %></span></td>
+        <td data-registered><%= formatDate(r.created_at) %></td>
+        <td data-trial-dates><%= r.subscription_status === 'trial' || r.subscription_started_on ? `${r.subscription_started_on || '—'} → ${r.subscription_expires_on || 'no end date'}` : '—' %></td>
+        <td data-account-status><%= r.disabled_at ? 'Disabled' : r.email_verified_at ? 'Email confirmed' : r.must_verify ? 'Awaiting email confirmation' : 'Active' %></td>
+        <td><span class="pill <%= r.sub.open ? 'delivered' : 'cancelled' %>" data-sub-status><%= SUBSCRIPTION_LABELS[r.sub.status] %></span></td>
+        <td data-verification="<%= r.verification_status %>"><%= VERIFICATION_LABELS[r.verification_status] || r.verification_status %></td>
+      </tr>
+    <% }) %>
+    </tbody></table></div>
+    <% } %>
+  </div>
   <div class="card">
     <div class="table-wrap"><table class="stack"><thead><tr><th>Business</th><th>Owner</th><th>Subscription</th><th>Paid until</th><th>Setup</th><th></th></tr></thead><tbody>
     <% businesses.forEach((b) => { %>
