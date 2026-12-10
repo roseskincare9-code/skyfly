@@ -27,24 +27,27 @@ export const signupBlockers = (config) => [
   ...(config.requireLaunchChecks ? launchBlockers(config) : []),
 ];
 
+// Whether public business registration is open right now: the very first account (the platform owner; the
+// automated live-test account aside); afterwards only when the platform owner has opened client sign-up (Platform
+// settings), email confirmation and the bot check work, and (production) a Super Admin has approved opening it.
+// Invite links always work. The one rule used by /signup, the sign-in page and the public home page.
+export async function registrationOpen(pool, config) {
+  if (!config.allowSignup) return false;
+  const { rows } = await pool.query('SELECT EXISTS (SELECT 1 FROM users WHERE email NOT LIKE $1) AS any', [E2E_EMAIL_LIKE]);
+  if (!rows[0].any) return true;
+  const st = await platformSettings(pool);
+  // In production, adding the email and bot-check keys never opens registration by itself: a Super Admin opens it
+  // explicitly (Platform settings → "Open public registration") after the production registration test, and
+  // "New clients" must say "Anyone may sign up". This comes before the ALLOW_SIGNUP mode, so ALLOW_SIGNUP=true
+  // cannot skip it.
+  if (config.requireRegistrationApproval && !(st.registrationApproved && st.clientSignup === 'open')) return false;
+  if (!config.signupFirstOnly) return !signupBlockers(config).length;
+  return st.clientSignup === 'open' && !signupBlockers(config).length;
+}
+
 export function authRoutes({ pool, config }) {
   const router = Router();
-
-  // Sign-up: the very first account (the platform owner; the automated live-test account aside); afterwards only when the platform
-  // owner has opened client sign-up (Platform settings). Invite links always work.
-  async function signupOpen() {
-    if (!config.allowSignup) return false;
-    const { rows } = await pool.query('SELECT EXISTS (SELECT 1 FROM users WHERE email NOT LIKE $1) AS any', [E2E_EMAIL_LIKE]);
-    if (!rows[0].any) return true;
-    const st = await platformSettings(pool);
-    // In production, adding the email and bot-check keys never opens registration by itself: a Super Admin opens it
-    // explicitly (Platform settings → "Open public registration") after the production registration test, and
-    // "New clients" must say "Anyone may sign up". This comes before the ALLOW_SIGNUP mode, so ALLOW_SIGNUP=true
-    // cannot skip it.
-    if (config.requireRegistrationApproval && !(st.registrationApproved && st.clientSignup === 'open')) return false;
-    if (!config.signupFirstOnly) return !signupBlockers(config).length;
-    return st.clientSignup === 'open' && !signupBlockers(config).length;
-  }
+  const signupOpen = () => registrationOpen(pool, config);
 
   // Why registration is closed, said truthfully: by the platform owner's choice (invitation only), or only
   // because email verification / the bot check are not set up yet, or (production) not yet opened by a Super Admin.

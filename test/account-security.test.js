@@ -254,13 +254,18 @@ describe('public registration needs email verification (production rule)', () =>
     await prod.pool.end();
   });
 
-  test('while registration is closed, the sign-in page shows no sign-up button (it would lead nowhere)', async () => {
+  test('while registration is closed, the sign-in page has no create-account button, only "opens soon" leading to the closed page', async () => {
     const prod = setup({ adminBootstrapFirstAccount: false, allowSignup: true, signupFirstOnly: true, allowedOrigins: [], requireEmailForSignup: true });
     const srv = prod.app.listen(0); servers.push(srv);
     await pool.query("UPDATE platform_settings SET value = '\"open\"' WHERE key = 'client_signup'");
     const page = await request(srv).get('/login').expect(200);
     assert.doesNotMatch(page.text, /data-signup-cta/);
-    assert.doesNotMatch(page.text, /href="\/signup"/);
+    assert.doesNotMatch(page.text, /Create Your Business Account/);
+    assert.match(page.text, /data-signup-soon[\s\S]*New to Skyfly\?[\s\S]*Business registration opens soon\.[\s\S]*href="\/signup"/);
+    // The link leads to the closed page, never to a form.
+    const closed = await request(srv).get('/signup').expect(404);
+    assert.match(closed.text, /data-closed-explained/);
+    assert.doesNotMatch(closed.text, /name="business_name"/);
     await prod.pool.end();
   });
 });

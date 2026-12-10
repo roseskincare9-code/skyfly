@@ -471,6 +471,38 @@ deployed.** Waiting for the owner's approval to merge.
 and `CLOUDFLARE_API_TOKEN` as GitHub secrets, then the "Activate public signup (Resend + Turnstile)" workflow. Keep
 "New clients" on "By invitation only" until the live checks pass. Public registration is **not** opened by this work.
 
+### Public sign-up and log-in navigation (8 Dec 2026), stacked on PR #152
+
+Cause of "no Sign Up link": the home page and sign-in page hid sign-up while registration was closed (no email
+sender or bot check in production yet), and the home page called it "Sign in". Changed (navigation and wording
+only; no auth rule changed):
+- Home header always shows **Log In** (`/login`) and **Sign Up** (`/signup`), on phones and desktop. The main button
+  says **"Sign Up — Opening Soon"** while registration is closed and **"Create Your Business Account"** only when it
+  is really open. The home page now uses the same rule as `/signup` itself (`registrationOpen`): before, it ignored
+  the production approval gate and would have said "Create Your Business Account" as soon as keys were saved.
+- `/login` always has a registration section: "New to Skyfly? Business registration opens soon." while closed.
+- The closed `/signup` page says registration is temporarily closed and offers **Log In** and **Forgot your
+  password?**; it never shows the form. Password recovery is unchanged and reachable.
+- No public page links to `/admin` (tested). Fixed a home-page layout clash on desktop (the dashboard's `.hero`
+  style squeezed the heading, text and buttons into columns).
+
+- Combined review of #151–#153 (9 Dec 2026) found one gap in the approval gate: with `ALLOW_SIGNUP=true` instead
+  of `first`, the registration rule returned "open" as soon as the keys were set, skipping the approval and "New
+  clients". Production uses `first` (render.yaml), so it was not reachable there. Fixed in PR #152 itself during the
+  consolidation (see above), so #152 is safe on its own; #153 merged the updated #152 (one conflict in
+  `src/routes/auth.js`, resolved by keeping #153's single shared rule with #152's stricter condition).
+
+Tests: `test/auth-navigation.test.js` (11) and three closed-state browser steps in the journey (Pixel 7, iPhone 13,
+desktop: visible, inside the screen, no overlap, links followed). In #153 the 96-combination gate test also checks
+that the home page and the sign-in page follow the same rule. **Status: built and tested, not merged, not
+deployed.** Registration stays closed.
+
+**Merge plan (owner approval needed for each step):** PR #151 was merged (`c0a7fc7`) and Render deployed it
+automatically. Next #152 (now based on `main`), then #153 (retarget to `main` after #152), each with a merge commit
+(not squash). Render deploys `main` automatically, so each merge is also a deploy. Do not add the Resend or
+Turnstile keys until #152 is live: before #152, the keys alone would open registration (New clients still says
+"open" in production).
+
 ## What is live and what still needs the owner
 
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real

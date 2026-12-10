@@ -54,6 +54,11 @@ test('every combination: open only with ALLOW_SIGNUP, email, bot check, "Anyone 
         const label = `ALLOW_SIGNUP=${mode} email=${email} bot=${bot} newClients=${newClients} approvalRequired=${approvalRequired} approved=${approved}`;
         const page = await request(app).get('/signup');
         assert.equal(page.status, expectOpen ? 200 : 404, `/signup: ${label}`);
+        // The public home page follows the same rule (never "Create Your Business Account" while closed).
+        const home = await request(app).get('/').expect(200);
+        assert.match(home.text, new RegExp(`data-home-signup data-open="${expectOpen ? 'yes' : 'no'}"`), `home: ${label}`);
+        const login = await request(app).get('/login').expect(200);
+        assert.match(login.text, expectOpen ? /data-signup-cta/ : /data-signup-soon/, `login: ${label}`);
         if (expectOpen) { assert.match(page.text, /name="business_name"/); opened += 1; } else {
           const tried = await tryRegister();
           assert.equal(tried.status, 404, `POST /signup: ${label}`);

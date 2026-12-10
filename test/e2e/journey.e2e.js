@@ -92,6 +92,30 @@ const go = async (p, selector) => {
   await p.waitForLoadState('load');
 };
 const next = (p) => go(p, '.wz-next');
+// The home page's account links: "Log In" and "Sign Up" are both visible, inside the screen, and overlap nothing
+// else in the header, on every screen size and whatever the registration state.
+const homeNav = async (p, name) => {
+  const boxes = [];
+  for (const sel of ['.home-top nav a[href="/pricing"]', '.home-top [data-home-login]', '.home-top [data-home-nav-signup]', '.home-top .auth-brand']) {
+    const el = p.locator(sel).first();
+    if (!(await el.count())) continue;
+    assert.ok(await el.isVisible(), `${name}: ${sel} is visible`);
+    boxes.push([sel, await el.boundingBox()]);
+  }
+  assert.equal(await p.textContent('.home-top [data-home-login]'), 'Log In');
+  assert.equal(await p.textContent('.home-top [data-home-nav-signup]'), 'Sign Up');
+  const vw = p.viewportSize().width;
+  for (const [sel, b] of boxes) assert.ok(b.x >= 0 && b.x + b.width <= vw + 0.5, `${name}: ${sel} fits the screen`);
+  for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) {
+    const [a, b] = [boxes[i][1], boxes[j][1]];
+    const overlap = a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+    assert.ok(!overlap, `${name}: ${boxes[i][0]} overlaps ${boxes[j][0]}`);
+  }
+  assert.equal(await p.locator('a[href^="/admin"]').count(), 0, `${name}: no link to the Super Admin pages`);
+  // The hero reads top to bottom (heading, text, buttons), never squeezed into side-by-side columns.
+  const [h1, lead, cta] = await Promise.all(['.hero h1', '.hero p.lead', '.hero [data-home-signup]'].map((sel) => p.locator(sel).boundingBox()));
+  assert.ok(h1.y + h1.height <= lead.y + 1 && lead.y + lead.height <= cta.y + 1, `${name}: hero heading, text and buttons are stacked`);
+};
 // The Turnstile widget script is replaced by one that "ticks" the box with the given token (the real widget
 // cannot run against a local server). The server still checks the token with the (stand-in) siteverify.
 const bot = async (ctx, token) => {
@@ -150,7 +174,11 @@ try {
     await step(`${size}: a new visitor opens Skyfly and reaches registration`, async () => {
       await p.goto(DASH);
       await fits(p, 'home');
-      await p.goto(`${DASH}/signup`);
+      await homeNav(p, `${size} home (open)`);
+      assert.equal(await p.textContent('[data-home-signup]'), 'Create Your Business Account', 'registration is open here, and the page says so');
+      await p.screenshot({ path: path.join(shots, `${size}-00-home-open.png`), fullPage: false });
+      await go(p, '.home-top [data-home-nav-signup]');
+      assert.equal(new URL(p.url()).pathname, '/signup');
       assert.equal(await p.locator('[data-turnstile]').count(), 1, 'the bot check is on the form');
       await fits(p, 'signup');
       await p.screenshot({ path: path.join(shots, `${size}-01-signup.png`), fullPage: true });
@@ -419,6 +447,52 @@ try {
     await Promise.all([actx.close(), vctx.close(), again.close()]);
     await openClientSignup(pool);
   });
+
+  // Registration closed: the visitor still finds "Log In" and "Sign Up"; the wording says registration opens soon;
+  // the sign-up link leads to a page that explains it and offers sign-in and password recovery; nothing links to
+  // the Super Admin sign-in.
+  await pool.query("UPDATE platform_settings SET value = '\"invite_only\"' WHERE key = 'client_signup'");
+  for (const [size, opts] of [['android', devices['Pixel 7']], ['iphone', devices['iPhone 13']], ['desktop', { viewport: { width: 1280, height: 860 } }]]) {
+    await step(`${size}: registration closed — Log In and Sign Up stay visible, "opening soon", closed page offers sign-in and password recovery`, async () => {
+      const ctx = await browser.newContext(opts);
+      const p = await ctx.newPage(); current = p;
+      await p.goto(DASH);
+      await fits(p, 'home (closed)');
+      await homeNav(p, `${size} home (closed)`);
+      assert.equal(await p.textContent('[data-home-signup]'), 'Sign Up — Opening Soon');
+      assert.equal(await p.getAttribute('[data-home-signup]', 'data-open'), 'no');
+      await p.screenshot({ path: path.join(shots, `${size}-closed-home.png`), fullPage: false });
+
+      await go(p, '.home-top [data-home-login]');
+      assert.equal(new URL(p.url()).pathname, '/login');
+      await fits(p, 'login (closed)');
+      assert.ok(await p.locator('[data-signup-soon]').isVisible(), 'the sign-in page has the registration section');
+      assert.match(await p.textContent('[data-signup-soon]'), /New to Skyfly\?\s*Business registration opens soon\./);
+      assert.equal(await p.locator('[data-signup-cta]').count(), 0);
+      assert.equal(await p.locator('a[href^="/admin"]').count(), 0);
+      await p.screenshot({ path: path.join(shots, `${size}-closed-login.png`), fullPage: true });
+
+      await go(p, '[data-signup-soon] a[href="/signup"]');
+      assert.equal(new URL(p.url()).pathname, '/signup');
+      await fits(p, 'signup (closed)');
+      assert.match(await p.textContent('[data-closed-explained]'), /temporarily closed/);
+      assert.equal(await p.locator('#email, #business_name, [data-turnstile]').count(), 0, 'no registration form');
+      assert.ok(await p.locator('[data-closed-login]').isVisible());
+      assert.ok(await p.locator('[data-closed-forgot]').isVisible());
+      assert.equal(await p.locator('a[href^="/admin"]').count(), 0);
+      await p.screenshot({ path: path.join(shots, `${size}-closed-signup.png`), fullPage: true });
+
+      await go(p, '[data-closed-forgot]');
+      assert.equal(new URL(p.url()).pathname, '/forgot-password');
+      assert.ok(await p.locator('#email').isVisible(), 'password recovery stays available');
+      await p.goBack(); await p.waitForLoadState('load');
+      await go(p, '[data-closed-login]');
+      assert.equal(new URL(p.url()).pathname, '/login');
+      assert.ok(await p.locator('#password').isVisible());
+      await ctx.close();
+    });
+  }
+  await openClientSignup(pool);
 
   await step('sign-in bot check: after 3 wrong passwords it appears; without it even the right password is refused; ticked, the owner signs in', async () => {
     const email = 'owner-desktop@glow.test';

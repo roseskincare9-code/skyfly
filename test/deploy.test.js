@@ -48,11 +48,13 @@ describe('ALLOW_SIGNUP=first', () => {
 
   test('the first account can be created, and then sign-up closes by itself', async () => {
     const login = await request(app).get('/login');
-    assert.match(login.text, /href="\/signup"/);
+    assert.match(login.text, /data-signup-cta[\s\S]*href="\/signup"/);
     assert.equal(await signup('owner@first.test'), 302);
     assert.equal(await signup('intruder@first.test'), 404);
+    // Afterwards the sign-in page no longer offers account creation; its link only says registration opens soon.
     const after = await request(app).get('/login');
-    assert.doesNotMatch(after.text, /href="\/signup"/);
+    assert.doesNotMatch(after.text, /data-signup-cta|Create Your Business Account/);
+    assert.match(after.text, /data-signup-soon[\s\S]*href="\/signup"/);
   });
 
   test('a direct POST cannot bypass it', async () => {
