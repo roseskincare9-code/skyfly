@@ -38,6 +38,12 @@ try {
     if (missing.length || restored.size !== fromFile.size) problems.push(`orders: ${missing.length} order(s) differ after restoring`);
     else console.log(`  orders: all ${fromFile.size} identical (reference, business, total, status, payment)`);
   }
+  // Super Admin view entries (counts only): older ones have no sign-in reference and are restored unchanged.
+  const { rows: [v] } = await pool.query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE coalesce(details->>'session_ref', '') = '')::int AS old
+    FROM audit_log WHERE action = 'admin.workspace_opened'`);
+  console.log(`  Super Admin view entries restored: ${v.n} (${v.old} written before sign-in references, kept unchanged)`);
+  const { rows: [m] } = await pool.query('SELECT count(*)::int AS n FROM backup_restore_marks');
+  if (m.n) problems.push(`${m.n} restore mark(s) left behind`);
   if (problems.length) throw new Error(`the restored database does not match the backup: ${problems.join('; ')}`);
   console.log('Verified: the restored database matches the backup file.');
 } catch (err) {

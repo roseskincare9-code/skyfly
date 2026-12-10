@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-08 (Phase 2: email and bot protection in progress). Production commit: `8c87938` (docs only after `c0e18d6`). Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-10 (PR #153 and #154 merged, deployed and verified live; #155 restore fix). Production commit: `c792cb1` (merge of PR #154). Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -517,6 +517,62 @@ Turnstile keys until #152 is live: before #152, the keys alone would open regist
 - Tests: `test/get-started.test.js` (5) and browser checks of the section on Android, iPhone and desktop, open
   and closed (visible, no overlap, side by side on desktop, stacked on phones, right button and link).
   **Status: built and tested locally, not merged, not deployed.** Registration stays closed.
+
+### Production deployments of PR #153 and #154 (10 Dec 2026)
+
+Both merged with "Create a merge commit" after owner approval, one at a time, each pinned to its tested commit.
+Render deployed each automatically. Production was checked with the read-only "Verify deployment" workflow, against
+the Render address and against getskyfly.com.
+
+| PR | Merge commit | Tested commit and checks | Render deploy | Production verification |
+|---|---|---|---|---|
+| #153 (public navigation: Log In and Sign Up always shown, wording follows the real registration state) | `69b3830` | `de4d80a`: test and e2e passed; merge result identical to the tested tree | live 15:21 UTC | runs 48579769368 (Render) and 48579941386 (getskyfly.com): all checks passed |
+| #154 (home page: two ways to get started, honest "free" wording) | `c792cb1` | `14a3958`: test 977/977 and e2e passed (runs 48579342253, 48579349015); merge result identical to the tested tree | live 15:38 UTC | runs 48583209122 (Render) and 48583525394 (getskyfly.com): all checks passed |
+
+**Verified in production** after each deploy: homepage `/` HTTP 200 on getskyfly.com; login page HTTP 200;
+`/healthz` HTTP 200 with the database connected; database `skyfly-db` available; pricing page HTTP 200
+(Business Pro ₦199,000, Agency VIP ₦399,000; online plan payment still off); `/admin` signed out goes to the
+separate Super Admin sign-in; public registration **closed** ("Business registration opens soon"; registration
+approval not given); no HTTP 5xx and no app errors in the latest Render logs; background jobs running;
+migrations unchanged (87 applied, latest 088, none pending); HSTS, CSP and secure session cookie present.
+Not verified live (no read-only workflow fetches them; this session cannot reach the site): the wording of the
+new navigation links and of the home page sections, and that business owners are refused Super Admin pages
+(both covered by the automated and browser tests).
+
+### Super Admin view logging and RLS roadmap (9 Dec 2026), stacked on PR #154
+
+- Correction to the isolation report of 9 Dec: Super Admin workspace views were already logged
+  (`admin.workspace_opened`, once per sign-in and business, kept in the session only). Now: one shared helper
+  (`logAdminView`, `src/lib/adminSession.js`) for the workspace and the business page in the Super Admin area; each
+  entry has the Super Admin (user_id), the business, the time, a random reference of that Super Admin sign-in (also
+  written to its `admin.signed_in` entry; never the session ID), where, the path and the IP. Duplicates are refused
+  by a unique index, so simultaneous first views give one entry (`migrations/089_admin_view_log.sql`).
+- Database guard: these entries can only be written for a Super Admin with a reference, and cannot be rewritten or
+  deleted (deleting the account clears the user; deleting the business removes its entries, as for all audit rows).
+- The business page in the Super Admin area lists "Super Admin views" separately from the subscription history.
+- Tests: `test/admin-view-log.test.js` (7): owners, staff, another business and a platform admin without the Super
+  Admin sign-in record nothing and cannot influence entries; one entry per sign-in; simultaneous views; new sign-in;
+  database guard; account and business deletion; no application code updates or deletes audit entries.
+- `docs/rls-roadmap.md`: row-level security plan, compatibility risks and tests (planned, not started; does not
+  block the production verification).
+- **Restore fix (10 Dec 2026), found in the merge review:** the guard refused, during a restore, any view entry
+  written before 089 (no sign-in reference; the current production code writes one each time a Super Admin opens
+  a client workspace) and any view by an account that is no longer a Super Admin. A backup holding either would
+  have failed to restore, including in the nightly backup check and the "Backup restore test" workflow. (The
+  9 Dec production backup holds no view entries yet, so it was not affected today.) Now a restore
+  writes a mark for its own transaction (`backup_restore_marks`); with it, and only then, view entries are copied
+  back exactly as they were. The database refuses a mark in a database that has businesses, for another
+  transaction, or after its transaction; updates and deletions stay refused even during a restore. No request
+  handler can write a mark (only `restoreBackup`, after its empty-database check).
+  Tests: `test/backup-restore-audit.test.js` (9): a database at migration 088 with old-format entries, upgraded,
+  backed up and restored with the real `scripts/restore-backup.mjs` (all rows identical); forged marks; rights
+  after restoring; changes and deletions during a restore; failed restore leaves nothing. Mutation checks: each of
+  the six safeguards removed in turn makes at least one test fail.
+  Real backup: "Backup restore test (isolated)" run 48591400897 on `a049c2e`, reporting to production switched
+  off: production backup run 48329470239 (9 Dec, 16.2 MB) restored into a throwaway database with migrations up
+  to 089; audit_log 1935 of 1935 rows, all 295 orders identical, "Verified: the restored database matches the
+  backup file". Nothing was written to production.
+  **Status: built and tested, not merged, not deployed.** 089 is not applied in production (latest is 088).
 
 ## What is live and what still needs the owner
 
