@@ -1,6 +1,6 @@
 # Skyfly — project status
 
-Last updated: 2026-12-10 (PR #153 and #154 merged, deployed and verified live; #155 restore fix). Production commit: `c792cb1` (merge of PR #154). Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
+Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and verified live). Production commit: `a6a6144` (merge of PR #156). Production: https://getskyfly.com (Render service `skyfly`, `srv-db8dgdhsrm7s73e959qg`).
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
@@ -444,8 +444,9 @@ Status words: **built** · **tested** · **merged** · **deployed** · **verifie
 readiness check, the approval gate or revocation each makes a test fail. Full suite in CI ("Tests" workflow, run
 manually on the PR branches): PR #151 **946/946** (run 48122587698), PR #152 **954/954** (run 48122593809). Browser
 journey (CI check `e2e`, Chromium and WebKit) with a new sign-in bot-check step: all checks passed on both PRs (runs
-48119749466 and 48119755309), plus all 11 browser suites. **Status: built and tested, CI green, not merged, not
-deployed.** Waiting for the owner's approval to merge.
+48119749466 and 48119755309), plus all 11 browser suites. **Status (10 Dec): PR #152 merged, deployed and verified
+live** (see "PR #152 merged and deployed" below). Email sending (Resend) and the bot check (Turnstile) are still
+**not activated** in production.
 
 **Not changed:** Paystack and Meta code; Super Admin sign-in (`/admin/login`, own limit); the mobile app sign-in
 (same per-email limit, no bot check possible in the app).
@@ -494,8 +495,8 @@ only; no auth rule changed):
 
 Tests: `test/auth-navigation.test.js` (11) and three closed-state browser steps in the journey (Pixel 7, iPhone 13,
 desktop: visible, inside the screen, no overlap, links followed). In #153 the 96-combination gate test also checks
-that the home page and the sign-in page follow the same rule. **Status: built and tested, not merged, not
-deployed.** Registration stays closed.
+that the home page and the sign-in page follow the same rule. **Status (10 Dec): merged, deployed and verified
+live** (merge `69b3830`; see "Production deployments of PR #153 and #154"). Registration stays closed.
 
 **Merge plan (owner approval needed for each step):** PR #151 was merged (`c0a7fc7`) and Render deployed it
 automatically. Next #152 (now based on `main`), then #153 (retarget to `main` after #152), each with a merge commit
@@ -516,7 +517,8 @@ Turnstile keys until #152 is live: before #152, the keys alone would open regist
   that costs money, the one uncapped AI cost found (Cloudy chat / Command Center), and optional referral attribution.
 - Tests: `test/get-started.test.js` (5) and browser checks of the section on Android, iPhone and desktop, open
   and closed (visible, no overlap, side by side on desktop, stacked on phones, right button and link).
-  **Status: built and tested locally, not merged, not deployed.** Registration stays closed.
+  **Status (10 Dec): merged, deployed and verified live** (merge `c792cb1`; see "Production deployments of PR #153
+  and #154"). Registration stays closed.
 
 ### Production deployments of PR #153 and #154 (10 Dec 2026)
 
@@ -538,6 +540,73 @@ migrations unchanged (87 applied, latest 088, none pending); HSTS, CSP and secur
 Not verified live (no read-only workflow fetches them; this session cannot reach the site): the wording of the
 new navigation links and of the home page sections, and that business owners are refused Super Admin pages
 (both covered by the automated and browser tests).
+
+### Production deployments of PR #155 and #156 (10 Dec 2026)
+
+Both merged with "Create a merge commit" after owner approval, one at a time, each pinned to its approved, tested
+commit (the merge result was identical to the tested tree). Render deployed each automatically. Production was
+checked with read-only workflows only; nothing was rolled back and no setting or customer record was changed.
+
+| PR | Merge commit | Final tested commit and checks | Render deploy (live) | Production verification |
+|---|---|---|---|---|
+| #155: Super Admin view auditing (migration 089) and backup-restore safeguard (restore-only transaction mark) | `09295e2` | `25e3604`: test 993/993 (run 48591852813), e2e passed (run 48591671814); locally 993/993 and browser journey passed | 17:34:14 UTC | Verify deployment runs 48606177702 (Render) and 48606523812 (getskyfly.com): all checks passed |
+| #156: self-service registration and login, 90-day introductory access, atomic Cloudy usage limits (migrations 090, 091) | `a6a6144` | `41e516e`: test 1012/1012 (run 48607042193), e2e passed (run 48607048699), restore test on the production backup passed (run 48607054651, reporting off); locally 1012/1012 and browser journey passed | 18:13:07 UTC | Verify deployment runs 48613943091 (Render) and 48614193271 (getskyfly.com): all checks passed |
+
+**Verified in production after each deploy (read-only checks):**
+- Deployed commit equals the merge commit (`09295e2`, then `a6a6144`); the previous deploy was deactivated.
+- Migrations: after #155, **88 applied, latest 089, 0 pending**; after #156, **90 applied, latest
+  `091_cloudy_usage_and_trial_default.sql`, 0 pending**.
+- `GET /healthz` HTTP 200 with the database connected; `skyfly-db` available (basic_1gb, Frankfurt); point-in-time
+  recovery available ("Database status" run 48606529319).
+- Homepage `/` HTTP 200 on getskyfly.com; login page HTTP 200 (the new "Log in to Skyfly" page); `/admin` signed
+  out goes to the separate Super Admin sign-in (`/admin/login`).
+- Public registration **closed** ("Business registration opens soon"); public registration approval **not given**.
+- No HTTP 5xx in the latest 100 requests and no recent app errors in the Render logs; background jobs (email
+  automations and subscriptions, Google Sheet copies) ran OK.
+- Security smoke checks: HSTS, CSP, HttpOnly + Secure session cookie; forged Stripe, PayPal and Paystack webhook
+  deliveries refused; unknown API keys and orders from other websites refused. Plan prices unchanged (Business Pro
+  ₦199,000, Agency VIP ₦399,000); online plan payment still off; Larose checkout still Payment on Delivery only.
+
+**Backup and restoration evidence (production backups, restored into throwaway databases):**
+
+| Run | What | Result |
+|---|---|---|
+| 48606534392 | On-demand backup after #155 (code `09295e2`) | 1941/1941 audit rows, all 298 orders identical, "Verified"; encryption round trip OK |
+| 48606842978 | Isolated restore test of that backup (code `09295e2`) | migration 089 applied, "Verified" |
+| 48613216906 | Backup just before merging #156 (baseline) | "Verified"; round trip OK |
+| 48614198537 | Backup just after the #156 deploy | "Verified"; all 298 orders identical; round trip OK |
+| 48614407010 | Isolated restore test of that backup (code `a6a6144`) | migrations 090 and 091 applied, "Verified" |
+
+Each backup and restore test recorded its result on the Super Admin dashboard (System status), as the nightly
+backup does. The production backups contained no Super Admin view entries yet, so the older-entry restore path is
+proven by `test/backup-restore-audit.test.js` (a database at migration 088 with old-format entries, upgraded, backed
+up and restored with the real restore script).
+
+**Existing data preserved** (row counts per table, backup before the #156 merge vs. after its deploy): businesses
+14 → 14, orders 298 → 298 (all identical: reference, business, total, status, payment), order items 395 → 395,
+users 32 → 32, products 25 → 25, landing pages 44 → 44, business members 7 → 7, and every other existing table
+unchanged, except: audit_log +2 (the two backup downloads are logged), backup_runs +1 (the backup report),
+platform_settings +1 (migration 091 stored `trial_days` = 90; no value was stored before, so production used the
+built-in 7). New tables `cloudy_usage` and `trial_reminders` were added, empty.
+
+**What changed for existing businesses:** Cloudy daily limits now apply (25 messages per 24 hours on a trial, 100 on
+a paid plan, internal businesses unlimited; configurable in Platform settings). Existing trial dates are unchanged;
+new businesses will get 90 days once registration opens. Trial reminder emails are built but send nothing until an
+email sender is activated.
+
+**Not yet verified through live signed-in sessions** (covered by automated and browser tests only; no production
+sign-in was used): the Super Admin "Super Admin views" card and a real view being recorded; the Super Admin
+"New registrations" card and business verification status; the business dashboard trial card and Cloudy allowance;
+the Cloudy daily limit being reached in production; the "Remember my session" login option; that business owners
+are refused Super Admin pages; the wording of the new public navigation and home page sections (pages load, but no
+read-only workflow fetches their text).
+
+**Still inactive or outstanding (unchanged by these deployments):**
+- Public registration remains **closed** (approval not given).
+- Resend (email sending) and Cloudflare Turnstile (bot check) remain **not activated**.
+- The live two-business production isolation audit has **not been run**; isolation is tested, not yet
+  production-verified.
+- Payment, billing and subscription settings and AIVORA were not changed.
 
 ### Super Admin view logging and RLS roadmap (9 Dec 2026), stacked on PR #154
 
@@ -572,7 +641,8 @@ new navigation links and of the home page sections, and that business owners are
   off: production backup run 48329470239 (9 Dec, 16.2 MB) restored into a throwaway database with migrations up
   to 089; audit_log 1935 of 1935 rows, all 295 orders identical, "Verified: the restored database matches the
   backup file". Nothing was written to production.
-  **Status: built and tested, not merged, not deployed.** 089 is not applied in production (latest is 088).
+  **Status (10 Dec): merged, deployed and verified live** (merge `09295e2`, migration 089 applied; see "Production
+  deployments of PR #155 and #156").
 
 ### PR #152 merged and deployed (9 Dec 2026)
 - Merged with a merge commit (`a7d9c8f`), auto-deployed by Render (live at 19:30 UTC). Read-only verification on
@@ -605,11 +675,12 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   guided setup; optional.
 - Tests: `test/self-service.test.js` (16), updated wording tests, browser journey (Pixel 7, iPhone 13, desktop) with
   login, forgot password, registration, onboarding and trial card checks. Screenshots: `docs/screenshots/self-service/`.
-  **Status: built and tested locally, not merged, not deployed. Public registration stays closed in production.**
+  **Status (10 Dec): merged, deployed and verified live** (merge `a6a6144`, migrations 090 and 091 applied; see
+  "Production deployments of PR #155 and #156"). Public registration stays closed in production.
 - Refinements approved 10 Dec 2026 (same PR):
   - Default free introductory access is **90 days** for new registrations (`DEFAULT_TRIAL_DAYS`; migration 091
     changes the stored value only if it is still the seeded 7, and records the change in the platform setting
-    `trial_days_default_changed`). Configurable in Platform settings;
+    `trial_days_default_changed`; if no value is stored, it stores 90). Configurable in Platform settings;
     existing trials keep their dates.
   - **Atomic Cloudy accounting**: each message reserves a row in `cloudy_usage` under a per-business transaction lock
     before the AI call, so simultaneous requests cannot exceed the allowance; a failed AI call releases its row.
@@ -624,6 +695,10 @@ registration is opened. The production approval gate from #152 is kept: nothing 
 
 ## What is live and what still needs the owner
 
+- **Self-service registration, login, 90-day introductory access, Cloudy daily limits and Super Admin view
+  auditing: deployed and verified in production (10 Dec) with read-only checks.** Public registration stays closed
+  until the owner approves it and Resend and Turnstile are activated. Signed-in screens and the live two-business
+  isolation audit are still to be verified (see "Production deployments of PR #155 and #156").
 - **WordPress / WooCommerce connector: deployed and verified in production up to the connection step.** No real
   site is connected yet. Reading products, stock, orders and customers, and applying store changes, can be
   verified in production only once a business connects its own site (owner action: create a WooCommerce REST key
