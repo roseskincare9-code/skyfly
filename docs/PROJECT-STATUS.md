@@ -608,7 +608,8 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   **Status: built and tested locally, not merged, not deployed. Public registration stays closed in production.**
 - Refinements approved 10 Dec 2026 (same PR):
   - Default free introductory access is **90 days** for new registrations (`DEFAULT_TRIAL_DAYS`; migration 091
-    changes the stored value only if it is still the seeded 7, and audits it). Configurable in Platform settings;
+    changes the stored value only if it is still the seeded 7, and records the change in the platform setting
+    `trial_days_default_changed`). Configurable in Platform settings;
     existing trials keep their dates.
   - **Atomic Cloudy accounting**: each message reserves a row in `cloudy_usage` under a per-business transaction lock
     before the AI call, so simultaneous requests cannot exceed the allowance; a failed AI call releases its row.
@@ -616,6 +617,10 @@ registration is opened. The production approval gate from #152 is kept: nothing 
     exactly 3 AI calls) and mutation checks (no lock, no release, no default change: each fails the tests).
   - `docs/starter-plan-proposal.md`: permanent free Starter plan (features, limits, restrictions, estimated costs).
     Proposal only.
+- Corrective update 10 Dec 2026 (same PR): takes in the corrected PR #155 (restore-only transaction mark, see
+  above) with a merge commit. Home page "How it works" no longer mentions a phone number: registration asks for
+  name, business name, email address and password only; `test/get-started.test.js` now checks the exact set of form
+  fields and the home page wording.
 
 ## What is live and what still needs the owner
 
