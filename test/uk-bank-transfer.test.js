@@ -27,7 +27,13 @@ const { pool, app } = setup({ allowedOrigins: [], encryptionKey, metaGraphBase: 
 const quiet = { log: () => {}, error: () => {} };
 const CFG = { publicBaseUrl: 'http://localhost' };
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex');
-let biz; let other; let dir; let users = {}; let oldOrder;
+let biz; let other; let dir; let users = {}; let oldOrder; let before090;
+// Everything about existing orders and payments, as one fingerprint (any change shows up).
+const snapshot = async () => (await pool.query(`SELECT
+  (SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x.id), '')) FROM orders x) AS orders,
+  (SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x.id), '')) FROM order_items x) AS items,
+  (SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x.id), '')) FROM order_status_history x) AS history,
+  (SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x.id), '')) FROM payment_transactions x) AS payments`)).rows[0];
 
 async function member(email, role) {
   const { rows: [u] } = await pool.query('INSERT INTO users (email, password_hash, name, email_verified_at) VALUES ($1, $2, $3, now()) RETURNING id', [email, await hashPassword('correct-horse-battery'), role]);
@@ -78,16 +84,20 @@ test('the Stripe page as it is live today keeps working until the update (an ord
   const res = await order('ukbt-before-update-0001').expect(201);
   assert.equal(res.body.paymentMethod, 'cod');
   oldOrder = res.body.reference;
+  // Another page of the same business (the Nigerian page) must stay as it is.
+  await pool.query("INSERT INTO landing_pages (business_id, name, slug, status) VALUES ($1, 'Larose Nigeria', 'larosenigeria', 'active')", [biz.id]);
+  before090 = await snapshot();
 });
 
 test('migration: bank details on larose-uk only; existing orders untouched', async () => {
   await pool.query(MIGRATION);
   await pool.query(MIGRATION); // running again changes nothing
   const { rows } = await pool.query('SELECT slug, bank_transfer FROM landing_pages ORDER BY slug');
-  assert.deepEqual(rows.map((p) => [p.slug, p.bank_transfer?.accountNumber ?? null]), [['larose-uk', '24688964']]);
+  assert.deepEqual(rows.map((p) => [p.slug, p.bank_transfer?.accountNumber ?? null]), [['larose-uk', '24688964'], ['larosenigeria', null]]);
   assert.deepEqual(rows[0].bank_transfer, { bank: 'HALIFAX', accountName: 'OM OLOLA FAGBIRE', sortCode: '11-10-41', accountNumber: '24688964', currency: 'GBP' });
   const { rows: [o] } = await pool.query('SELECT payment_method, payment_status FROM orders WHERE reference = $1', [oldOrder]);
   assert.deepEqual([o.payment_method, o.payment_status], ['cod', 'unpaid']);
+  assert.deepEqual(await snapshot(), before090, 'existing orders, items, history and payments unchanged');
 });
 
 test('the packaged update publishes the bank transfer page once; Stripe is gone from this page', async () => {
@@ -102,6 +112,17 @@ test('the packaged update publishes the bank transfer page once; Stripe is gone 
   for (const t of ['KINDLY MAKE YOUR PAYMENT INTO THE BANK ACCOUNT BELOW.', 'HALIFAX', 'OM OLOLA FAGBIRE', '11-10-41', '24688964', 'GBP (£)',
     'I HAVE MADE PAYMENT – SUBMIT MY ORDER', 'CONGRATULATIONS!', 'SPEAK WITH OUR UK REPRESENTATIVE', 'Estimated delivery: 2–3 working days after dispatch.']) assert.ok(html.includes(t), t);
   assert.ok(!/₦|NGN/.test(html.replace(/data:[^"')]+/g, '')), 'no naira on the UK page');
+  // Brand: LAROSE SKINCARE (product names and customers' own quotes are left as they are).
+  const visible = html.replace(/data:[^"')]+/g, '').replace(/<script[\s\S]*?<\/script>/g, '');
+  for (const t of ['<title>LAROSE SKINCARE', '✦ LAROSE SKINCARE ✦', '© 2026 LAROSE SKINCARE', 'Thank you for choosing LAROSE SKINCARE.']) assert.ok(html.includes(t), t);
+  assert.ok(html.includes('Hello, I have just placed an order with LAROSE SKINCARE.'));
+  for (const t of ['Larose Natural Skincare', 'African Soap', 'Larus']) assert.ok(!visible.includes(t), `no "${t}"`);
+  // No restarting countdown and no fixed scarcity or "price goes up" claims.
+  for (const t of [/Only 7/i, /FLASH SALE/i, /expires/i, /Timer ticking/i, /Price goes up/i, /id="t[hms]"/, /function tick/, /lrEnd/]) assert.ok(!t.test(html), String(t));
+  // The legal account name exactly as given (spelling and spacing), and the existing London WhatsApp number.
+  assert.equal((html.match(/OM OLOLA FAGBIRE/g) || []).length, 2);
+  assert.ok(html.includes('const WA="447594801289"') && html.includes("'https://wa.me/'+WA+'?text='"));
+  assert.ok(!/wa\.me\/(?!447594801289)\d+/.test(html), 'no other WhatsApp number');  assert.deepEqual(await snapshot(), before090, 'the page update changes no order or payment');
 });
 
 test('an update is never applied over a page the owner has changed since', async () => {
@@ -186,6 +207,27 @@ test('staff cannot confirm; a manager confirms (Purchase recorded), can reject a
   assert.equal((await post(users.manager, `/orders/${r2.id}/status`, { kind: 'payment', status: 'failed', note: 'Nothing received' })).status, 302);
   const p2 = await users.owner.get(`${base()}/orders/${r2.id}`).expect(200);
   assert.match(p2.text, /Payment rejected/);
+});
+
+test('a production check with a "TEST ORDER": never a Purchase, never in sales, real orders untouched', async () => {
+  const realBefore = (await pool.query('SELECT id, payment_status, status FROM orders WHERE NOT is_test ORDER BY id')).rows;
+  const sentBefore = sent.length;
+  const t = (await request(app).post('/api/public/orders').set('Origin', 'null').send({
+    landingPage: 'larose-uk', idempotencyKey: 'ukbt-prod-check-0001',
+    customer: { name: 'TEST ORDER Skyfly check', phone: '+447700900999', email: 'check@example.com', address: '1 Test Street, London' },
+    items: [{ product: 'uk-package-1', quantity: 1, unitPrice: 75 }],
+  }).expect(201)).body;
+  assert.equal(t.test, true);
+  await report(t.reference, { token: tokenOf(t), receipt: { name: 'test.png', type: 'image/png', data: PNG.toString('base64') } }).expect(200);
+  const { rows: [o] } = await pool.query('SELECT id, is_test FROM orders WHERE reference = $1', [t.reference]);
+  assert.equal(o.is_test, true);
+  assert.equal((await post(users.manager, `/orders/${o.id}/status`, { kind: 'payment', status: 'paid', note: 'Production check' })).status, 302);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await purchases(t.reference), 0, 'no Purchase recorded for a test order');
+  assert.equal(sent.length, sentBefore, 'nothing sent to Meta');
+  const { rows: [{ n }] } = await pool.query('SELECT count(*)::int AS n FROM orders WHERE business_id = $1 AND NOT is_test AND reference = $2', [biz.id, t.reference]);
+  assert.equal(n, 0, 'left out of every sales figure (NOT is_test)');
+  assert.deepEqual((await pool.query('SELECT id, payment_status, status FROM orders WHERE NOT is_test ORDER BY id')).rows, realBefore, 'real orders unchanged');
 });
 
 test('dispatch date and tracking details are saved on the order', async () => {
