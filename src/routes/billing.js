@@ -16,13 +16,13 @@ export function billingRoutes({ pool, config }) {
     if (req.session.userId) return next();
     res.set('Cache-Control', 'no-store');
     // The same rule as /signup itself: saved keys alone never make the page say registration is open.
-    res.render('home', { PLANS, signupOpen: await registrationOpen(pool, config) });
+    res.render('home', { PLANS, signupOpen: await registrationOpen(pool, config), trialDays: (await platformSettings(pool)).trialDays });
   }));
 
   router.get('/pricing', asyncHandler(async (req, res) => {
     const settings = await platformSettings(pool);
     res.set('Cache-Control', 'no-store');
-    res.render('pricing', { PLANS, limits: settings.planLimits, billingOn: billingReady(config) && config.payments.paystack.mode === 'live', signedIn: Boolean(req.session.userId) });
+    res.render('pricing', { PLANS, trialDays: settings.trialDays, limits: settings.planLimits, billingOn: billingReady(config) && config.payments.paystack.mode === 'live', signedIn: Boolean(req.session.userId) });
   }));
 
   router.get('/billing/paystack/callback', asyncHandler(async (req, res) => {

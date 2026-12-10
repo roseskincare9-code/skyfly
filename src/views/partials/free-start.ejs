@@ -1,0 +1,4 @@
+<%# What "free" means today, from Platform settings (trial days). One wording for the home, pricing and sign-up pages. %>
+<% const days = Number.isInteger(trialDays) ? trialDays : 0; %>
+<span data-free-start data-trial-days="<%= days %>"><strong>Free to create — no payment details needed.</strong>
+<% if (days > 0) { %>Every new business starts with a <%= days %>-day free trial of the full workspace; choose a plan only if you want to continue.<% } else { %>New workspaces are switched on by the Skyfly team after a quick check; there is nothing to pay to register.<% } %></span>

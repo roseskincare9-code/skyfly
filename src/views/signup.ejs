@@ -5,6 +5,7 @@
     <h1>Create your business account</h1>
     <% if (typeof testLink !== 'undefined' && testLink) { %><p class="warn-box" data-test-registration>One-time test registration link: registration is not open to the public yet. Everything works as for a real customer (security check, email confirmation, guided setup). This link works for one account only.</p><% } %>
     <p class="muted" style="margin-top:0">Your own private Skyfly workspace for your business.</p>
+    <% if (askBusiness && typeof trialDays !== 'undefined') { %><p style="font-size:14px" data-signup-free><%- include('partials/free-start', { trialDays }) %></p><% } %>
     <% if (error) { %><p class="error" role="alert"><%= error %></p><% } %>
     <form method="post" action="/signup">
       <%- include("partials/csrf") %>

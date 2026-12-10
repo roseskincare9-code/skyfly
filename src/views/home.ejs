@@ -20,6 +20,15 @@
   .plan .price { font-size: 26px; font-weight: 700; margin: 6px 0; }
   .home section { margin-top: 36px; }
   .home h2 { font-size: 22px; margin: 0; }
+  .start { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
+  .start .card { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+  .start h3 { margin: 0; font-size: 20px; }
+  .start p { margin: 0; }
+  .start .card .btn { align-self: flex-start; margin-top: auto; }
+  .start .self { border: 2px solid var(--accent); background: linear-gradient(160deg, #FFFFFF 0%, var(--accent-soft) 100%); }
+  .start .tag { display: inline-block; align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; }
+  .start .fine { font-size: 14px; color: var(--muted); }
+  @media (max-width: 420px) { .start .card .btn { align-self: stretch; text-align: center; } }
   .home footer { margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--border); display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
 </style>
 <div class="home" data-home>
@@ -33,14 +42,38 @@
     <p class="lead">Skyfly gives businesses that sell through social media ads a landing page, an order form with Payment on Delivery, and one dashboard for orders, customers, products and ad tracking. Each business has its own private workspace.</p>
     <div class="cta-row">
       <% if (signupOpen) { %>
-        <a class="btn" href="/signup" data-home-signup data-open="yes">Create Your Business Account</a>
+        <a class="btn" href="/signup" data-home-signup data-open="yes">Create Your Free Business Account</a>
       <% } else { %>
         <a class="btn" href="/signup" data-home-signup data-open="no">Sign Up — Opening Soon</a>
       <% } %>
       <a class="btn secondary" href="/login">Log In</a>
     </div>
-    <p class="muted" style="margin:14px 0 0">Questions before you start? Chat with us on <a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-whatsapp>WhatsApp: <%= SUPPORT.whatsappDisplay %></a></p>
   </div>
+
+  <section data-get-started>
+    <h2>Two ways to get started</h2>
+    <div class="start">
+      <div class="card self" data-start-self>
+        <span class="tag">Self-service</span>
+        <h3>Create Your Business — It's Free</h3>
+        <p>Discover a smarter way to manage, market and grow your business. Create your Skyfly account, set up your business workspace and explore the tools available to help you work smarter.</p>
+        <p class="fine"><%- include('partials/free-start', { trialDays }) %></p>
+        <% if (signupOpen) { %>
+          <a class="btn" href="/signup" data-start-signup data-open="yes">Create Your Free Business Account</a>
+        <% } else { %>
+          <p class="fine" data-start-soon>Self-service registration is opening soon. Until then, our team can help you get started.</p>
+          <a class="btn" href="/signup" data-start-signup data-open="no">Free Registration — Opening Soon</a>
+        <% } %>
+      </div>
+      <div class="card" data-start-assisted>
+        <span class="tag">Personal help</span>
+        <h3>Prefer personal assistance?</h3>
+        <p>Would you like personal assistance getting started? Contact our team and we'll help you.</p>
+        <p class="fine">We guide you through the same secure registration, so your business gets its own private workspace and you confirm your own email.</p>
+        <a class="btn secondary" href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-whatsapp>Chat on WhatsApp: <%= SUPPORT.whatsappDisplay %></a>
+      </div>
+    </div>
+  </section>
 
   <section>
     <h2>What you can do with Skyfly</h2>
@@ -57,14 +90,15 @@
   <section>
     <h2>How it works</h2>
     <ol class="steps">
-      <li><strong>Register your business</strong> with your name, business name and email, then confirm your email address.</li>
-      <li><strong>Add your products and publish your page</strong>: the setup checklist in your dashboard walks you through it.</li>
+      <li><strong>Register your business for free</strong> with your name, business name, email, phone and a password, then confirm your email address.</li>
+      <li><strong>Set up with Cloudy</strong>: Skyfly's guide walks you through your business details, goals and your AI team's permissions, then your products and first page.</li>
       <li><strong>Put the page link in your ads</strong>, and manage every order from your dashboard on your phone or computer.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Simple monthly plans</h2>
+    <h2>Optional plans when you are ready</h2>
+    <p class="muted" style="margin:6px 0 0"><%- include('partials/free-start', { trialDays }) %></p>
     <div class="plans">
       <% Object.entries(PLANS).forEach(([k, p]) => { %>
       <div class="card plan" data-plan="<%= k %>"><h3 style="margin:0"><%= p.label %></h3><div class="price"><%= formatMoney(p.priceMinor, p.currency) %><span class="muted" style="font-size:15px;font-weight:400"> / month</span></div><p class="muted" style="margin:0">Paid securely through Paystack. Renew any time; no days are lost.</p></div>

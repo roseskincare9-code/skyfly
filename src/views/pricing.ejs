@@ -4,6 +4,7 @@
   <div class="card">
     <h1>Plans and pricing</h1>
     <p class="muted">Monthly subscription for your business on Skyfly, paid in Naira. Your orders, customers, pages and settings are always kept, even if a subscription ends.</p>
+    <p data-pricing-free><%- include('partials/free-start', { trialDays }) %></p>
     <% const lim = (k, key) => { const v = limits?.[k]?.[key]; return Number.isInteger(v) ? String(v) : 'Platform standard'; }; %>
     <div class="table-wrap">
       <table data-plan-compare>
@@ -19,12 +20,12 @@
     </div>
     <h2 style="margin-top:20px">How to subscribe</h2>
     <ol>
-      <li><a href="/signup">Register your business</a> (or <a href="/login">sign in</a>).</li>
+      <li><a href="/signup">Register your business for free</a> (or <a href="/login">sign in</a>).</li>
       <li>Open <strong>Subscription</strong> in your dashboard and choose Business Pro or Agency VIP.</li>
       <li>Pay securely on Paystack's checkout (card, bank transfer or USSD). Your plan is switched on as soon as Paystack confirms the payment to Skyfly.</li>
     </ol>
     <% if (!billingOn) { %><p class="warn-box" data-billing-off>Online payment is being switched on. Until then, contact the Skyfly team to subscribe.</p><% } %>
-    <p>Need help? Chat with the Skyfly team on <a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-whatsapp>WhatsApp <%= SUPPORT.whatsappDisplay %></a>.</p>
+    <p>Prefer personal assistance getting started? Chat with the Skyfly team on <a href="<%= SUPPORT.whatsappLink %>" target="_blank" rel="noopener" data-support-whatsapp>WhatsApp <%= SUPPORT.whatsappDisplay %></a>.</p>
     <p class="muted" style="font-size:13px;margin-bottom:0">Prices include no hidden fees from Skyfly. See the <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>.</p>
   </div>
 </main>
