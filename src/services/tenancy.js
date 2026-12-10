@@ -62,6 +62,8 @@ export async function expireSubscriptions(pool) {
 
 // New businesses use their owner's browser time zone when it is a real one (any country), else this one.
 export const DEFAULT_TIMEZONE = 'Africa/Lagos';
+// Free introductory access for new registrations when no length is saved (Super Admin → Platform settings).
+export const DEFAULT_TRIAL_DAYS = 90;
 export async function validTimezone(db, name) {
   const tz = String(name ?? '').trim().slice(0, 64);
   if (!/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/.test(tz)) return null;
@@ -78,7 +80,7 @@ export async function platformSettings(pool) {
     // ({ at, by }); without it, production registration stays closed even with "open" and every key set.
     registrationApproved: Boolean(s.public_registration_approved && s.public_registration_approved.at),
     registrationApproval: s.public_registration_approved && s.public_registration_approved.at ? s.public_registration_approved : null,
-    trialDays: Number.isInteger(s.trial_days) ? s.trial_days : 7,
+    trialDays: Number.isInteger(s.trial_days) ? s.trial_days : DEFAULT_TRIAL_DAYS,
     renewalInstructions: typeof s.renewal_instructions === 'string' ? s.renewal_instructions : '',
     // Per-plan limits set by the Super Admin ({ business_pro: { landing_pages, team_members }, agency_vip: {...} });
     // a missing value means "no plan-specific limit" (the platform's usual limits apply).
@@ -190,7 +192,7 @@ export function setupStatus(b) {
 // starts as a trial for the platform's trial days (or locked until the platform owner activates it, with
 // 0 trial days); one created by a signed-in Super Admin starts active.
 // timezone: the owner's own (checked with validTimezone); the trial's dates are days in that time zone.
-export async function createBusiness(db, { userId, name, slug, asAdmin = false, trialDays = 7, timezone = DEFAULT_TIMEZONE }) {
+export async function createBusiness(db, { userId, name, slug, asAdmin = false, trialDays = DEFAULT_TRIAL_DAYS, timezone = DEFAULT_TIMEZONE }) {
   const status = asAdmin ? 'active' : (trialDays > 0 ? 'trial' : 'locked');
   const { rows: [b] } = await db.query(
     `INSERT INTO businesses (owner_id, name, slug, subscription_status, subscription_started_on, subscription_expires_on, subscription_updated_at, timezone)

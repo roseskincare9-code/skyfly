@@ -23,7 +23,7 @@
     <% if (locals.signupBlockers && signupBlockers.length) { %><p class="muted" data-signup-needs-sender>Public registration opens once these are set on Render: <%= signupBlockers.join('; ') %>.</p><% } %>
     <label for="trial_days">Free introductory access for self sign-ups (days, 0 to <%= MAX_TRIAL_DAYS %>; for example 90 or 60)</label>
     <input id="trial_days" name="trial_days" type="number" min="0" max="<%= MAX_TRIAL_DAYS %>" value="<%= settings.trialDays %>" data-trial-days-input>
-    <p class="muted" style="font-size:13px;margin:4px 0 0">Applies to businesses registered from now on; existing trials keep their dates. 0 means a new business stays locked until a Super Admin activates it (not self-service).</p>
+    <p class="muted" style="font-size:13px;margin:4px 0 0">Default 90 days. Applies to businesses registered from now on; existing trials keep their dates. 0 means a new business stays locked until a Super Admin activates it (not self-service).</p>
     <fieldset data-plan-limits style="border:1px solid var(--border);border-radius:10px;padding:10px;margin:12px 0">
       <legend>Limits for the free trial and each plan (blank = no specific limit)</legend>
       <% [[TRIAL, { label: 'Free trial' }], ...Object.entries(PLANS)].forEach(([k, p]) => { const l = settings.planLimits[k] || {}; %>

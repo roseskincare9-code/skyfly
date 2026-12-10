@@ -34,24 +34,54 @@ export function pageLimit(settings, b) {
   return trial === null ? own : Math.min(own, trial);
 }
 
-// Cloudy's allowance for today (rolling 24 hours): every message the business's people sent to Cloudy (chat,
-// guided setup, Command Center). Internal (Skyfly's own) businesses have no cap.
-export async function cloudyAllowance(pool, businessId) {
-  const { rows: [b] } = await pool.query('SELECT id, plan, subscription_status FROM businesses WHERE id = $1', [businessId]);
-  if (!b) return { limit: 0, used: 0, left: 0 };
-  if (b.subscription_status === 'internal') return { limit: null, used: null, left: null };
-  const settings = await platformSettings(pool);
-  const limit = limitFor(settings, b, 'cloudy_messages_per_day') ?? (b.subscription_status === 'trial' ? CLOUDY_DAILY_DEFAULTS.trial : CLOUDY_DAILY_DEFAULTS.paid);
-  const { rows: [n] } = await pool.query(
-    "SELECT count(*)::int AS used FROM ad_messages WHERE business_id = $1 AND role = 'user' AND created_at > now() - interval '24 hours'", [businessId]);
-  return { limit, used: n.used, left: Math.max(0, limit - n.used) };
+// Cloudy's allowance (rolling 24 hours), counted from cloudy_usage: one row per message, reserved before the AI
+// call (reserveCloudyMessage). Internal (Skyfly's own) businesses have no cap. `db` may be a pool or a client.
+async function allowanceWith(db, businessId) {
+  const { rows: [b] } = await db.query('SELECT id, plan, subscription_status FROM businesses WHERE id = $1', [businessId]);
+  if (!b) return { limit: 0, used: 0, left: 0, trial: false };
+  const { rows: [n] } = await db.query(
+    "SELECT count(*)::int AS used FROM cloudy_usage WHERE business_id = $1 AND created_at > now() - interval '24 hours'", [businessId]);
+  if (b.subscription_status === 'internal') return { limit: null, used: n.used, left: null, trial: false };
+  const trial = b.subscription_status === 'trial';
+  const limit = limitFor(await platformSettings(db), b, 'cloudy_messages_per_day') ?? (trial ? CLOUDY_DAILY_DEFAULTS.trial : CLOUDY_DAILY_DEFAULTS.paid);
+  return { limit, used: n.used, left: Math.max(0, limit - n.used), trial };
 }
-export const cloudyLimitMessage = (a) => `Cloudy has answered ${a.limit} messages for this business in the last 24 hours, which is the daily limit${a.limit === CLOUDY_DAILY_DEFAULTS.trial ? ' during the free trial' : ''}. Try again later, or choose a plan for a higher limit.`;
-// Throws (with the caller's own error class) when today's allowance is used up.
-export async function requireCloudyAllowance(pool, businessId, makeError) {
-  const a = await cloudyAllowance(pool, businessId);
-  if (a.limit !== null && a.left <= 0) throw makeError(cloudyLimitMessage(a), 429);
-  return a;
+export async function cloudyAllowance(pool, businessId) {
+  const { limit, used, left } = await allowanceWith(pool, businessId);
+  return limit === null ? { limit: null, used: null, left: null } : { limit, used, left };
+}
+export const cloudyLimitMessage = (a) => `Cloudy has answered ${a.limit} messages for this business in the last 24 hours, which is the daily limit${a.trial ? ' during the free trial' : ''}. Try again later, or choose a plan for a higher limit.`;
+
+// Reserves one Cloudy message for this business, atomically: a per-business transaction lock serialises the
+// check and the insert, so simultaneous requests can never take more than the allowance. Throws (with the
+// caller's own error class, status 429) when the allowance is used up, before any AI call. The caller calls
+// release() if the AI call fails, so a failed answer does not use up the allowance.
+export const CLOUDY_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended('cloudy-usage:' || $1::text, 0))";
+export async function reserveCloudyMessage(pool, { businessId, userId = null, source }, makeError) {
+  const client = await pool.connect();
+  let id = null;
+  try {
+    await client.query('BEGIN');
+    await client.query(CLOUDY_LOCK_SQL, [String(businessId)]);
+    const a = await allowanceWith(client, businessId);
+    if (a.limit !== null && a.left <= 0) {
+      await client.query('ROLLBACK');
+      throw makeError(cloudyLimitMessage(a), 429);
+    }
+    ({ rows: [{ id }] } = await client.query('INSERT INTO cloudy_usage (business_id, user_id, source) VALUES ($1, $2, $3) RETURNING id', [businessId, userId, source]));
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { id, release: () => pool.query('DELETE FROM cloudy_usage WHERE id = $1', [id]).then(() => undefined) };
+}
+// Runs fn() with one reserved Cloudy message; the reservation is released if fn() fails.
+export async function withCloudyMessage(pool, opts, makeError, fn) {
+  const r = await reserveCloudyMessage(pool, opts, makeError);
+  try { return await fn(); } catch (err) { await r.release().catch(() => {}); throw err; }
 }
 
 // The owner-facing trial summary: start, last day, days left (in the business's own time zone).

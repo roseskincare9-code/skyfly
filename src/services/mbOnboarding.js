@@ -9,7 +9,7 @@
 // When the profile is complete and a Meta ad account is connected, Skyfly runs the business analysis and then
 // writes the campaign plan on its own (connection health → analysis → plan). The plan waits for the owner's
 // approval before anything is created in Meta.
-import { requireCloudyAllowance } from './entitlements.js';
+import { withCloudyMessage } from './entitlements.js';
 import { listConnections, connectionHealth } from './metaAds.js';
 import { AnalystError, ENGINES, runEngines, SECURITY_RULES, analyze } from './analyst.js';
 import { generatePlan } from './builder.js';
@@ -86,27 +86,28 @@ export async function onboardingTurn(pool, config, { businessId, userId, message
   if (!engine) throw new AnalystError('The AI conversation needs OPENAI_API_KEY or ANTHROPIC_API_KEY on the server. Meanwhile, fill in the profile under Advertising Settings.', 409);
   const text = String(message ?? '').trim().slice(0, 2000);
   if (!text) throw new AnalystError('Type a message.');
-  await requireCloudyAllowance(pool, businessId, (m, st) => new AnalystError(m, st));
-  const before = await onboardingState(pool, businessId);
-  const { rows: history } = await pool.query("SELECT role, content FROM ad_messages WHERE business_id = $1 AND topic = 'onboarding' ORDER BY id DESC LIMIT 16", [businessId]);
-  const { rows: [b] } = await pool.query('SELECT name, currency FROM businesses WHERE id = $1', [businessId]);
-  const data = {
-    business: { name: b.name, currency: b.currency },
-    profile: Object.fromEntries(Object.entries(before.profile).filter(([k, v]) => v != null && (FIELDS[k] || k === 'daily_budget_minor'))),
-    already_in_skyfly: { products_with_prices: before.products, published_pages: before.pages, meta_ad_account_connected: Boolean(before.connected) },
-    still_missing: before.missing.map((k) => FIELDS[k]),
-    conversation_so_far: history.reverse(),
-    owner_message: text,
-  };
-  const answers = await runEngines(config, [engine], { instructions: ONBOARD_INSTRUCTIONS, input: wrapOnboarding(data), schema: ONBOARD_SCHEMA, name: 'onboarding_turn' },
-    (r) => r && typeof r.reply === 'string' && Array.isArray(r.updates));
-  const x = answers[engine];
-  if (x.status !== 'ok') throw new AnalystError(x.error, x.httpStatus);
-  const saved = await applyUpdates(pool, businessId, x.json.updates);
-  await pool.query("INSERT INTO ad_messages (business_id, user_id, role, content, topic) VALUES ($1, $2, 'user', $3, 'onboarding'), ($1, NULL, 'assistant', $4, 'onboarding')", [businessId, userId, text, x.json.reply.slice(0, 4000)]);
-  const after = await onboardingState(pool, businessId);
-  const started = after.complete ? await completeOnboarding(pool, config, businessId, userId) : false;
-  return { reply: x.json.reply, saved, missing: after.missing, complete: after.complete, started };
+  return withCloudyMessage(pool, { businessId, userId, source: 'onboarding' }, (m, st) => new AnalystError(m, st), async () => {
+    const before = await onboardingState(pool, businessId);
+    const { rows: history } = await pool.query("SELECT role, content FROM ad_messages WHERE business_id = $1 AND topic = 'onboarding' ORDER BY id DESC LIMIT 16", [businessId]);
+    const { rows: [b] } = await pool.query('SELECT name, currency FROM businesses WHERE id = $1', [businessId]);
+    const data = {
+      business: { name: b.name, currency: b.currency },
+      profile: Object.fromEntries(Object.entries(before.profile).filter(([k, v]) => v != null && (FIELDS[k] || k === 'daily_budget_minor'))),
+      already_in_skyfly: { products_with_prices: before.products, published_pages: before.pages, meta_ad_account_connected: Boolean(before.connected) },
+      still_missing: before.missing.map((k) => FIELDS[k]),
+      conversation_so_far: history.reverse(),
+      owner_message: text,
+    };
+    const answers = await runEngines(config, [engine], { instructions: ONBOARD_INSTRUCTIONS, input: wrapOnboarding(data), schema: ONBOARD_SCHEMA, name: 'onboarding_turn' },
+      (r) => r && typeof r.reply === 'string' && Array.isArray(r.updates));
+    const x = answers[engine];
+    if (x.status !== 'ok') throw new AnalystError(x.error, x.httpStatus);
+    const saved = await applyUpdates(pool, businessId, x.json.updates);
+    await pool.query("INSERT INTO ad_messages (business_id, user_id, role, content, topic) VALUES ($1, $2, 'user', $3, 'onboarding'), ($1, NULL, 'assistant', $4, 'onboarding')", [businessId, userId, text, x.json.reply.slice(0, 4000)]);
+    const after = await onboardingState(pool, businessId);
+    const started = after.complete ? await completeOnboarding(pool, config, businessId, userId) : false;
+    return { reply: x.json.reply, saved, missing: after.missing, complete: after.complete, started };
+  });
 }
 const wrapOnboarding = (data) => `Onboarding turn.\n\n<campaign_data>\n${JSON.stringify(data).replace(/<\/?campaign_data/gi, (m) => m.replace('<', '&lt;'))}\n</campaign_data>`;
 

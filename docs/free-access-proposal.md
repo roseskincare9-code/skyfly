@@ -62,8 +62,8 @@ only; never used for sign-in, access or permissions. Needs a small migration; no
 ## Built in the self-service registration PR (9 Dec 2026)
 The free introductory access is the existing trial, made configurable (0–365 days, Super Admin), with its own limits
 ("Free trial" row in Platform settings), a dashboard card with its dates, owner reminder emails, and a Cloudy daily
-cap for every plan (default 25 messages / 24 h on a trial, 100 on a plan). The "Starter" tier (free forever) above is
-**not** built and still needs a decision.
+cap for every plan (default 25 messages / 24 h on a trial, 100 on a plan), counted atomically (`cloudy_usage`). The
+default trial is 90 days. The "Starter" tier (free forever) is **not** built: see `docs/starter-plan-proposal.md`.
 
 ### External services that can create third-party charges
 | Service | What triggers a charge | Limit in Skyfly |

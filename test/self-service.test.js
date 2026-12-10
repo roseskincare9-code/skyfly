@@ -9,8 +9,10 @@ import request from 'supertest';
 import { setup, resetDatabase, csrfToken, adminSignIn } from './helpers.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { REMEMBER_DAYS } from '../src/routes/auth.js';
-import { cloudyAllowance, requireCloudyAllowance, remindTrialOwners, CLOUDY_DAILY_DEFAULTS, limitFor, pageLimit } from '../src/services/entitlements.js';
-import { platformSettings } from '../src/services/tenancy.js';
+import { cloudyAllowance, reserveCloudyMessage, remindTrialOwners, CLOUDY_DAILY_DEFAULTS, limitFor, pageLimit } from '../src/services/entitlements.js';
+import { platformSettings, DEFAULT_TRIAL_DAYS } from '../src/services/tenancy.js';
+import { ask } from '../src/services/cloudy.js';
+import { readFileSync } from 'node:fs';
 
 const PASSWORD = 'correct-horse-battery';
 const sender = { provider: 'resend', apiKey: 're_test_0123456789abcdef', fromEmail: 'accounts@skyfly.test', fromName: 'Skyfly' };
@@ -46,7 +48,7 @@ before(async () => {
   };
   await pool.query("INSERT INTO users (email, password_hash, name, is_platform_admin, email_verified_at) VALUES ('admin@skyfly.test', $1, 'Admin', true, now())", [await hashPassword(PASSWORD)]);
   await setting('client_signup', 'open');
-  await setting('trial_days', 90);
+  // trial_days is NOT set here: 90 comes from the default (migration 091), as in production.
 });
 after(async () => { globalThis.fetch = realFetch; await pool.end(); });
 
@@ -188,6 +190,24 @@ describe('free introductory access', () => {
     assert.match(sub, /data-sub-status="trial">Free trial</);
   });
 
+  test('default free access is 90 days for new registrations (no Super Admin save needed); the migration keeps a value a Super Admin chose; existing trials keep their dates', async () => {
+    assert.equal(DEFAULT_TRIAL_DAYS, 90);
+    assert.equal((await platformSettings(pool)).trialDays, 90);
+    const { rows: [note] } = await pool.query("SELECT value FROM platform_settings WHERE key = 'trial_days_default_changed'");
+    assert.deepEqual([note.value.from, note.value.to, note.value.via], [7, 90, 'migration 091'], 'the change from 7 is recorded');
+    const sql = readFileSync(new URL('../migrations/091_cloudy_usage_and_trial_default.sql', import.meta.url), 'utf8');
+    // A business registered earlier with a 7-day trial keeps its dates when the default changes.
+    const { rows: [old] } = await pool.query("INSERT INTO businesses (owner_id, name, slug, subscription_status, subscription_started_on, subscription_expires_on) SELECT id, 'Old Trial', 'old-trial', 'trial', current_date - 2, current_date + 5 FROM users WHERE email = 'trial@shop.test' RETURNING id, subscription_expires_on");
+    await setting('trial_days', 7);
+    await pool.query(sql); // as on an installation still at the old seeded 7
+    assert.equal((await platformSettings(pool)).trialDays, 90);
+    assert.equal((await pool.query('SELECT subscription_expires_on FROM businesses WHERE id = $1', [old.id])).rows[0].subscription_expires_on, old.subscription_expires_on);
+    await setting('trial_days', 30);
+    await pool.query(sql); // a value chosen by a Super Admin is never overwritten
+    assert.equal((await platformSettings(pool)).trialDays, 30);
+    await setting('trial_days', 90);
+  });
+
   test('a Super Admin sets the introductory period (e.g. 60, 365); out-of-range values are refused; each save is audited', async () => {
     const admin = request.agent(app);
     await adminSignIn(admin, { email: 'admin@skyfly.test', password: PASSWORD });
@@ -234,11 +254,11 @@ describe('free introductory access', () => {
   });
 
   test('Cloudy has a transparent daily cap (never unlimited): refused at the limit before any AI call; internal businesses are not capped', async () => {
-    // Two messages already today (the trial limit set above is 2).
-    await pool.query("INSERT INTO ad_messages (business_id, role, content, topic) VALUES ($1, 'user', 'a', 'ask'), ($1, 'user', 'b', 'onboarding')", [biz.id]);
+    // Two messages already used today (the trial limit set above is 2).
+    await pool.query("INSERT INTO cloudy_usage (business_id, source) VALUES ($1, 'ask'), ($1, 'onboarding')", [biz.id]);
     const a = await cloudyAllowance(pool, biz.id);
     assert.deepEqual(a, { limit: 2, used: 2, left: 0 });
-    await assert.rejects(requireCloudyAllowance(pool, biz.id, (m, st) => Object.assign(new Error(m), { status: st })), (e) => e.status === 429 && /daily limit/.test(e.message));
+    await assert.rejects(reserveCloudyMessage(pool, { businessId: biz.id, source: 'ask' }, (m, st) => Object.assign(new Error(m), { status: st })), (e) => e.status === 429 && /daily limit during the free trial/.test(e.message));
     // Through the guided setup and the Command Center: no AI call is made (the AI key is a stand-in that would fail).
     config.analyst = { apiKey: 'sk-test-not-real', model: 'x' };
     let aiCalls = 0;
@@ -258,6 +278,55 @@ describe('free introductory access', () => {
     assert.match(html, /data-cloudy-left>0 of 2 messages left/);
     const { rows: [internal] } = await pool.query("INSERT INTO businesses (owner_id, name, slug, subscription_status) SELECT id, 'Skyfly Own', 'skyfly-own', 'internal' FROM users WHERE email = 'admin@skyfly.test' RETURNING id");
     assert.deepEqual(await cloudyAllowance(pool, internal.id), { limit: null, used: null, left: null });
+  });
+
+  test('atomic accounting: 30 simultaneous reservations against a limit of 5 give exactly 5; the rest are refused', async () => {
+    const { rows: [b] } = await pool.query("INSERT INTO businesses (owner_id, name, slug, subscription_status, subscription_expires_on) SELECT id, 'Race Shop', 'race-shop', 'trial', current_date + 30 FROM users WHERE email = 'trial@shop.test' RETURNING id");
+    await setting('plan_limits', { ...(await platformSettings(pool)).planLimits, trial: { cloudy_messages_per_day: 5 } });
+    const mk = (m, st) => Object.assign(new Error(m), { status: st });
+    const results = await Promise.allSettled(Array.from({ length: 30 }, () => reserveCloudyMessage(pool, { businessId: b.id, source: 'ask' }, mk)));
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 5, 'exactly the allowance');
+    assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.status === 429), 'the rest are refused with 429');
+    assert.equal(await count('SELECT count(*)::int AS n FROM cloudy_usage WHERE business_id = $1', [b.id]), 5);
+    // Another business is not affected by this one's usage.
+    const { rows: [other] } = await pool.query("INSERT INTO businesses (owner_id, name, slug, subscription_status, subscription_expires_on) SELECT id, 'Other Race', 'other-race', 'trial', current_date + 30 FROM users WHERE email = 'trial@shop.test' RETURNING id");
+    assert.equal((await cloudyAllowance(pool, other.id)).left, 5);
+    // A released reservation (the AI call failed) gives the message back.
+    const got = results.find((r) => r.status === 'fulfilled').value;
+    await got.release();
+    assert.equal((await cloudyAllowance(pool, b.id)).left, 1);
+    // Usage older than 24 hours no longer counts.
+    await pool.query("UPDATE cloudy_usage SET created_at = now() - interval '25 hours' WHERE business_id = $1", [b.id]);
+    assert.equal((await cloudyAllowance(pool, b.id)).left, 5);
+  });
+
+  test('atomic accounting through Cloudy itself: 12 simultaneous questions with an allowance of 3 make exactly 3 AI calls; failed AI calls do not use the allowance', async () => {
+    const { rows: [b] } = await pool.query("INSERT INTO businesses (owner_id, name, slug, subscription_status, subscription_expires_on) SELECT id, 'Ask Race', 'ask-race', 'trial', current_date + 30 FROM users WHERE email = 'trial@shop.test' RETURNING id");
+    await setting('plan_limits', { ...(await platformSettings(pool)).planLimits, trial: { cloudy_messages_per_day: 3 } });
+    config.analyst = { apiKey: 'sk-test-not-real', model: 'gpt-4.1-mini', apiBase: 'http://ai.test' };
+    let aiCalls = 0; let fail = false;
+    const prev = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).startsWith('http://ai.test/')) {
+        aiCalls += 1;
+        await new Promise((r) => setTimeout(r, 50)); // a slow answer widens the race
+        if (fail) return new Response('{"error":{"message":"boom"}}', { status: 500 });
+        return new Response(JSON.stringify({ output_text: 'Here is your answer.' }), { status: 200 });
+      }
+      return prev(url, opts);
+    };
+    try {
+      const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => ask(pool, config, { businessId: b.id, userId: null, question: `Question ${i}` })));
+      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 3);
+      assert.equal(aiCalls, 3, 'never more paid AI calls than the allowance');
+      assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.status === 429));
+      assert.equal(await count('SELECT count(*)::int AS n FROM cloudy_usage WHERE business_id = $1', [b.id]), 3);
+      // A failing AI call releases its reservation.
+      await pool.query('DELETE FROM cloudy_usage WHERE business_id = $1', [b.id]);
+      fail = true;
+      await assert.rejects(ask(pool, config, { businessId: b.id, userId: null, question: 'Will fail' }), /could not answer/);
+      assert.equal(await count('SELECT count(*)::int AS n FROM cloudy_usage WHERE business_id = $1', [b.id]), 0, 'a failed answer is not counted');
+    } finally { globalThis.fetch = prev; delete config.analyst; }
   });
 
   test('owners are emailed 7 and 3 days before the last day and on it, once each; test businesses never', async () => {

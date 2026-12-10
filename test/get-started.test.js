@@ -45,7 +45,7 @@ test('open: the self-service button is "Create Your Free Business Account" and o
   for (const field of ['name', 'business_name', 'email', 'password', 'confirm', 'accept_terms']) assert.match(form.text, new RegExp(`name="${field}"`), field);
   assert.doesNotMatch(form.text, /name="phone"/, 'no phone or WhatsApp number is asked for');
   assert.match(form.text, /class="cf-turnstile"/, 'the bot check');
-  assert.match(form.text, /data-signup-free[\s\S]*7-day free trial/);
+  assert.match(form.text, /data-signup-free[\s\S]*90-day free trial/, "the default free access is 90 days");
   await closed();
 });
 

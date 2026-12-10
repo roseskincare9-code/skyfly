@@ -568,6 +568,16 @@ registration is opened. The production approval gate from #152 is kept: nothing 
 - Tests: `test/self-service.test.js` (16), updated wording tests, browser journey (Pixel 7, iPhone 13, desktop) with
   login, forgot password, registration, onboarding and trial card checks. Screenshots: `docs/screenshots/self-service/`.
   **Status: built and tested locally, not merged, not deployed. Public registration stays closed in production.**
+- Refinements approved 10 Dec 2026 (same PR):
+  - Default free introductory access is **90 days** for new registrations (`DEFAULT_TRIAL_DAYS`; migration 091
+    changes the stored value only if it is still the seeded 7, and audits it). Configurable in Platform settings;
+    existing trials keep their dates.
+  - **Atomic Cloudy accounting**: each message reserves a row in `cloudy_usage` under a per-business transaction lock
+    before the AI call, so simultaneous requests cannot exceed the allowance; a failed AI call releases its row.
+    Concurrency tests (30 parallel reservations, limit 5 → exactly 5; 12 parallel Cloudy questions, allowance 3 →
+    exactly 3 AI calls) and mutation checks (no lock, no release, no default change: each fails the tests).
+  - `docs/starter-plan-proposal.md`: permanent free Starter plan (features, limits, restrictions, estimated costs).
+    Proposal only.
 
 ## What is live and what still needs the owner
 
