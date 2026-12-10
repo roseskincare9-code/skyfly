@@ -10,6 +10,11 @@ on:
         description: Backup run ID to restore (empty = latest successful backup)
         required: false
         default: ''
+      report:
+        description: Report the result to Skyfly's System status (choose no for a test of unmerged code)
+        type: choice
+        options: ['yes', 'no']
+        default: 'yes'
 permissions:
   contents: read
   actions: read
@@ -67,7 +72,7 @@ jobs:
         if: always()
         run: shred -u backup.json 2>/dev/null || true
       - name: Report the result to Skyfly
-        if: always()
+        if: always() && inputs.report != 'no'
         run: node scripts/report-backup.mjs
         env:
           SKYFLY_URL: https://skyfly-gybf.onrender.com
