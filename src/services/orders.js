@@ -129,6 +129,7 @@ export async function loadLandingPage(client, slug) {
   const { rows } = await client.query(
     `SELECT lp.id, lp.business_id, lp.status, lp.url, lp.custom_domain, lp.test_mode, lp.upsell_product_id,
             (lp.published_version_id IS NOT NULL) AS hosted, coalesce(lp.currency, b.currency) AS currency, b.currency AS business_currency,
+            lp.bank_transfer,
             b.order_prefix, b.subdomain AS business_subdomain,
             b.delivery_fee_minor, b.free_delivery_from_minor, b.usd_delivery_fee_minor
        FROM landing_pages lp JOIN businesses b ON b.id = lp.business_id
@@ -315,7 +316,9 @@ export async function createOrder(pool, input, auth, config) {
     const order = await insertOrder(client, {
       businessId: page.business_id, landingPageId: page.id, prefix: page.order_prefix, currency: online ? ONLINE_CURRENCY : page.currency,
       idempotencyKey: input.idempotencyKey, fingerprint: print, customer: input.customer, attribution: input.attribution,
-      items, total: subtotal + deliveryFee, deliveryFee, paymentMethod: input.paymentMethod ?? 'cod',
+      items, total: subtotal + deliveryFee, deliveryFee,
+      // A page with bank details (e.g. the UK page) takes bank transfers; the server decides, never the browser.
+      paymentMethod: online ? input.paymentMethod : (page.bank_transfer ? 'bank_transfer' : 'cod'),
       status: 'pending', paymentStatus: online ? 'pending' : 'unpaid', source: auth.businessId !== undefined ? 'api' : 'web', historyNote: 'Order placed',
       client: auth.client, testMode: page.test_mode,
     });

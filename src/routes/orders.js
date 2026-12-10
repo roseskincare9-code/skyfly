@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { checkTransaction, refundOrder, PaymentError } from '../services/payments.js';
 import { asyncHandler } from '../lib/http.js';
 import { toCsv } from '../lib/csv.js';
-import { ORDER_STATUSES, PAYMENT_STATUSES, STATUS_LABELS, STATUS_VALUES, PAYMENT_LABELS, PAYMENT_VALUES, PAYMENT_METHOD_LABELS } from '../lib/statuses.js';
+import { ORDER_STATUSES, PAYMENT_STATUSES, STATUS_LABELS, STATUS_VALUES, PAYMENT_LABELS, PAYMENT_VALUES, PAYMENT_METHOD_LABELS, BANK_TRANSFER_LABELS, paymentLabel } from '../lib/statuses.js';
 import { audit } from '../lib/audit.js';
 import { createManualOrder, OrderError } from '../services/orders.js';
 import { retryEvent } from '../services/pixels.js';
@@ -220,11 +220,15 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       notificationFor(pool, order.id),
       pool.query('SELECT * FROM payment_transactions WHERE order_id = $1 AND business_id = $2 ORDER BY id', [order.id, req.business.id]).then((r) => r.rows),
     ]);
+    const receipts = (await pool.query('SELECT id, filename, content_type, size, created_at FROM order_receipts WHERE order_id = $1 AND business_id = $2 ORDER BY id', [order.id, req.business.id])).rows;
     const waText = `Hello ${order.customer_name.split(' ')[0]}, this is ${req.business.name} about your order ${order.reference}.`;
     res.render('order', {
       order,
       payments,
       PAYMENT_METHOD_LABELS,
+      BANK_TRANSFER_LABELS,
+      paymentLabel,
+      receipts,
       items: items.rows,
       history: history.rows,
       conversions,
@@ -258,6 +262,33 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
     res.redirect(`${res.locals.base}/orders/${order.id}?saved=1`);
   }));
 
+  // A customer's bank transfer receipt: only this business's team, opened in the browser (never cached).
+  router.get('/:orderId/receipts/:receiptId', asyncHandler(async (req, res) => {
+    const order = await loadOrder(req);
+    if (!order || !/^\d+$/.test(req.params.receiptId)) return res.status(404).render('error', { message: 'Receipt not found.' });
+    const { rows: [r] } = await pool.query('SELECT filename, content_type, data FROM order_receipts WHERE id = $1 AND order_id = $2 AND business_id = $3', [req.params.receiptId, order.id, req.business.id]);
+    if (!r) return res.status(404).render('error', { message: 'Receipt not found.' });
+    await audit(pool, req, { action: 'order.receipt_viewed', businessId: req.business.id, entityType: 'order', entityId: order.reference });
+    res.set({ 'Content-Type': r.content_type, 'Content-Disposition': `inline; filename="${r.filename.replace(/"/g, '')}"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" });
+    res.send(r.data);
+  }));
+
+  // Dispatch date and tracking details (courier, tracking number, tracking link).
+  router.post('/:orderId/dispatch', asyncHandler(async (req, res) => {
+    const order = await loadOrder(req);
+    if (!order) return res.status(404).render('error', { message: 'Order not found.' });
+    const date = String(req.body.dispatched_on ?? '').trim();
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).render('error', { message: 'Enter the dispatch date as a date.' });
+    const carrier = String(req.body.tracking_carrier ?? '').trim().slice(0, 100) || null;
+    const number = String(req.body.tracking_number ?? '').trim().slice(0, 100) || null;
+    let url = String(req.body.tracking_url ?? '').trim().slice(0, 500) || null;
+    if (url && !/^https?:\/\//i.test(url)) return res.status(400).render('error', { message: 'The tracking link must start with https://' });
+    await pool.query('UPDATE orders SET dispatched_on = $2, tracking_carrier = $3, tracking_number = $4, tracking_url = $5, updated_at = now() WHERE id = $1',
+      [order.id, date || null, carrier, number, url]);
+    await audit(pool, req, { action: 'order.dispatch_updated', businessId: req.business.id, entityType: 'order', entityId: order.reference, details: { dispatched_on: date || null, carrier, number, url } });
+    res.redirect(`${res.locals.base}/orders/${order.id}?saved=1`);
+  }));
+
   // Fulfilment and payment status are updated independently, each with its own history.
   router.post('/:orderId/status', asyncHandler(async (req, res) => {
     const order = await loadOrder(req);
@@ -269,7 +300,11 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
     const note = String(req.body.note ?? '').trim().slice(0, 1000) || null;
     if (!allowed.includes(value)) return res.status(400).render('error', { message: 'Unknown status.' });
     // An online (Stripe / PayPal) payment status comes only from the gateway's verified confirmation.
-    if (kind === 'payment' && order.payment_method && order.payment_method !== 'cod' && value !== order.payment_status) {
+    // A bank transfer is confirmed or rejected by hand, only by an owner or manager who checked the bank account.
+    if (kind === 'payment' && order.payment_method === 'bank_transfer' && value !== order.payment_status && !res.locals.can?.('confirm_payments')) {
+      return res.status(403).render('error', { message: 'Only the owner or a manager can confirm or reject a bank transfer.' });
+    }
+    if (kind === 'payment' && order.payment_method && !['cod', 'bank_transfer'].includes(order.payment_method) && value !== order.payment_status) {
       return res.status(409).render('error', { message: 'This order is paid online: its payment status is set by Stripe or PayPal only. Use "Check payment status" or "Refund" on the order page.' });
     }
 

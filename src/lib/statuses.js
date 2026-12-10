@@ -34,4 +34,7 @@ export const SALES_DEFINITIONS = {
 export const LANDING_PAGE_STATUSES = ['draft', 'active', 'paused', 'archived'];
 
 // How the customer pays: on delivery, or online in USD through the business's own gateway.
-export const PAYMENT_METHOD_LABELS = { cod: 'Payment on Delivery', stripe: 'Online — Stripe (USD)', paypal: 'Online — PayPal (USD)' };
+export const PAYMENT_METHOD_LABELS = { cod: 'Payment on Delivery', stripe: 'Online — Stripe (USD)', paypal: 'Online — PayPal (USD)', bank_transfer: 'Bank transfer' };
+// Bank transfer orders use the words of the verification workflow (the stored values stay the same).
+export const BANK_TRANSFER_LABELS = { unpaid: 'Not submitted yet', pending: 'Awaiting verification', paid: 'Payment confirmed', failed: 'Payment rejected', refunded: 'Refunded' };
+export const paymentLabel = (status, method) => (method === 'bank_transfer' ? BANK_TRANSFER_LABELS[status] : null) ?? PAYMENT_LABELS[status] ?? status;

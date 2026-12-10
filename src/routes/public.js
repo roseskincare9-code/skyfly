@@ -189,7 +189,8 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
       if (!replayed) {
         onOrderSaved(order.id);
         // An online order is a purchase only once the gateway confirms payment (then onPaid records it).
-        if (!online) recordPurchase(pool, config, order.id, { trigger: 'saved' }).catch((err) => console.error('Purchase event error:', err.message));
+        // A bank transfer is a purchase only once the business confirms the money arrived (then onPaid).
+        if (!online && order.payment_method !== 'bank_transfer') recordPurchase(pool, config, order.id, { trigger: 'saved' }).catch((err) => console.error('Purchase event error:', err.message));
       }
       // Online (USD): the gateway's checkout on the business's own account. The order is already saved;
       // if the gateway cannot be reached, the confirmation page offers "Pay now" again.
@@ -319,6 +320,69 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
       } : null,
     };
   }
+
+  // Bank transfer: "I have made payment – submit my order". The customer's browser proves it placed the order
+  // with the order's private access token (from the order reply). The order becomes "pending" (Awaiting
+  // verification) with its payment reference; an optional receipt is kept for the team. Nothing here marks an
+  // order paid: only an owner or manager does, after checking the bank account.
+  const RECEIPT_TYPES = { 'image/jpeg': [[0xff, 0xd8, 0xff]], 'image/png': [[0x89, 0x50, 0x4e, 0x47]], 'image/webp': [[0x52, 0x49, 0x46, 0x46]], 'application/pdf': [[0x25, 0x50, 0x44, 0x46]], 'image/heic': null };
+  const MAX_RECEIPT = 5 * 1024 * 1024;
+  router.options('/api/public/bank-transfer/:reference', cors(pool, config));
+  router.post('/api/public/bank-transfer/:reference', cors(pool, config), rateLimit({
+    windowMs: 10 * 60 * 1000, limit: 20, keyGenerator: (req) => ipKeyGenerator(req.ip), standardHeaders: 'draft-7', legacyHeaders: false,
+    handler: (req, res) => res.status(429).json({ ok: false, error: 'RATE_LIMITED', message: 'Too many attempts. Please wait a few minutes and try again.' }),
+  }), express.json({ limit: '7mb' }), asyncHandler(async (req, res) => {
+    const reference = String(req.params.reference ?? '').slice(0, 40);
+    const token = String(req.body?.token ?? '');
+    const { rows: [order] } = await pool.query(
+      `SELECT o.id, o.business_id, o.reference, o.access_token, o.customer_name, o.total_minor, o.currency, o.payment_method, o.payment_status,
+              b.whatsapp_number
+         FROM orders o JOIN businesses b ON b.id = o.business_id WHERE o.reference = $1`, [reference]);
+    const a = Buffer.from(order?.access_token ?? ''); const b = Buffer.from(token);
+    if (!order || a.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) return res.status(404).json({ ok: false, error: 'NOT_FOUND', message: 'We could not find that order. Please contact us on WhatsApp.' });
+    if (order.payment_method !== 'bank_transfer') return res.status(409).json({ ok: false, error: 'NOT_BANK_TRANSFER', message: 'This order is not paid by bank transfer.' });
+
+    // The optional receipt: image or PDF, checked by its first bytes, up to 5 MB.
+    let receipt = null;
+    if (req.body?.receipt) {
+      const r = req.body.receipt;
+      const type = String(r.type ?? '').toLowerCase();
+      const data = typeof r.data === 'string' ? Buffer.from(r.data, 'base64') : Buffer.alloc(0);
+      const sigs = RECEIPT_TYPES[type];
+      const looksRight = sigs === null ? data.length > 12 && data.subarray(4, 12).toString('latin1').startsWith('ftyp')
+        : Array.isArray(sigs) && sigs.some((sig) => sig.every((byte, i) => data[i] === byte));
+      if (!data.length || data.length > MAX_RECEIPT || !looksRight) {
+        return res.status(400).json({ ok: false, error: 'VALIDATION', message: 'The receipt must be a photo (JPG, PNG, WebP, HEIC) or a PDF of up to 5 MB.', fields: { receipt: 'Choose a photo or PDF of up to 5 MB.' } });
+      }
+      receipt = { type, data, name: String(r.name ?? 'receipt').replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'receipt' };
+    }
+
+    const client = await pool.connect();
+    let firstReport = false;
+    try {
+      await client.query('BEGIN');
+      const { rows: [locked] } = await client.query('SELECT payment_status FROM orders WHERE id = $1 FOR UPDATE', [order.id]);
+      // Only an order not yet reported moves to "Awaiting verification"; a retry, or a later receipt, changes no status.
+      if (locked.payment_status === 'unpaid') {
+        firstReport = true;
+        await client.query("UPDATE orders SET payment_status = 'pending', payment_reference = reference, payment_reported_at = now(), updated_at = now() WHERE id = $1", [order.id]);
+        await client.query("INSERT INTO order_status_history (order_id, from_status, to_status, note, changed_by, kind) VALUES ($1, 'unpaid', 'pending', $2, NULL, 'payment')",
+          [order.id, `Customer says they paid by bank transfer (reference ${order.reference})${receipt ? '; receipt uploaded' : ''}. Check the bank account before confirming.`]);
+      }
+      if (receipt) {
+        const { rows: [{ n }] } = await client.query('SELECT count(*)::int AS n FROM order_receipts WHERE order_id = $1', [order.id]);
+        if (n >= 3) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, error: 'TOO_MANY_RECEIPTS', message: 'We already have your receipts for this order. Please send any other proof on WhatsApp.' }); }
+        await client.query('INSERT INTO order_receipts (order_id, business_id, filename, content_type, size, data) VALUES ($1, $2, $3, $4, $5, $6)',
+          [order.id, order.business_id, receipt.name, receipt.type, receipt.data.length, receipt.data]);
+      }
+      await client.query('COMMIT');
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
+    await pool.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, NULL, 'order.bank_transfer_reported', 'order', $2, $3)",
+      [order.business_id, order.reference, JSON.stringify({ receipt: Boolean(receipt), firstReport })]);
+    const { rows: [now] } = await pool.query('SELECT payment_status FROM orders WHERE id = $1', [order.id]);
+    res.json({ ok: true, reference: order.reference, customerName: order.customer_name, total: Number(order.total_minor) / 100, currency: order.currency,
+      paymentStatus: now.payment_status, receiptSaved: Boolean(receipt) });
+  }));
 
   router.use('/api/public', api);
 

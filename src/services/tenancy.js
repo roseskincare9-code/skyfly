@@ -8,8 +8,9 @@ export const ROLE_LABELS = { owner: 'Owner', manager: 'Manager', staff: 'Staff' 
 
 // What each role may do in a workspace. The platform owner acts as "owner".
 const PERMISSIONS = {
-  owner: new Set(['orders', 'catalog', 'marketing', 'integrations', 'settings', 'team', 'payments']),
-  manager: new Set(['orders', 'catalog', 'marketing', 'integrations', 'settings']),
+  owner: new Set(['orders', 'catalog', 'marketing', 'integrations', 'settings', 'team', 'payments', 'confirm_payments']),
+  // confirm_payments: confirm or reject a customer's bank transfer (owners and managers; never staff).
+  manager: new Set(['orders', 'catalog', 'marketing', 'integrations', 'settings', 'confirm_payments']),
   staff: new Set(['orders']),
 };
 export const can = (role, permission) => Boolean(PERMISSIONS[role]?.has(permission));

@@ -50,7 +50,7 @@
       <textarea name="note" maxlength="1000" placeholder="e.g. Confirmed by phone, delivery Friday"></textarea>
       <p style="margin-bottom:0"><button type="submit">Save order status</button></p>
     </form>
-<% if (order.payment_method && order.payment_method !== 'cod') { %>
+<% if (order.payment_method && !['cod', 'bank_transfer'].includes(order.payment_method)) { %>
     <div class="card" style="margin:0" data-online-payment>
       <h2>Payment</h2>
       <p><span class="pill <%= order.payment_status === 'paid' ? 'delivered' : ['failed','refunded'].includes(order.payment_status) ? 'cancelled' : 'pending' %>" data-payment-status><%= PAYMENT_LABELS[order.payment_status] %></span> · <%= PAYMENT_METHOD_LABELS[order.payment_method] %></p>
@@ -61,6 +61,28 @@
         <% if (order.payment_status === 'paid' && can('payments')) { %><details data-refund style="display:inline-block"><summary class="btn secondary">Refund…</summary><p class="muted" style="font-size:13px;margin:6px 0">Refund the full amount to the customer through <%= order.payment_method === 'stripe' ? 'Stripe' : 'PayPal' %>? This cannot be undone.</p><form method="post" action="<%= base %>/orders/<%= order.id %>/payment/refund" style="margin:0"><%- include('partials/csrf') %><button class="secondary" type="submit">Yes, refund</button></form></details><% } %>
       </div>
     </div>
+    <% } else if (order.payment_method === 'bank_transfer') { %>
+    <form class="card" style="margin:0" method="post" action="<%= base %>/orders/<%= order.id %>/status" data-bank-transfer>
+      <%- include('partials/csrf') %>
+      <input type="hidden" name="kind" value="payment">
+      <h2>Payment · Bank transfer</h2>
+      <p><span class="pill <%= order.payment_status === 'paid' ? 'delivered' : ['failed','refunded'].includes(order.payment_status) ? 'cancelled' : 'pending' %>" data-payment-status><%= paymentLabel(order.payment_status, order.payment_method) %></span> · <%= formatMoney(order.total_minor, order.currency) %></p>
+      <p style="margin:6px 0">Payment reference: <strong data-payment-reference><%= order.payment_reference || order.reference %></strong></p>
+      <p class="muted" style="font-size:13px;margin:4px 0"><% if (order.payment_reported_at) { %>Customer said they paid on <%= new Date(order.payment_reported_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }) %> (UK time).<% } else { %>The customer has not submitted payment yet.<% } %></p>
+      <div data-receipts style="margin:8px 0">
+        <% if (receipts.length) { %><% receipts.forEach((r, i) => { %><p style="margin:2px 0"><a href="<%= base %>/orders/<%= order.id %>/receipts/<%= r.id %>" target="_blank" rel="noopener">Receipt <%= i + 1 %>: <%= r.filename %></a> <span class="muted" style="font-size:12px">(<%= Math.max(1, Math.round(r.size / 1024)) %> KB)</span></p><% }) %>
+        <% } else { %><p class="muted" style="font-size:13px;margin:0">No receipt uploaded.</p><% } %>
+      </div>
+      <p class="muted" style="font-size:13px">A receipt is only the customer's evidence. Confirm only after you see the money in the Halifax account; that is what sends the Purchase event to your ad pixels.</p>
+      <% if (can('confirm_payments')) { %>
+      <select name="status" aria-label="Payment status">
+        <% ['pending', 'paid', 'failed', 'refunded'].forEach((v) => { %><option value="<%= v %>" <%= order.payment_status === v ? 'selected' : '' %>><%= BANK_TRANSFER_LABELS[v] %></option><% }) %>
+      </select>
+      <label>Note (optional, internal)</label>
+      <textarea name="note" maxlength="1000" placeholder="e.g. £120 seen in Halifax on 12 Dec"></textarea>
+      <p style="margin-bottom:0"><button type="submit">Save payment status</button></p>
+      <% } else { %><p class="muted" style="font-size:13px;margin-bottom:0" data-no-confirm>Only the owner or a manager can confirm or reject a bank transfer.</p><% } %>
+    </form>
     <% } else { %>
     <form class="card" style="margin:0" method="post" action="<%= base %>/orders/<%= order.id %>/status">
       <%- include('partials/csrf') %>
@@ -76,6 +98,20 @@
     </form>
     <% } %>
   </div>
+  <div style="height:16px"></div>
+  <form class="card" method="post" action="<%= base %>/orders/<%= order.id %>/dispatch" data-dispatch>
+    <%- include('partials/csrf') %>
+    <h2>Dispatch and tracking</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit, minmax(200px, 1fr))">
+      <div><label for="d-on">Dispatch date</label><input id="d-on" type="date" name="dispatched_on" value="<%= order.dispatched_on ? new Date(order.dispatched_on).toISOString().slice(0, 10) : '' %>"></div>
+      <div><label for="d-car">Courier</label><input id="d-car" name="tracking_carrier" maxlength="100" placeholder="e.g. Royal Mail" value="<%= order.tracking_carrier || '' %>"></div>
+      <div><label for="d-num">Tracking number</label><input id="d-num" name="tracking_number" maxlength="100" value="<%= order.tracking_number || '' %>"></div>
+      <div><label for="d-url">Tracking link</label><input id="d-url" type="url" name="tracking_url" maxlength="500" placeholder="https://" value="<%= order.tracking_url || '' %>"></div>
+    </div>
+    <% if (order.tracking_url) { %><p style="margin:8px 0 0"><a href="<%= order.tracking_url %>" target="_blank" rel="noopener">Open tracking</a></p><% } %>
+    <p class="muted" style="font-size:13px">Set the order status to Dispatched or Delivered in "Order status" above.</p>
+    <p style="margin-bottom:0"><button type="submit">Save dispatch details</button></p>
+  </form>
   <div style="height:16px"></div>
 
   <form class="card" method="post" action="<%= base %>/orders/<%= order.id %>/test">
@@ -155,7 +191,7 @@
     <ul style="margin:0;padding-left:18px">
       <% history.forEach((h) => { %>
         <li><span class="muted"><%= formatDate(h.created_at) %></span> —
-          <% const L = h.kind === 'payment' ? PAYMENT_LABELS : STATUS_LABELS; %><%= h.kind === 'payment' ? 'Payment: ' : '' %><% if (h.from_status && h.from_status !== h.to_status) { %><%= L[h.from_status] %> → <% } %><strong><%= L[h.to_status] %></strong>
+          <% const L = h.kind === 'payment' ? (order.payment_method === 'bank_transfer' ? { ...PAYMENT_LABELS, ...BANK_TRANSFER_LABELS } : PAYMENT_LABELS) : STATUS_LABELS; %><%= h.kind === 'payment' ? 'Payment: ' : '' %><% if (h.from_status && h.from_status !== h.to_status) { %><%= L[h.from_status] %> → <% } %><strong><%= L[h.to_status] %></strong>
           <% if (h.user_name) { %><span class="muted">by <%= h.user_name %></span><% } %>
           <% if (h.note) { %><br><%= h.note %><% } %></li>
       <% }) %>

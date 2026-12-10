@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importFiles } from '../hosting/importer.js';
-import { saveVersion } from '../hosting/storage.js';
+import { saveVersion, readFile } from '../hosting/storage.js';
 import { deriveVersion } from '../hosting/connect.js';
 import { validateVersion, publishVersion } from '../hosting/validate.js';
 
@@ -129,6 +129,44 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
   return { status: 'published', pageId, versions: [v1, v2], url };
 }
 
+// Owner-approved changes to a page that is already live (manifest "updates": [{ id, note, edits }]). Each update is
+// applied once, to the version that is published now, only if every edit's exact text occurs once in it, so a page
+// the owner has changed since is never overwritten (nothing changes and the reason is logged). The new version goes
+// through Skyfly's own checks and is published; the update is recorded in the audit log.
+export async function applyPackagedUpdates(pool, config, dir, { log = console } = {}) {
+  const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const out = [];
+  for (const u of m.updates ?? []) {
+    const { rows: [page] } = await pool.query('SELECT * FROM landing_pages WHERE slug = $1', [m.page.slug]);
+    if (!page || String(page.business_id) !== String(m.business.id) || !page.published_version_id) { out.push({ id: u.id, status: 'skipped_page' }); continue; }
+    const { rows: [done] } = await pool.query("SELECT 1 FROM audit_log WHERE business_id = $1 AND action = 'page.packaged_update' AND entity_id = $2 AND details->>'update' = $3",
+      [page.business_id, String(page.id), u.id]);
+    if (done) { out.push({ id: u.id, status: 'already_applied' }); continue; }
+    const { rows: [v] } = await pool.query('SELECT id, entry_path, landing_page_id AS page_id FROM page_versions WHERE id = $1', [page.published_version_id]);
+    const html = (await readFile(pool, v.id, v.entry_path)).data.toString('utf8');
+    let next;
+    try { next = applyConnect(html, u.edits ?? []); } catch (err) {
+      log.log(`${P} update "${u.id}" for "${m.page.slug}" NOT applied: the live page differs from the one this update was made for (${err.message}). Nothing changed.`);
+      out.push({ id: u.id, status: 'page_changed', error: err.message }); continue;
+    }
+    const { rows: [owner] } = await pool.query("SELECT user_id FROM business_members WHERE business_id = $1 AND role = 'owner' ORDER BY user_id LIMIT 1", [page.business_id]);
+    const userId = owner?.user_id ?? null;
+    const vNew = await deriveVersion(pool, v, next, new Map(), (u.note ?? `Update ${u.id}`).slice(0, 200), userId);
+    const validation = await validateVersion(pool, config, page, vNew);
+    if (validation.blocked) {
+      const why = validation.checks.filter((c) => c.status === 'BLOCKED').map((c) => `${c.label}: ${c.message}`).join(' • ');
+      log.log(`${P} update "${u.id}" for "${m.page.slug}" saved as version ${vNew} but NOT published: ${why}`);
+      out.push({ id: u.id, status: 'blocked', why, versionId: vNew }); continue;
+    }
+    await publishVersion(pool, page, vNew);
+    await pool.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.packaged_update', 'landing_page', $3, $4)",
+      [page.business_id, userId, String(page.id), JSON.stringify({ update: u.id, fromVersion: v.id, toVersion: vNew, note: u.note ?? null })]);
+    log.log(`${P} update "${u.id}" applied to "${m.page.slug}": version ${v.id} → ${vNew}, published.`);
+    out.push({ id: u.id, status: 'published', versionId: vNew });
+  }
+  return out;
+}
+
 // Start-up: every packaged page, one at a time; a failure is logged and never stops the server.
 export async function installPackagedPages(pool, config, opts = {}) {
   if (!existsSync(ROOT)) return [];
@@ -137,6 +175,7 @@ export async function installPackagedPages(pool, config, opts = {}) {
     const dir = path.join(ROOT, name);
     if (!existsSync(path.join(dir, 'manifest.json'))) continue;
     out.push(await installPackagedPage(pool, config, dir, opts).catch((err) => { (opts.log ?? console).error(`${P} ${name} failed: ${err.message}`); return { status: 'error', error: err.message }; }));
+    await applyPackagedUpdates(pool, config, dir, opts).catch((err) => (opts.log ?? console).error(`${P} ${name} update failed: ${err.message}`));
   }
   return out;
 }
