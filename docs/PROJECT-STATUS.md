@@ -555,9 +555,11 @@ new navigation links and of the home page sections, and that business owners are
   database guard; account and business deletion; no application code updates or deletes audit entries.
 - `docs/rls-roadmap.md`: row-level security plan, compatibility risks and tests (planned, not started; does not
   block the production verification).
-- **Restore fix (10 Dec 2026), found in the merge review:** production already has view entries written before
-  089 (no sign-in reference). The guard refused them when a backup was restored, so every restore, including the
-  nightly backup check and the "Backup restore test" workflow, would have failed after deploying 089. Now a restore
+- **Restore fix (10 Dec 2026), found in the merge review:** the guard refused, during a restore, any view entry
+  written before 089 (no sign-in reference; the current production code writes one each time a Super Admin opens
+  a client workspace) and any view by an account that is no longer a Super Admin. A backup holding either would
+  have failed to restore, including in the nightly backup check and the "Backup restore test" workflow. (The
+  9 Dec production backup holds no view entries yet, so it was not affected today.) Now a restore
   writes a mark for its own transaction (`backup_restore_marks`); with it, and only then, view entries are copied
   back exactly as they were. The database refuses a mark in a database that has businesses, for another
   transaction, or after its transaction; updates and deletions stay refused even during a restore. No request
@@ -566,6 +568,10 @@ new navigation links and of the home page sections, and that business owners are
   backed up and restored with the real `scripts/restore-backup.mjs` (all rows identical); forged marks; rights
   after restoring; changes and deletions during a restore; failed restore leaves nothing. Mutation checks: each of
   the six safeguards removed in turn makes at least one test fail.
+  Real backup: "Backup restore test (isolated)" run 48591400897 on `a049c2e`, reporting to production switched
+  off: production backup run 48329470239 (9 Dec, 16.2 MB) restored into a throwaway database with migrations up
+  to 089; audit_log 1935 of 1935 rows, all 295 orders identical, "Verified: the restored database matches the
+  backup file". Nothing was written to production.
   **Status: built and tested, not merged, not deployed.** 089 is not applied in production (latest is 088).
 
 ## What is live and what still needs the owner
