@@ -1,24 +1,24 @@
-// Live business-isolation audit against the deployed service. Creates its own two test businesses
-// through public registration (Business A and Business B, "(test)", @skyfly.invalid addresses) and a
-// staff member of A (by A's invitation), gives A one of each record type through the dashboard, then:
+// Live business-isolation audit against the deployed service, with two ordinary test businesses (A and B) whose
+// owners a person created beforehand (Super Admin → Businesses → New with an owner invitation, or a one-time test
+// registration link). The audit signs in with the normal business login only; no Super Admin account is used and no
+// Super Admin credential is read. A invites a staff member (link shown on the page; nothing is emailed). Then:
 //   1. signed out: every workspace route of A (GET and POST) — sign-in required, nothing of A shown;
-//   2. B inside A's workspace: every route (GET and POST) — 404, nothing of A shown;
+//   2. B inside A's workspace and A inside B's: every route (GET and POST) — 404, nothing of the other shown;
 //   3. B in its own workspace with A's record IDs in the URL: every ID route (GET and POST);
 //   4. tampered requests: business_id in forms, B's API key on A's page, role / admin fields;
 //   5. search, exports, analytics and activity as B; 6. the Super Admin area as A, B and A's staff;
 //   7. A's staff member outside their role and in B; 8. files: drafts, previews, order links;
-//   9. A's records unchanged and still visible to A.
-// Route lists are read from the route files, so new routes are swept automatically. Uses only made-up
-// test data; creates one test order (marked test) in A. Prints no secrets.
+//   9. A's records unchanged and still visible to A; 10. one browser: A signs out, B signs in;
+//  11. signed-in pages are not stored (Cache-Control: no-store); 12. mobile API (/api/v1) with the other business's
+//      IDs; 13. MCP (Cloudy tools) with each business's own key: only its own data, execute tools refused;
+//  14. background jobs: after the workers' next cycle, B still sees nothing of A;
+//  15. clean-up: the three test passwords are replaced, and the original passwords are refused.
+// Route lists are read from the route files, so new routes are swept automatically. Uses only made-up test data
+// (run tag, "(test)", @skyfly.invalid); creates one test order (marked test) in each business. Makes no AI call, sends
+// no email or message, connects no Meta, payment or other external account. Prints no secrets.
 //
-// How the two test businesses are made (in this order of preference):
-//   - test-link accounts (SKYFLY_ISO_A_EMAIL / _PASSWORD and SKYFLY_ISO_B_EMAIL / _PASSWORD): two business owners a
-//     person registered through two one-time test registration links (real bot check, real email confirmation).
-//     The audit signs in as each with the normal business login. No Super Admin account is used. At the end each
-//     test account's password is replaced by a random one nobody knows, so the saved passwords stop working.
-//   - a Super Admin test account (SKYFLY_ADMIN_EMAIL / _PASSWORD), or open public registration (older modes).
-//
-//   SKYFLY_URL=https://getskyfly.com node test/e2e/live-isolation.e2e.js
+//   SKYFLY_URL=https://getskyfly.com SKYFLY_ISO_A_EMAIL=… SKYFLY_ISO_A_PASSWORD=… SKYFLY_ISO_B_EMAIL=… SKYFLY_ISO_B_PASSWORD=… \
+//     node test/e2e/live-isolation.e2e.js
 import { randomBytes } from 'node:crypto';
 import { routesOf, workspaceRoutes, ruleOf } from '../lib/workspace-routes.js';
 
@@ -26,8 +26,8 @@ const SKYFLY = (process.env.SKYFLY_URL || '').replace(/\/+$/, '');
 if (!/^https:\/\/[a-z0-9-]+\.onrender\.com$|^https:\/\/getskyfly\.com$|^http:\/\/localhost:\d+$/.test(SKYFLY)) throw new Error('Set SKYFLY_URL');
 const RUN = String(process.env.GITHUB_RUN_ID || Date.now()).slice(-8);
 const PASSWORD = `Iso-${randomBytes(9).toString('base64url')}`;
-const TAG = { A: `SkillForge${RUN}`, B: `Beta${RUN}`, C: `Gamma${RUN}` };
-// Business names: A is "Skill Forge", B and C separate test businesses. All labelled "(test)".
+const TAG = { A: `SkillForge${RUN}`, B: `Beta${RUN}` };
+// Business names: A is "Skill Forge", B a separate test business. All labelled "(test)".
 const bizName = (tag) => (tag === TAG.A ? `Skill Forge ${tag} (test)` : `Isolation ${tag} (test)`);
 
 let failed = 0; let passed = 0;
@@ -53,7 +53,7 @@ class Session {
         for (const c of res.headers.getSetCookie?.() ?? []) { const [kv] = c.split(';'); const i = kv.indexOf('='); this.cookies.set(kv.slice(0, i), kv.slice(i + 1)); }
         const text = await res.text();
         if (res.status === 429 && attempt < 3) { await new Promise((r) => setTimeout(r, 20000)); continue; }
-        return { status: res.status, location: res.headers.get('location') || '', text, type: res.headers.get('content-type') || '' };
+        return { status: res.status, location: res.headers.get('location') || '', text, type: res.headers.get('content-type') || '', cacheControl: res.headers.get('cache-control') || '' };
       } catch (err) { if (attempt >= 2) throw err; await new Promise((r) => setTimeout(r, 3000)); }
     }
   }
@@ -80,12 +80,16 @@ const fill = (path, prefix, ids) => path.replace(/:(\w+)(\([^)]*\))?/g, (_, name
   return String((name === 'id' ? byId[prefix] : ids[name]) ?? PLACEHOLDER);
 });
 
-const A = { s: new Session() }; const B = { s: new Session() }; const C = { s: new Session() }; const staff = { s: new Session() }; const anon = new Session();
-const admin = new Session();
-const ADMIN_EMAIL = process.env.SKYFLY_ADMIN_EMAIL || '';
-const ADMIN_PASSWORD = process.env.SKYFLY_ADMIN_PASSWORD || '';
+const A = { s: new Session() }; const B = { s: new Session() }; const staff = { s: new Session() }; const anon = new Session();
 const ISO = { A: [process.env.SKYFLY_ISO_A_EMAIL || '', process.env.SKYFLY_ISO_A_PASSWORD || ''], B: [process.env.SKYFLY_ISO_B_EMAIL || '', process.env.SKYFLY_ISO_B_PASSWORD || ''] };
-const VIA_ACCOUNTS = Boolean(ISO.A[0] && ISO.A[1] && ISO.B[0] && ISO.B[1]);
+// Only this mode exists: two ordinary owner accounts made by a person. (The older Super Admin and public-registration
+// modes were removed: no Super Admin credential is ever given to this audit.)
+if (!(ISO.A[0] && ISO.A[1] && ISO.B[0] && ISO.B[1])) {
+  console.log('NOT RUN  Set SKYFLY_ISO_A_EMAIL / _PASSWORD and SKYFLY_ISO_B_EMAIL / _PASSWORD (two ordinary test business owners).');
+  process.exit(1);
+}
+const STAFF_EMAIL = `e2e-iso-staff-${RUN}@skyfly.invalid`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A business owner registered by a person through a one-time test link signs in with the normal business login.
 async function signIn(who, [email, password], label) {
   await who.s.csrf('/login');
@@ -100,59 +104,9 @@ async function signIn(who, [email, password], label) {
   who.email = email; who.password = password;
   who.s.token = null; await who.s.csrf(who.base);
 }
-// Test mailboxes: Resend's test inbox when the Resend key is available (invitations are then emailed and read
-// back through the Resend API), otherwise an address that can never receive mail.
-const testEmail = (label) => (process.env.RESEND_API_KEY ? `delivered+${label}-${RUN}@resend.dev` : `e2e-${label}-${RUN}@skyfly.invalid`);
-async function linkFromEmail(email, pathRe) {
-  for (let i = 0; i < 12; i += 1) {
-    const r = await fetch('https://api.resend.com/emails?limit=50', { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
-    if (r.status !== 200) throw new Error(`Resend API → HTTP ${r.status}`);
-    const hit = ((await r.json()).data || []).find((e) => (e.to || []).includes(email));
-    if (hit) {
-      const full = await (await fetch(`https://api.resend.com/emails/${hit.id}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } })).json();
-      const m = `${full.html || ''} ${full.text || ''}`.match(pathRe);
-      if (m) return m[0];
-    }
-    await new Promise((res) => setTimeout(res, 5000));
-  }
-  throw new Error(`no email with a link reached ${email.replace(/\+.*@/, '+…@')} within 60 s`);
-}
-// A test business made the legitimate way when public registration needs a human (Turnstile): the Super Admin
-// creates it with an owner invitation, and the owner accepts it. No security check is bypassed.
-async function provisionViaAdmin(who, tag) {
-  const email = testEmail(`iso-${tag.toLowerCase()}`);
-  const r = await admin.post('/admin/businesses', { name: bizName(tag), currency: 'NGN', timezone: 'Africa/Lagos', subscription_status: 'internal', subscription_currency: 'NGN', price: '', owner_email: email }, '/admin/businesses/new');
-  assert(r.status === 200, `creating the business: HTTP ${r.status} ${r.text.match(/role="alert">([^<]+)/)?.[1] ?? ''}`);
-  let link = (r.text.match(/\/invite\/[A-Za-z0-9_-]{20,}/) || [])[0];
-  if (!link) link = new URL(await linkFromEmail(email, /https?:\/\/[^\s"'<>]+\/invite\/[A-Za-z0-9_-]{20,}/)).pathname;
-  const page = await who.s.get(link);
-  const _csrf = page.text.match(/name="_csrf" value="([^"]+)"/)?.[1];
-  const acc = await who.s.req('POST', link, { form: { _csrf, name: `${tag} Owner`, password: PASSWORD } });
-  assert(acc.status === 302, `accepting the invitation: HTTP ${acc.status}`);
-  const home = await who.s.get('/');
-  who.business = Number((home.location.match(/\/businesses\/(\d+)/) || acc.location.match(/\/businesses\/(\d+)/) || [])[1]);
-  assert(who.business, `no business after accepting (→ ${acc.location} / ${home.location})`);
-  who.base = `/businesses/${who.business}`;
-  who.email = email;
-  who.s.token = null; await who.s.csrf(who.base);
-}
 const markers = (tag = TAG.A) => [tag, tag.toLowerCase(), ...(tag === TAG.A ? [`+23480${RUN.slice(-8)}`] : [])];
 const leaks = (text, tag = TAG.A) => markers(tag).filter((m) => String(text ?? '').toLowerCase().includes(m.toLowerCase()));
 
-async function register(who, tag) {
-  const s = who.s;
-  await s.csrf('/signup');
-  const email = `e2e-iso-${tag.toLowerCase()}@skyfly.invalid`;
-  // Also tries to become Super Admin through extra form fields (must be ignored).
-  const r = await s.post('/signup', { name: `${tag} Owner`, business_name: bizName(tag), email, phone: tag === TAG.A ? `+23480${RUN.slice(-8)}` : '+234 800 000 0002',
-    password: PASSWORD, confirm: PASSWORD, accept_terms: 'on', is_platform_admin: 'true', role: 'admin', isAdmin: '1' });
-  assert(r.status === 302 && /^\/businesses\/\d+$|\/verify-email$/.test(r.location), `registration: HTTP ${r.status} → ${r.location} ${r.text.match(/role="alert">([^<]+)/)?.[1] ?? ''}`);
-  assert(!r.location.endsWith('/verify-email'), 'email confirmation required: this run cannot open the emailed link');
-  who.business = Number(r.location.match(/(\d+)$/)[1]);
-  who.base = `/businesses/${who.business}`;
-  who.email = email;
-  s.token = null; await s.csrf(who.base);
-}
 const idFrom = (r, re) => { const m = (r.location + r.text).match(re); return m ? Number(m[1]) : undefined; };
 
 // One of each record type for a business, through the dashboard.
@@ -196,6 +150,9 @@ async function seed(who, tag) {
   r = await s.post(`${base}/api-keys`, { name: `${tag} Key` });
   who.apiKey = (r.text.match(/\b(sky_[A-Za-z0-9_-]{20,})/) || [])[1];
   who.keyId = ok('API key', idFrom(r, /api-keys\/(\d+)\/revoke/));
+  // A second key with "Allow MCP access" (Cloudy tools for outside AI clients; read and prepare tools only).
+  r = await s.post(`${base}/api-keys`, { name: `${tag} MCP key`, allow_mcp: '1' });
+  who.mcpKey = ok('MCP key', (r.text.match(/\b(sky_[A-Za-z0-9_-]{20,})/) || [])[1]);
   r = await s.post(`${base}/orders/new`, { name: `${tag} Testcustomer`, phone: tag === TAG.A ? `+23480${RUN.slice(-8)}` : '+234 800 000 0002', address: `1 ${tag} Test Street`, state: 'Lagos',
     product_0: who.productId ?? '', quantity_0: 1, price_0: '5,000', status: 'pending', payment_status: 'unpaid' });
   who.orderId = ok('order (marked test)', idFrom(r, /orders\/(\d+)/));
@@ -237,53 +194,28 @@ async function aView() {
 }
 
 try {
-  const viaAdmin = !VIA_ACCOUNTS && Boolean(ADMIN_EMAIL && ADMIN_PASSWORD);
-  if (VIA_ACCOUNTS) {
-    await step('Setup: test businesses A and B (registered by a person through two one-time test links) sign in with the normal business login', async () => {
-      await signIn(A, ISO.A, 'A'); await signIn(B, ISO.B, 'B');
-      assert(A.business !== B.business, 'A and B are the same business');
-      for (const [w, n] of [[A, 'A'], [B, 'B']]) assert((await w.s.get('/admin')).status === 404, `${n} reached /admin`);
-      return `A = business #${A.business}, B = business #${B.business}; neither is a Super Admin`;
-    });
-    if (!A.business || !B.business) throw new Error('setup failed');
-  }
-  if (!VIA_ACCOUNTS) await step(viaAdmin ? 'Setup: the Super Admin creates test businesses A, B and C with owner invitations; each owner accepts (no bot check bypassed)' : 'Setup: Business A, B and C register through the public /signup (extra "admin" fields sent)', async () => {
-    if (viaAdmin) {
-      const c = await admin.csrf('/admin/login');
-      const r = await admin.req('POST', '/admin/login', { form: { _csrf: c, email: ADMIN_EMAIL, password: ADMIN_PASSWORD, next: '/admin' } });
-      assert(r.status === 302, `Super Admin sign-in: HTTP ${r.status}`);
-      admin.token = null;
-      await provisionViaAdmin(A, TAG.A); await provisionViaAdmin(B, TAG.B); await provisionViaAdmin(C, TAG.C);
-    } else { await register(A, TAG.A); await register(B, TAG.B); await register(C, TAG.C); }
-    assert(new Set([A.business, B.business, C.business]).size === 3, 'businesses not distinct');
-    return `A = business #${A.business}, B = business #${B.business}, C = business #${C.business}`;
+  await step('Setup: test businesses A and B (ordinary owner accounts made by a person) sign in with the normal business login', async () => {
+    await signIn(A, ISO.A, 'A'); await signIn(B, ISO.B, 'B');
+    assert(A.business !== B.business, 'A and B are the same business');
+    for (const [w, n] of [[A, 'A'], [B, 'B']]) assert((await w.s.get('/admin')).status === 404, `${n} reached /admin (it must be an ordinary account, never a Super Admin)`);
+    return `A = business #${A.business}, B = business #${B.business}; neither is a Super Admin`;
   });
-  if (!VIA_ACCOUNTS && (!A.business || !B.business || !C.business)) throw new Error('setup failed');
-
-  if (viaAdmin) await step('Super Admin sees all three businesses (Skill Forge, B, C), each with its own ID and owner', async () => {
-    const r = await admin.get('/admin');
-    assert(r.status === 200, `/admin: HTTP ${r.status}`);
-    const missing = [[A, TAG.A], [B, TAG.B], [C, TAG.C]].filter(([w, t]) => !r.text.includes(`/admin/businesses/${w.business}`) || !r.text.includes(t));
-    assert(!missing.length, `not listed: ${missing.map(([, t]) => t).join(', ')}`);
-    for (const w of [A, B, C]) {
-      const d = await admin.get(`/admin/businesses/${w.business}`);
-      assert(d.status === 200 && d.text.includes(w.email), `business #${w.business}: HTTP ${d.status}, owner email ${d.text.includes(w.email) ? 'shown' : 'missing'}`);
-    }
-    return `#${A.business} "${bizName(TAG.A)}", #${B.business}, #${C.business} listed with their owners`;
-  });
+  if (!A.business || !B.business) throw new Error('setup failed');
 
   await step('Setup: one of each record type in each business, through the dashboard', async () => {
-    const a = await seed(A, TAG.A); const b = await seed(B, TAG.B); if (!VIA_ACCOUNTS) await seed(C, TAG.C);
+    const a = await seed(A, TAG.A); const b = await seed(B, TAG.B);
     assert(A.productId && A.pageId && A.orderId && A.pixel, `A is missing core records (made: ${a.join(', ')}; ${A.pageError ?? ''})`);
     return `A: ${a.join(', ')} | B: ${b.length} record types`;
   });
 
   await step("Setup: A invites a staff member, who joins A as Staff", async () => {
-    const staffEmail = testEmail('iso-staff');
-    const r = await A.s.post(`${A.base}/team/invite`, { email: staffEmail, role: 'staff' });
-    let link = (r.text.match(/\/invite\/([A-Za-z0-9_-]+)/) || [])[1];
-    if (!link && process.env.RESEND_API_KEY) link = (await linkFromEmail(staffEmail, /\/invite\/([A-Za-z0-9_-]{20,})/)).split('/invite/')[1];
-    assert(link, `no invitation link (HTTP ${r.status})`);
+    // With an email sender switched on, Skyfly would email the invitation (to an address that cannot receive mail)
+    // instead of showing the link. This audit never sends email, so it stops here in that case.
+    const fp = await anon.get('/forgot-password');
+    assert(/data-reset-unavailable/.test(fp.text), 'Skyfly\'s email sender is switched on: the invitation would be emailed. Run this audit while email is off (nothing was sent).');
+    const r = await A.s.post(`${A.base}/team/invite`, { email: STAFF_EMAIL, role: 'staff' });
+    const link = (r.text.match(/\/invite\/([A-Za-z0-9_-]+)/) || [])[1];
+    assert(link, `no invitation link on the page (HTTP ${r.status})`);
     A.inviteId = idFrom(await A.s.get(`${A.base}/team`), /invites\/(\d+)\/revoke/);
     await staff.s.csrf(`/invite/${link}`);
     const j = await staff.s.post(`/invite/${link}`, { name: `${TAG.A} Staff`, password: PASSWORD });
@@ -326,7 +258,7 @@ try {
     return `${routes.length} requests, all 404`;
   });
 
-  for (const [attacker, victim, an, vn] of VIA_ACCOUNTS ? [[A, B, 'A', 'B']] : [[C, B, 'C', 'B'], [A, C, 'A', 'C']]) {
+  for (const [attacker, victim, an, vn] of [[A, B, 'A', 'B']]) {
     await step(`${an} inside ${vn}'s workspace: all ${routes.length} routes (GET and POST, ${vn}'s real record IDs) → 404, nothing of ${vn} shown`, async () => {
       const bad = [];
       for (const [m, p, prefix] of routes) {
@@ -484,7 +416,133 @@ try {
     assert(/\/products:200:[1-9]/.test(after) && /\/orders\/\d+:200:[1-9]/.test(after), `A cannot see its own records: ${after}`);
     return after;
   });
-  if (VIA_ACCOUNTS) await step('Clean-up: A, B and the staff member each replace their password with a random one nobody knows (the saved test passwords stop working; businesses and records kept, labelled test)', async () => {
+  await step('One browser: A signs out, B signs in on the same browser and sees only B (A\'s pages answer 404)', async () => {
+    const shared = new Session();
+    const signInOn = async ([email, password]) => {
+      await shared.csrf('/login');
+      const r = await shared.req('POST', '/login', { form: { _csrf: shared.token, email, password } });
+      assert(r.status === 302 && !/\/login/.test(r.location), `sign-in: HTTP ${r.status}`);
+      shared.token = null;
+    };
+    await signInOn(ISO.A);
+    const own = await shared.get(`${A.base}/orders`);
+    assert(own.status === 200 && leaks(own.text, TAG.A).length, `A cannot see its own orders on this browser (HTTP ${own.status})`);
+    await shared.csrf(A.base);
+    const out = await shared.req('POST', '/logout', { form: { _csrf: shared.token } });
+    assert(out.status === 302, `sign-out: HTTP ${out.status}`);
+    shared.token = null;
+    const after = await shared.get(`${A.base}/orders`);
+    assert(after.status === 302 && /\/login/.test(after.location), `after sign-out A's orders → ${after.status} ${after.location}`);
+    await signInOn(ISO.B);
+    const bad = [];
+    for (const p of [A.base, `${A.base}/orders`, A.orderId ? `${A.base}/orders/${A.orderId}` : `${A.base}/products`, `${A.base}/settings`]) {
+      stats.crossTenant += 1;
+      const r = await shared.get(p);
+      if (r.status !== 404 || leaks(r.text).length) bad.push(`${p} → ${r.status}`); else stats.blocked += 1;
+    }
+    const home = await shared.get(B.base);
+    if (leaks(home.text).length) bad.push(`B's dashboard shows ${leaks(home.text).join(', ')}`);
+    assert(!bad.length, bad.join('; '));
+    return 'A\'s pages → sign-in after sign-out, then 404 for B on the same browser; B\'s dashboard shows nothing of A';
+  });
+
+  await step('Signed-in pages are never stored by the browser (Cache-Control: no-store) — dashboard, orders, an order, customers, settings', async () => {
+    const out = [];
+    for (const p of ['', '/orders', A.orderId ? `/orders/${A.orderId}` : '/orders', '/customers', '/settings']) {
+      const r = await A.s.req('GET', A.base + p);
+      const cc = r.cacheControl;
+      if (!/(^|,\s*)no-store(,|$)/.test(cc)) out.push(`${p || '/'}: "${cc || '(none)'}"`);
+    }
+    assert(!out.length, `not marked no-store: ${out.join(', ')}`);
+    return '5 pages: no-store';
+  });
+
+  await step('Mobile API (/api/v1): another business\'s IDs answer 404 and nothing of A is shown; each owner sees only its own business', async () => {
+    const probe = await anon.req('GET', '/api/v1/');
+    if (probe.status === 404) return 'switched off on this deployment (every /api/v1 route answers 404, so there is nothing to reach)';
+    const login = async ([email, password]) => {
+      const r = await anon.req('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password, device_name: `isolation audit ${RUN}` }), headers: { 'content-type': 'application/json' } });
+      assert(r.status === 200, `app sign-in: HTTP ${r.status}`);
+      return JSON.parse(r.text).access_token;
+    };
+    const api = (token, method, path, body) => anon.req(method, `/api/v1${path}`, { headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const tA = await login(ISO.A); const tB = await login(ISO.B);
+    const bad = [];
+    try {
+      const ownA = await api(tA, 'GET', `/businesses/${A.business}`);
+      if (ownA.status !== 200 || !leaks(ownA.text, TAG.A).length) bad.push(`A's own business → ${ownA.status}`);
+      const ownB = await api(tB, 'GET', `/businesses/${B.business}`);
+      if (ownB.status !== 200 || leaks(ownB.text).length) bad.push(`B's own business → ${ownB.status}${leaks(ownB.text).length ? ' (shows A)' : ''}`);
+      const me = await api(tB, 'GET', '/me');
+      if (leaks(me.text).length || me.text.includes(`"id":${A.business},`)) bad.push('B\'s /me lists A');
+      const tries = [['GET', `/businesses/${A.business}`], ['GET', `/businesses/${A.business}/orders`], ['GET', `/businesses/${A.business}/orders/${A.orderId ?? PLACEHOLDER}`],
+        ['GET', `/businesses/${A.business}/integrations`], ['GET', `/businesses/${A.business}/cloudy`], ['GET', `/businesses/${A.business}/subscription`], ['GET', `/businesses/${A.business}/logo`],
+        ['GET', `/businesses/${B.business}/orders/${A.orderId ?? PLACEHOLDER}`], ['POST', `/businesses/${A.business}/orders/${A.orderId ?? PLACEHOLDER}/status`, { status: 'cancelled' }],
+        ['POST', `/businesses/${B.business}/orders/${A.orderId ?? PLACEHOLDER}/status`, { status: 'cancelled' }]];
+      for (const [m, p, body] of tries) {
+        stats.crossTenant += 1;
+        const r = await api(tB, m, p, body);
+        if (r.status !== 404 || leaks(r.text).length) bad.push(`${m} ${p} → ${r.status}`); else stats.blocked += 1;
+      }
+    } finally {
+      for (const t of [tA, tB]) await api(t, 'POST', '/auth/logout').catch(() => {});
+    }
+    assert(!bad.length, bad.join('; '));
+    return 'each owner sees its own business; 10 requests with A\'s IDs as B → 404; the two app sessions were signed out';
+  });
+
+  await step('MCP (Cloudy tools for outside AI clients): each key sees only its own business; A\'s IDs and execute tools are refused', async () => {
+    assert(A.mcpKey && B.mcpKey, 'no MCP key was created');
+    const rpc = async (key, method, params = {}) => {
+      const r = await anon.req('POST', '/mcp', { headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+      return { status: r.status, text: r.text, json: (() => { try { return JSON.parse(r.text); } catch { return null; } })() };
+    };
+    const bad = [];
+    // Read tools that query Skyfly's own database only (no AI, no outside service).
+    const reads = ['business_overview', 'sales_summary', 'list_orders', 'customer_insights', 'pending_work'];
+    const list = await rpc(B.mcpKey, 'tools/list');
+    const names = (list.json?.result?.tools ?? []).map((t) => t.name);
+    if (list.status !== 200 || !reads.every((n) => names.includes(n))) bad.push(`tools/list → ${list.status}`);
+    if (names.some((n) => ['update_order_status', 'complete_task', 'apply_store_order_status', 'notify_team_telegram'].includes(n))) bad.push('execute tools are offered to MCP clients');
+    let aSeesOwn = false;
+    for (const name of reads) {
+      stats.crossTenant += 1;
+      const rb = await rpc(B.mcpKey, 'tools/call', { name, arguments: {} });
+      if (rb.status !== 200 || leaks(rb.text).length) bad.push(`B ${name} → ${rb.status}${leaks(rb.text).length ? ' (shows A)' : ''}`); else stats.blocked += 1;
+      const ra = await rpc(A.mcpKey, 'tools/call', { name, arguments: {} });
+      if (ra.status !== 200) bad.push(`A ${name} → ${ra.status}`);
+      if (leaks(ra.text, TAG.A).length) aSeesOwn = true;
+      if (leaks(ra.text, TAG.B).length) bad.push(`A ${name} shows B`);
+    }
+    if (!aSeesOwn) bad.push('A\'s own records do not appear in any of A\'s read tools');
+    // Execute tools are refused to MCP clients, also with the other business's record IDs.
+    for (const [name, args] of [['complete_task', { task_id: A.taskId ?? PLACEHOLDER }], ['update_order_status', { order_id: A.orderId ?? PLACEHOLDER, status: 'cancelled' }]]) {
+      stats.crossTenant += 1;
+      const r = await rpc(B.mcpKey, 'tools/call', { name, arguments: args });
+      const refused = r.json?.error || r.json?.result?.isError;
+      if (!refused) bad.push(`B ${name} with A's ID was not refused`); else stats.blocked += 1;
+    }
+    for (const key of ['sky_not-a-real-key-0000000000000000', A.apiKey ?? 'sky_none']) {
+      const r = await rpc(key, 'tools/list');
+      if (r.status !== 401) bad.push(`${key === A.apiKey ? 'a key without MCP access' : 'an unknown key'} → ${r.status}`);
+    }
+    assert(!bad.length, bad.join('; '));
+    return `${reads.length} read tools per business: each sees only its own data; execute tools refused; unknown key and a key without MCP access → 401`;
+  });
+
+  await step('Background jobs: after the workers\' next cycle (70 s), B still sees nothing of A (orders, customers, email, activity, Cloudy, dashboard)', async () => {
+    await sleep(70000);
+    const bad = [];
+    for (const p of ['', '/orders', '/customers', '/email', '/email-contacts', '/activity', '/cloudy', '/checkouts']) {
+      stats.crossTenant += 1;
+      const r = await B.s.get(B.base + p);
+      if (leaks(r.text).length) bad.push(`${p || '/'} shows ${leaks(r.text).join(', ')}`); else stats.blocked += 1;
+    }
+    assert(!bad.length, bad.join('; '));
+    return '8 of B\'s pages checked after the email, notification and copy workers ran';
+  });
+
+  await step('Clean-up: A, B and the staff member each replace their password with a random one nobody knows (the saved test passwords stop working; businesses and records kept, labelled test)', async () => {
     const out = [];
     for (const [w, current, n] of [[A, A.password, 'A'], [B, B.password, 'B'], [staff, PASSWORD, 'staff']]) {
       const fresh = `Gone-${randomBytes(18).toString('base64url')}`;
@@ -495,20 +553,23 @@ try {
     assert(out.every((x) => x.endsWith('replaced')), out.join(', '));
     return out.join(', ');
   });
-  if (viaAdmin) await step('Clean-up: the Super Admin disables the test owner and staff accounts (businesses and records kept, labelled test)', async () => {
-    const out = [];
-    for (const email of [A.email, B.email, C.email, testEmail('iso-staff')]) {
-      const page = await admin.get(`/admin/accounts?q=${encodeURIComponent(email)}`);
-      const id = (page.text.match(/data-account="(\d+)"/) || [])[1];
-      if (!id) continue;
-      const r = await admin.post(`/admin/accounts/${id}/disable`, { password: ADMIN_PASSWORD, reason: `Automated isolation test ${RUN} finished` }, '/admin/accounts');
-      out.push(r.status === 302 ? 'disabled' : `HTTP ${r.status}`);
+  await step('After clean-up: the original test passwords are refused (website and app), and neither account is a Super Admin', async () => {
+    const bad = [];
+    for (const [label, email, password] of [['A', ISO.A[0], ISO.A[1]], ['B', ISO.B[0], ISO.B[1]], ['staff', STAFF_EMAIL, PASSWORD]]) {
+      const t = new Session();
+      await t.csrf('/login');
+      const r = await t.req('POST', '/login', { form: { _csrf: t.token, email, password } });
+      if (r.status === 302 && !/\/login/.test(r.location)) bad.push(`${label}: the original password still signs in`);
+      const app = await anon.req('POST', '/api/v1/auth/login', { body: JSON.stringify({ email, password }), headers: { 'content-type': 'application/json' } });
+      if (app.status === 200) bad.push(`${label}: the original password still signs in to the app`);
     }
-    return out.length ? out.join(', ') : 'nothing to disable here: the test accounts use automated e2e addresses, which Skyfly disables automatically after each run';
+    for (const [w, n] of [[A, 'A'], [B, 'B']]) if ((await w.s.get('/admin')).status !== 404) bad.push(`${n} reaches /admin`);
+    assert(!bad.length, bad.join('; '));
+    return 'A, B and staff: original passwords refused; /admin 404 for A and B';
   });
 } finally {
   console.log(`\nSUMMARY  requests ${stats.requests}; cross-business attempts ${stats.crossTenant}; signed-out attempts ${stats.unauth}; blocked ${stats.blocked}; responses showing another business's data ${stats.leaks}`);
-  console.log(`SUMMARY  test businesses: A #${A.business ?? '?'} "${bizName(TAG.A)}", B #${B.business ?? '?'} "${bizName(TAG.B)}"${VIA_ACCOUNTS ? '' : `, C #${C.business ?? '?'} "${bizName(TAG.C)}"`}; staff of A: e2e-iso-staff-${RUN}@skyfly.invalid`);
+  console.log(`SUMMARY  test businesses: A #${A.business ?? '?'}, B #${B.business ?? '?'}; staff of A: ${STAFF_EMAIL}`);
   console.log(failed ? `\n${failed} check(s) failed, ${passed} passed` : `\nAll ${passed} isolation checks passed`);
 }
 process.exit(failed ? 1 : 0);

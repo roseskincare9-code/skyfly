@@ -1,32 +1,40 @@
-# Phase 1: production isolation test with two one-time registration links
+# Production isolation test with two ordinary test businesses
 
-Status: **prepared, not run.** Approved plan: Option A (owner decision, 8 Dec 2026). It runs only after the email
-(Resend) and bot-check (Turnstile) set-up has been approved and is active, and only with the owner's go-ahead.
+Status: **prepared, not run.** Updated 11 Dec 2026 (isolation audit report, `docs/isolation-audit-2026-12-11.md`,
+section 6, Option B). The run needs the owner's explicit go-ahead.
 
-## Blockers before it can run
+The workflow uses **only** the four `SKYFLY_ISO_*` secrets. It uses no Super Admin sign-in, no Render or Resend
+key, and no public registration. If any of the four is missing, it does not run.
 
-1. Production confirms "New clients: By invitation only" (deploy check: "closed (invitation only, chosen in
-   Platform settings)"). Last check, run 48134486590: **not yet confirmed**.
-2. PR #151 and PR #152 merged and deployed (owner approval).
-3. Resend and Turnstile active in production (owner approval, Phase 1 step 3). Public registration stays closed.
+## Before it can run
+
+1. The owner approves the run.
+2. Email (Resend) is **off** in production during the run. With a sender configured, the staff invitation would
+   be emailed to a made-up address, so the audit stops at that step and sends nothing. Turnstile stays as it
+   is. Registration stays closed.
+3. Recommended: the dashboard no-store fix (W1) is deployed first. Without it, the check "Signed-in pages are
+   never stored by the browser" fails. That is a real finding, not a fault in the audit.
 
 ## What a person does (about 15 minutes)
 
-1. Super Admin → Platform settings → "Create a one-time test registration link", twice. Each link is shown once,
-   works for one registration and for 24 hours.
-2. Register **Business A** with the first link and **Business B** with the second, in a normal browser:
-   - names ending in "(test)", e.g. "Isolation A (test)" and "Isolation B (test)";
-   - two inboxes you control (for example two "+" addresses of your own mailbox); no customer's data;
-   - complete the real bot check, then open each confirmation email and confirm the address.
-   This is also the live check of link use, Turnstile, email delivery and confirmation.
-3. Save the four sign-in details as GitHub repository secrets (GitHub → Settings → Secrets and variables →
+1. Signed in as Super Admin in a normal browser: Platform admin → Businesses → New, twice:
+   "Isolation A (test)" and "Isolation B (test)".
+   - Status *Internal*: no billing, no trial emails.
+   - An owner invitation to an inbox you control for each, e.g. two "+" addresses of your own mailbox. No
+     customer data.
+   - With email off, the invitation link is shown on screen. Open each one in a private window and set a long,
+     unique password.
+   - Both are ordinary owner accounts in separate businesses. Neither is a Super Admin.
+2. Save the four sign-in details as GitHub repository secrets (GitHub → Settings → Secrets and variables →
    Actions), never in chat: `SKYFLY_ISO_A_EMAIL`, `SKYFLY_ISO_A_PASSWORD`, `SKYFLY_ISO_B_EMAIL`,
-   `SKYFLY_ISO_B_PASSWORD`. These are ordinary business test accounts, **not** Super Admin accounts. No Super Admin
-   sign-in is stored anywhere.
-4. Run the workflow "Live isolation audit (two test businesses)" with the address `https://getskyfly.com`.
-5. After the run: delete the four secrets. The run has already replaced the three test passwords (A, B and A's staff
-   member) with random ones nobody knows, so the saved values no longer work. Optionally disable the test
-   accounts in Super Admin → Accounts.
+   `SKYFLY_ISO_B_PASSWORD`. No Super Admin sign-in is stored anywhere. Check that no `SKYFLY_ADMIN_*` secret
+   exists.
+3. Run the workflow "Live isolation audit (two test businesses)" with the address `https://getskyfly.com`.
+4. After the run, delete the four secrets and confirm they are gone. The run has already:
+   - replaced the three test passwords (A, B and A's staff member) with random ones nobody knows;
+   - checked that the original passwords are refused.
+
+   Optionally, disable the test accounts in Super Admin → Accounts.
 
 ## What the audit does
 
@@ -36,7 +44,7 @@ The route list is read from `src/routes/workspace.js` (shared with the local tes
 | Step | Check |
 |---|---|
 | Setup | A and B sign in with the normal business login; neither can open `/admin` |
-| Records | A (and B) create marked test records through the dashboard: business settings, product, landing pages (draft, active, uploaded), Meta and TikTok pixels, email template and automation, customer contact, API key, one order marked test, **branding**, **guided setup answers (Welcome)**, **Cloudy task**, **AI Media Buyer business profile**; A invites a **staff member** |
+| Records | A (and B) create marked test records through the dashboard: business settings, product, landing pages (draft, active, uploaded), Meta and TikTok pixels, email template and automation, customer contact, API key, one order marked test, a second API key with MCP access, **branding**, **guided setup answers (Welcome)**, **Cloudy task**, **AI Media Buyer business profile**; A invites a **staff member** |
 | Signed out | all 231 routes of A: GET → sign-in page, POST refused, nothing of A shown |
 | B inside A | all 231 routes, GET and POST, with A's real record IDs → 404, nothing of A shown |
 | A inside B | the same, the other way round |
@@ -48,7 +56,13 @@ The route list is read from `src/routes/workspace.js` (shared with the local tes
 | Team permissions | A's staff member: every route outside the staff role (208 requests, including Ad Finance, Branding, Welcome, campaigns, integrations, team) → 403; B → 404; the owner sees the refused Ad Finance attempts in its history |
 | Files and links | A's drafts, uploads, previews and order page are not reachable without their secret |
 | Unchanged | A's own pages show exactly the same records before and after every attack (Ad Finance history's "Refused" rows excepted: they are the security record of the attempts) |
+| One browser | A signs out and B signs in on the same browser: A's pages → 404, B's dashboard shows nothing of A |
+| No-store | dashboard, orders, an order, customers and settings answer `Cache-Control: no-store` |
+| Mobile API | if `/api/v1` is switched on: each owner sees only its own business; 10 requests with A's IDs as B → 404; both app sessions signed out. If it is off (404), the log says so |
+| MCP | an MCP key per business: 5 read tools each show only that business; execute tools with A's IDs refused; unknown key and a key without MCP access → 401 |
+| Background jobs | after the workers' next cycle (70 s), 8 of B's pages still show nothing of A |
 | Clean-up | the three test passwords are replaced with random ones |
+| After clean-up | the original passwords are refused on the website and in the app; `/admin` → 404 for A and B |
 
 ## Sections and what is planted in A
 
@@ -72,9 +86,16 @@ connections (external services). Their routes are still swept with placeholder I
 
 ## Rehearsal
 
-The audit was run end to end against a local Skyfly server (throwaway database), in this exact mode: all 16
-checks passed; 1,316 requests, 971 cross-business attempts, 0 responses showing another business's data; neither
-test account became a Super Admin; the three test passwords were replaced at the end.
+On 11 Dec 2026 the updated audit was run end to end against a local Skyfly server, in this exact mode:
+- throwaway database; two pre-made owner accounts; no email sender; mobile API on;
+- every paid or external service pointed at a stand-in that counts calls.
+
+Results:
+- **With the no-store fix applied:** all 22 checks passed. 1,389 requests, 1,000 cross-business attempts,
+  0 responses showing another business's data, 0 calls to AI, email, Meta, payment or other external services.
+- **Without it (current `main`):** 21 passed. The no-store check failed with no `Cache-Control` on the five
+  pages, as expected.
+- Without the four secrets, the script stops with "NOT RUN" and the workflow skips the step with a warning.
 
 ## Evidence the run produces
 

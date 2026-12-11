@@ -693,6 +693,28 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   name, business name, email address and password only; `test/get-started.test.js` now checks the exact set of form
   fields and the home page wording.
 
+### Business isolation audit preparation (11 Dec 2026): built and tested, not merged, not run in production
+
+- **PR #159 (report, docs only):** `docs/isolation-audit-2026-12-11.md`. It found no cross-business leak in a
+  code review and 91 local isolation suites, and lists weaknesses W1–W9. Open; to stay unmerged for now.
+- **PR #160 (W1, dashboard browser storage):** every signed-in page now answers
+  `Cache-Control: no-store, private`, `Pragma: no-cache` and `Vary: Cookie`.
+  - Effect: after sign-out, the browser's Back button no longer shows a cached orders or customer page.
+  - Tested: `test/dashboard-no-store.test.js`, full suite and browser journey.
+  - Open, not merged, not deployed.
+- **This PR (audit update, workflow and test files):**
+  - The live isolation workflow now uses only the four `SKYFLY_ISO_*` secrets. Super Admin credentials, the
+    Render and Resend keys and the public-registration path were removed.
+  - New checks: one browser used by both accounts in turn, no-store, mobile API, MCP, background jobs, and the
+    original passwords refused after rotation.
+  - Rehearsed locally:
+    - with #160 applied: 22/22 checks passed, 0 leaks, 0 external calls;
+    - on `main`: 21/22, with only the no-store check failing.
+  - Open, not merged.
+- **Production isolation is not yet production-verified.** The live two-business audit has not been run. It
+  needs the owner's approval, two test businesses made by the owner, and the four secrets
+  (`docs/phase1-production-isolation-test.md`).
+
 ## What is live and what still needs the owner
 
 - **Self-service registration, login, 90-day introductory access, Cloudy daily limits and Super Admin view
