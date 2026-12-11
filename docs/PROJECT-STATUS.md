@@ -712,30 +712,27 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   name, business name, email address and password only; `test/get-started.test.js` now checks the exact set of form
   fields and the home page wording.
 
-### Business isolation audit preparation (11 Dec 2026): built and tested, not merged, not run in production
+### Security, isolation and email fixes (11 Dec 2026): merged and deployed; production audit not yet run
 
-- **PR #159 (report, docs only):** `docs/isolation-audit-2026-12-11.md`. It found no cross-business leak in a
-  code review and 91 local isolation suites, and lists weaknesses W1–W9. Open; to stay unmerged for now.
-- **PR #160 (W1, dashboard browser storage):** every signed-in page now answers
-  `Cache-Control: no-store, private`, `Pragma: no-cache` and `Vary: Cookie`.
-  - Effect: after sign-out, the browser's Back button no longer shows a cached orders or customer page.
-  - Tested: `test/dashboard-no-store.test.js`, full suite and browser journey.
-  - Open, not merged, not deployed.
-- **This PR (audit update, workflow and test files):**
-  - The live isolation workflow now uses only the four `SKYFLY_ISO_*` secrets. Super Admin credentials, the
-    Render and Resend keys and the public-registration path were removed.
-  - New checks: one browser used by both accounts in turn, no-store, mobile API, MCP, background jobs, and the
-    original passwords refused after rotation.
-  - The four secrets live in a protected GitHub environment (`isolation-audit`: `main` only, a required
-    reviewer), which only this workflow names.
-  - Rehearsed locally:
-    - with #160 applied: 23/23 checks passed (including revoking the test API and MCP keys), 0 leaks,
-      0 external calls;
-    - on `main`: 21/22, with only the no-store check failing.
-  - Open, not merged.
-- **Production isolation is not yet production-verified.** The live two-business audit has not been run. It
-  needs the owner's approval, two test businesses made by the owner, and the four secrets
-  (`docs/phase1-production-isolation-test.md`).
+| PR | What | State |
+|---|---|---|
+| #160 | Signed-in pages never stored by the browser (`no-store, private`, `Pragma: no-cache`, `Vary: Cookie`); read-only live check workflow `e2e-live-no-store.yml` | **Merged, deployed** (`fc87748`), deploy check passed. The signed-in live check couldn't run: the `SKYFLY_OWNER_*` secrets no longer exist. The isolation audit checks it signed in. |
+| #158 | Forgot-password answers before any account lookup; email-confirmation links need a button press (link scanners can't use them) | **Merged, deployed** (`aa56f25`), deploy check passed |
+| #161 | Isolation audit: only the four `SKYFLY_ISO_*` secrets, in the protected environment `isolation-audit`. New checks: same browser, no-store, mobile API, MCP, workers, key revocation, original passwords refused | **Merged, deployed** (with #162, `aef59d3`). Local rehearsal: 23/23, 0 leaks, 0 external calls. Not run in production |
+| #162 | Super Admin list-page views logged (W7); the real owner shown and recorded for businesses made by a Super Admin (W9) | **Merged, deployed** (`aef59d3`), deploy check passed (run 48885493305) |
+| #159 | Isolation report, updated with all of the above, the W6 decision and the W8 correction | Docs only; merged with this record |
+| #163 | Row-level security stage 1: forced policies on all 59 business-owned tables, enforced when a business context is set | **Open; needs separate approval** (production migration). Rehearsed on a restored copy of the production backup: all checks passed |
+
+- Every emailed link (confirm email, reset password, invitations, order-notification confirmation, unsubscribe)
+  only opens a page. Only a button (POST) acts, so email scanners can't use a link up. Checked in code.
+- **Production isolation is not yet production-verified.** The live two-business audit needs:
+  - two test businesses created by the owner;
+  - the four secrets in the `isolation-audit` environment;
+  - the owner's go-ahead (`docs/phase1-production-isolation-test.md`).
+- **Payments:** Skyfly's plans are billed only with Skyfly's own `PAYSTACK_SECRET_KEY` (not set; live keys are
+  blocked unless approved). Businesses can connect their own **Stripe and PayPal**: the money goes straight to them,
+  and Skyfly stores only account IDs. Not set up on the platform yet.
+  **A business connecting its own Paystack account is not built.**
 
 ## What is live and what still needs the owner
 
