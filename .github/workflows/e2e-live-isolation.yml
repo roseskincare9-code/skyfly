@@ -5,6 +5,9 @@
 # workflow. The audit uses only made-up test data, makes no AI call, sends no email and connects no external
 # account. At the end each test account's password is replaced by a random one nobody knows and the original
 # passwords are checked to be refused; delete the four secrets afterwards. Manual only.
+# The four secrets belong in the GitHub environment "isolation-audit" (environment secrets, not repository secrets),
+# limited to the main branch and to a required reviewer. Only a job that names that environment can read them:
+# this one. No other workflow in this repository names it.
 name: Live isolation audit (two test businesses)
 on:
   workflow_dispatch:
@@ -17,6 +20,8 @@ permissions:
   contents: read
 jobs:
   isolation:
+    if: github.ref == 'refs/heads/main'
+    environment: isolation-audit
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

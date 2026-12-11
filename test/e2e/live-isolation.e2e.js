@@ -153,6 +153,7 @@ async function seed(who, tag) {
   // A second key with "Allow MCP access" (Cloudy tools for outside AI clients; read and prepare tools only).
   r = await s.post(`${base}/api-keys`, { name: `${tag} MCP key`, allow_mcp: '1' });
   who.mcpKey = ok('MCP key', (r.text.match(/\b(sky_[A-Za-z0-9_-]{20,})/) || [])[1]);
+  who.mcpKeyId = idFrom(r, /api-keys\/(\d+)\/revoke/); // the newest key is listed first
   r = await s.post(`${base}/orders/new`, { name: `${tag} Testcustomer`, phone: tag === TAG.A ? `+23480${RUN.slice(-8)}` : '+234 800 000 0002', address: `1 ${tag} Test Street`, state: 'Lagos',
     product_0: who.productId ?? '', quantity_0: 1, price_0: '5,000', status: 'pending', payment_status: 'unpaid' });
   who.orderId = ok('order (marked test)', idFrom(r, /orders\/(\d+)/));
@@ -542,6 +543,31 @@ try {
     return '8 of B\'s pages checked after the email, notification and copy workers ran';
   });
 
+  await step('Clean-up: the four test API keys (A and B, normal and MCP) are revoked and then refused', async () => {
+    const bad = [];
+    for (const [w, n] of [[A, 'A'], [B, 'B']]) {
+      for (const id of [w.keyId, w.mcpKeyId]) {
+        if (!id) { bad.push(`${n}: a key ID is missing`); continue; }
+        await w.s.csrf(`${w.base}/api-keys`);
+        const r = await w.s.req('POST', `${w.base}/api-keys/${id}/revoke`, { form: { _csrf: w.s.token } });
+        if (r.status !== 302) bad.push(`${n}: revoking key ${id} → HTTP ${r.status}`);
+      }
+    }
+    // A revoked MCP key is refused like an unknown one.
+    for (const [w, n] of [[A, 'A'], [B, 'B']]) {
+      const r = await anon.req('POST', '/mcp', { headers: { authorization: `Bearer ${w.mcpKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
+      if (r.status !== 401) bad.push(`${n}'s revoked MCP key → HTTP ${r.status}`);
+    }
+    // A revoked order key is refused before any order is looked at (401, not 403); nothing is created.
+    for (const [w, n] of [[A, 'A'], [B, 'B']]) {
+      const order = { landingPage: `${TAG.A.toLowerCase()}-live`, customer: { name: 'Revoked Key', phone: '+2348000000008', address: '1 Test Street', state: 'Lagos' }, items: [{ product: `${TAG.A.toLowerCase()}-cream`, quantity: 1 }], idempotencyKey: `iso-${RUN}-revoked-${n}00` };
+      const r = await fetch(`${SKYFLY}/api/public/orders`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${w.apiKey}` }, body: JSON.stringify(order) });
+      stats.requests += 1;
+      if (r.status !== 401) bad.push(`${n}'s revoked API key → HTTP ${r.status}`);
+    }
+    assert(!bad.length, bad.join('; '));
+    return 'A and B: 4 keys revoked; revoked MCP keys → 401; revoked order keys → 401';
+  });
   await step('Clean-up: A, B and the staff member each replace their password with a random one nobody knows (the saved test passwords stop working; businesses and records kept, labelled test)', async () => {
     const out = [];
     for (const [w, current, n] of [[A, A.password, 'A'], [B, B.password, 'B'], [staff, PASSWORD, 'staff']]) {

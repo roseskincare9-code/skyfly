@@ -707,8 +707,11 @@ registration is opened. The production approval gate from #152 is kept: nothing 
     Render and Resend keys and the public-registration path were removed.
   - New checks: one browser used by both accounts in turn, no-store, mobile API, MCP, background jobs, and the
     original passwords refused after rotation.
+  - The four secrets live in a protected GitHub environment (`isolation-audit`: `main` only, a required
+    reviewer), which only this workflow names.
   - Rehearsed locally:
-    - with #160 applied: 22/22 checks passed, 0 leaks, 0 external calls;
+    - with #160 applied: 23/23 checks passed (including revoking the test API and MCP keys), 0 leaks,
+      0 external calls;
     - on `main`: 21/22, with only the no-store check failing.
   - Open, not merged.
 - **Production isolation is not yet production-verified.** The live two-business audit has not been run. It

@@ -25,12 +25,17 @@ key, and no public registration. If any of the four is missing, it does not run.
    - With email off, the invitation link is shown on screen. Open each one in a private window and set a long,
      unique password.
    - Both are ordinary owner accounts in separate businesses. Neither is a Super Admin.
-2. Save the four sign-in details as GitHub repository secrets (GitHub → Settings → Secrets and variables →
-   Actions), never in chat: `SKYFLY_ISO_A_EMAIL`, `SKYFLY_ISO_A_PASSWORD`, `SKYFLY_ISO_B_EMAIL`,
-   `SKYFLY_ISO_B_PASSWORD`. No Super Admin sign-in is stored anywhere. Check that no `SKYFLY_ADMIN_*` secret
-   exists.
+2. Save the four sign-in details as **environment secrets** of a protected GitHub environment, never in chat:
+   - GitHub → the repository → Settings → Environments → New environment, named exactly `isolation-audit`.
+   - Required reviewers: yourself. Deployment branches and tags: "Selected branches", add `main` only.
+   - In that environment, add `SKYFLY_ISO_A_EMAIL`, `SKYFLY_ISO_A_PASSWORD`, `SKYFLY_ISO_B_EMAIL` and
+     `SKYFLY_ISO_B_PASSWORD` as environment secrets, not as repository secrets.
+
+   Only a job that names this environment can read them, and only the isolation workflow does. Every run waits for
+   your approval in GitHub before it starts. No Super Admin sign-in is stored anywhere. Check that no
+   `SKYFLY_ADMIN_*` secret exists.
 3. Run the workflow "Live isolation audit (two test businesses)" with the address `https://getskyfly.com`.
-4. After the run, delete the four secrets and confirm they are gone. The run has already:
+4. After the run, delete the four secrets (or the whole `isolation-audit` environment) and confirm they are gone. The run has already:
    - replaced the three test passwords (A, B and A's staff member) with random ones nobody knows;
    - checked that the original passwords are refused.
 
@@ -44,7 +49,7 @@ The route list is read from `src/routes/workspace.js` (shared with the local tes
 | Step | Check |
 |---|---|
 | Setup | A and B sign in with the normal business login; neither can open `/admin` |
-| Records | A (and B) create marked test records through the dashboard: business settings, product, landing pages (draft, active, uploaded), Meta and TikTok pixels, email template and automation, customer contact, API key, one order marked test, a second API key with MCP access, **branding**, **guided setup answers (Welcome)**, **Cloudy task**, **AI Media Buyer business profile**; A invites a **staff member** |
+| Records | A (and B) create marked test records through the dashboard: business settings, product, landing pages (draft, active, uploaded), Meta and TikTok pixels, email template and automation, customer contact, API key, one order marked test, a second API key with MCP access (both keys revoked at the end), **branding**, **guided setup answers (Welcome)**, **Cloudy task**, **AI Media Buyer business profile**; A invites a **staff member** |
 | Signed out | all 231 routes of A: GET → sign-in page, POST refused, nothing of A shown |
 | B inside A | all 231 routes, GET and POST, with A's real record IDs → 404, nothing of A shown |
 | A inside B | the same, the other way round |
@@ -61,7 +66,7 @@ The route list is read from `src/routes/workspace.js` (shared with the local tes
 | Mobile API | if `/api/v1` is switched on: each owner sees only its own business; 10 requests with A's IDs as B → 404; both app sessions signed out. If it is off (404), the log says so |
 | MCP | an MCP key per business: 5 read tools each show only that business; execute tools with A's IDs refused; unknown key and a key without MCP access → 401 |
 | Background jobs | after the workers' next cycle (70 s), 8 of B's pages still show nothing of A |
-| Clean-up | the three test passwords are replaced with random ones |
+| Clean-up | the four test API keys (normal and MCP, A and B) are revoked and then refused (401); the three test passwords are replaced with random ones |
 | After clean-up | the original passwords are refused on the website and in the app; `/admin` → 404 for A and B |
 
 ## Sections and what is planted in A
@@ -91,9 +96,9 @@ On 11 Dec 2026 the updated audit was run end to end against a local Skyfly serve
 - every paid or external service pointed at a stand-in that counts calls.
 
 Results:
-- **With the no-store fix applied:** all 22 checks passed. 1,389 requests, 1,000 cross-business attempts,
+- **With the no-store fix applied:** all 23 checks passed. 1,401 requests, 1,000 cross-business attempts,
   0 responses showing another business's data, 0 calls to AI, email, Meta, payment or other external services.
-- **Without it (current `main`):** 21 passed. The no-store check failed with no `Cache-Control` on the five
+- **Without it (`main` before PR #160):** one check fewer passed. The no-store check failed with no `Cache-Control` on the five
   pages, as expected.
 - Without the four secrets, the script stops with "NOT RUN" and the workflow skips the step with a warning.
 
