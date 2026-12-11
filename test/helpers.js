@@ -58,6 +58,16 @@ export async function openClientSignup(pool, trialDays = 7) {
   await pool.query('UPDATE platform_settings SET value = $1 WHERE key = $2', [JSON.stringify(trialDays), 'trial_days']);
 }
 
+// Confirms an email address the way a person does: open the link (a page with a button), then press it.
+// Returns the button's response (a redirect once confirmed, 410 for a used or expired link).
+export async function confirmEmailLink(agent, token) {
+  const page = await agent.get(`/verify-email/${token}`);
+  if (page.status !== 200) return page;
+  const _csrf = page.text.match(/name="_csrf" value="([^"]+)"/)?.[1];
+  if (!_csrf) throw new Error('No CSRF token on the confirmation page');
+  return agent.post(`/verify-email/${token}`).type('form').send({ _csrf });
+}
+
 export async function csrfToken(agent, path = '/login') {
   const res = await agent.get(path);
   const match = res.text.match(/name="_csrf" value="([^"]+)"/);

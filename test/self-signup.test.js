@@ -5,7 +5,7 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
-import { setup, resetDatabase, csrfToken, adminSignIn } from './helpers.js';
+import { setup, resetDatabase, csrfToken, adminSignIn, confirmEmailLink } from './helpers.js';
 
 const PASSWORD = 'correct-horse-battery';
 // As in production: no Super Admin by signing up; client sign-up opened in Platform settings.
@@ -143,10 +143,11 @@ describe('email confirmation (with Skyfly\'s email sender set up)', () => {
       assert.deepEqual(mailed[0].to, ['owner-d@shop-d.test']);
       const token = mailed[0].text.match(/\/verify-email\/([A-Za-z0-9_-]+)/)[1];
       // Confirmed: straight on to the guided setup of the owner's own business.
-      assert.equal((await agent.get(`/verify-email/${token}`)).headers.location, `/businesses/${b.id}/welcome`);
+      assert.equal((await confirmEmailLink(agent, token)).headers.location, `/businesses/${b.id}/welcome`);
       assert.equal((await agent.get('/')).headers.location, `/businesses/${b.id}`);
       await agent.get(`/businesses/${b.id}`).expect(200);
       assert.equal((await request(srv).get(`/verify-email/${token}`)).status, 410, 'a link works once');
+      assert.equal((await confirmEmailLink(request.agent(srv), token)).status, 410, 'pressing the button again does nothing');
     } finally {
       globalThis.fetch = realFetch;
       srv.close();

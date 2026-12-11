@@ -5,7 +5,8 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import request from 'supertest';
-import { setup, resetDatabase, csrfToken, signUp, adminSignIn, openClientSignup } from './helpers.js';
+import { setup, resetDatabase, csrfToken, signUp, adminSignIn, openClientSignup, confirmEmailLink } from './helpers.js';
+import { settleResetEmails } from '../src/services/passwordReset.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { subscriptionEmail, notifyOwners, SUBSCRIPTION_EMAILS } from '../src/services/subscriptionEmails.js';
 import { sendWelcomeOnce } from '../src/services/accountSecurity.js';
@@ -65,7 +66,9 @@ const signIn = async (agent, email, password = PASSWORD, extra = {}) => {
 const forgot = async (token) => {
   const agent = request.agent(app);
   const _csrf = await csrfToken(agent, '/forgot-password');
-  return agent.post('/forgot-password').type('form').send({ _csrf, email: 'owner@glow.test', 'cf-turnstile-response': token });
+  const res = await agent.post('/forgot-password').type('form').send({ _csrf, email: 'owner@glow.test', 'cf-turnstile-response': token });
+  await settleResetEmails(); // the reset email goes out just after the page answers
+  return res;
 };
 
 // ---------------- Part B: Turnstile ----------------
@@ -214,12 +217,14 @@ test('"send the link again" is limited to 3 an hour; each new link cancels the e
 test('an expired link is refused; the current one verifies once, then is refused (reuse); welcome email once', async () => {
   const last = newcomer.links.at(-1);
   await pool.query("UPDATE email_verifications SET expires_at = now() - interval '1 minute' WHERE used_at IS NULL");
-  assert.equal((await newcomer.get(last)).status, 410, 'expired');
+  assert.equal((await newcomer.get(last)).status, 410, 'expired: the page refuses it');
+  assert.equal((await confirmEmailLink(newcomer, last.slice('/verify-email/'.length))).status, 410, 'expired: the button refuses it too');
   await pool.query("UPDATE email_verifications SET expires_at = now() + interval '1 hour' WHERE used_at IS NULL");
   mail.length = 0;
-  const ok = await newcomer.get(last);
+  const ok = await confirmEmailLink(newcomer, last.slice('/verify-email/'.length));
   assert.equal(ok.status, 302);
   assert.equal((await newcomer.get(last)).status, 410, 'reused');
+  assert.equal((await confirmEmailLink(newcomer, last.slice('/verify-email/'.length))).status, 410, 'reused (button)');
   assert.equal((await newcomer.get(`/businesses/${newBiz}`)).status, 200, 'the dashboard opens');
   const welcome = mail.filter((m) => m.subject === 'Welcome to Skyfly');
   assert.equal(welcome.length, 1);
@@ -232,6 +237,7 @@ test('password recovery works end to end and the password-changed notice is sent
   const agent = request.agent(app);
   let _csrf = await csrfToken(agent, '/forgot-password');
   await agent.post('/forgot-password').type('form').send({ _csrf, email: 'nia@new.test', 'cf-turnstile-response': 'pass-forgot' }).expect(200);
+  await settleResetEmails();
   const link = mail.at(-1).text.match(/https:\/\/skyfly\.test(\/reset-password\/[A-Za-z0-9_-]+)/)[1];
   _csrf = await csrfToken(agent, link);
   await agent.post(link).type('form').send({ _csrf, password: 'a-brand-new-password', confirm: 'a-brand-new-password' }).expect(200);

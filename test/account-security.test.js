@@ -6,6 +6,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { setup, resetDatabase, csrfToken, adminSignIn, signUp } from './helpers.js';
+import { settleResetEmails } from '../src/services/passwordReset.js';
 import { TERMS_VERSION } from '../src/routes/auth.js';
 
 const PASSWORD = 'correct-horse-battery';
@@ -136,6 +137,7 @@ describe('sign-in limits', () => {
       const agent = request.agent(srv);
       const _csrf = await csrfToken(agent, '/forgot-password');
       const r = await agent.post('/forgot-password').type('form').send({ _csrf, email: 'terms@x.test' });
+      await settleResetEmails();
       assert.equal(r.status, 200);
       texts.push(r.text.replace(/name="_csrf" value="[^"]+"/, ''));
     }

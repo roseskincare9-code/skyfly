@@ -75,6 +75,20 @@ export async function requestResetEmail(pool, config, email, base) {
   return { sent: true };
 }
 
+// Reset emails are sent after the "forgot password" page has answered, so the response time is the same
+// whether or not the address has an account (the account lookup, the new link and the email provider's
+// answer all happen later). Jobs still running are tracked so tests and a clean shutdown can wait for them.
+const pendingResetJobs = new Set();
+export function resetEmailInBackground(afterResponse, job) {
+  const run = Promise.resolve(afterResponse)
+    .then(job)
+    .catch((err) => { console.error('Password reset email failed:', err.message); })
+    .finally(() => pendingResetJobs.delete(run));
+  pendingResetJobs.add(run);
+  return run;
+}
+export const settleResetEmails = () => Promise.allSettled([...pendingResetJobs]);
+
 // "Your password was changed": sent after a reset or a change from the Account page (when Skyfly has an
 // email sender), so the owner of the mailbox notices a change they did not make. Never includes the password.
 export async function sendPasswordChanged(pool, config, userId, base) {

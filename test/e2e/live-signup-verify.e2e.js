@@ -91,9 +91,15 @@ try {
     throw new Error('the email did not appear in Resend within 60 s');
   });
 
-  if (link) await step('verification', 'Opening the link confirms the email and opens the owner\'s own new business', async () => {
-    const r = await s.req('GET', new URL(link).pathname);
-    assert(r.status === 302, `link → ${r.status}`);
+  if (link) await step('verification', 'Opening the link shows a Confirm button (the link is not used yet); pressing it confirms the email and opens the owner\'s own new business', async () => {
+    const linkPath = new URL(link).pathname;
+    const page = await s.req('GET', linkPath);
+    assert(page.status === 200 && /data-confirm-email/.test(page.text), `link → ${page.status} (expected the confirmation page)`);
+    const again = await session().req('GET', linkPath);
+    assert(again.status === 200, `opening the link twice (as an email scanner would) used it up: ${again.status}`);
+    const _csrf = page.text.match(/name="_csrf" value="([^"]+)"/)[1];
+    const r = await s.req('POST', linkPath, { _csrf });
+    assert(r.status === 302, `Confirm my email → ${r.status}`);
     const home = await s.req('GET', '/');
     assert(/^\/businesses\/\d+$/.test(home.location), `/ after confirming → ${home.location}`);
     biz = Number(home.location.match(/(\d+)$/)[1]);
