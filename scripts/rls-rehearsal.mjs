@@ -21,6 +21,14 @@ for (const kind of [['r', 'TABLE'], ['S', 'SEQUENCE']]) {
 const { rows: fns } = await admin.query("SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'");
 for (const f of fns) await admin.query(`ALTER FUNCTION ${f.sig} OWNER TO rehearsal_owner`);
 
+// The restore script builds the schema with this branch's migrations, so 092 may already be in. Undo it so the
+// rehearsal applies it the way production will: as the owner, on a database that already holds the data.
+if ((await admin.query("SELECT 1 FROM schema_migrations WHERE name = '092_rls_stage1.sql'")).rowCount) {
+  await admin.query(readFileSync('migrations/rollback/092_rls_stage1_down.sql', 'utf8'));
+  await admin.query("DELETE FROM schema_migrations WHERE name = '092_rls_stage1.sql'");
+  console.log('INFO  092 was applied while the schema was built for the restore; rolled back to rehearse it on the restored data');
+}
+
 const owner = new pg.Client({ connectionString: process.env.OWNER_URL });
 await owner.connect();
 const { rows: [who] } = await owner.query('SELECT current_user AS u, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user');
