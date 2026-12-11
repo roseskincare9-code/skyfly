@@ -608,6 +608,25 @@ read-only workflow fetches their text).
   production-verified.
 - Payment, billing and subscription settings and AIVORA were not changed.
 
+### Email fixes: forgot-password timing and confirmation links vs. link scanners (11 Dec 2026), PR open, not merged
+
+Status: **built and tested; not merged, not deployed.** Resend is still not activated, so neither email is sent in
+production yet; these changes make both flows safe before it is.
+
+- **Forgot password:** the page now answers first. The account lookup, the new reset link and the call to the
+  email provider run after the response has gone, so the answer (status, headers, page) and its timing are the
+  same for an existing and an unknown address. The per-address limit (3 an hour) is still counted for every
+  address before answering. The `password_reset.requested` audit entry is still written (after the answer).
+- **Email confirmation:** opening the link only shows a "Confirm my email" page (HTTP 200, `Cache-Control:
+  no-store`). The one-time link is used only when the person presses the button (a POST with the page's CSRF
+  token). Email security scanners and link previews (GET, HEAD, prefetch, repeated opens) no longer use it up.
+  Links stay single-use (also under two simultaneous presses), expire after 48 hours, and a used, expired,
+  replaced or made-up link is refused by both the page and the button (HTTP 410).
+- Accounts that never needed confirming (created before the sender, by invitation or by a Super Admin) are
+  unaffected; registration stays closed (tested with a production-like configuration).
+- Possible follow-up, not changed here: the order-notification address confirmation link (`notify-verify`)
+  may have the same scanner issue.
+
 ### Super Admin view logging and RLS roadmap (9 Dec 2026), stacked on PR #154
 
 - Correction to the isolation report of 9 Dec: Super Admin workspace views were already logged

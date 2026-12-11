@@ -7,12 +7,15 @@ import { createServer } from 'node:http';
 import request from 'supertest';
 import { setup, resetDatabase, csrfToken, signUp, adminSignIn } from './helpers.js';
 import { ensureE2eAccount, E2E_EMAIL } from '../src/services/setup.js';
+import { settleResetEmails } from '../src/services/passwordReset.js';
 
-const mail = []; let down = false;
+const mail = []; let down = false; let hold = null; let received = 0;
 const mock = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
-  req.on('end', () => {
+  req.on('end', async () => {
+    received += 1;
+    if (hold) await hold; // a slow email provider: answers only when the test lets it
     if (down) { res.writeHead(503, { 'Content-Type': 'application/json' }); return res.end('{"message":"down"}'); }
     mail.push(JSON.parse(body || '{}'));
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -21,7 +24,7 @@ const mock = createServer((req, res) => {
 });
 await new Promise((r) => mock.listen(0, r));
 const { pool, app } = setup({
-  allowSignup: true, signupFirstOnly: true, publicBaseUrl: 'https://skyfly.test', emailApiBase: `http://127.0.0.1:${mock.address().port}`,
+  allowSignup: true, signupFirstOnly: true, publicBaseUrl: 'https://skyfly.test', authIpLimit: 1000, emailApiBase: `http://127.0.0.1:${mock.address().port}`,
   notifyEmail: { provider: 'resend', apiKey: 're_test_0123456789abcdef', fromEmail: 'accounts@skyfly.test', fromName: 'Skyfly' },
 });
 const quiet = { log() {} };
@@ -32,10 +35,21 @@ const login = async (email, password) => {
   const res = await agent.post('/login').type('form').send({ _csrf, email, password });
   return { agent, ok: res.status === 302 };
 };
-const forgot = async (email) => {
+// The page answers at once; the email (when the address has an account) is sent just after.
+const ask = async (email) => {
   const agent = request.agent(app);
   const _csrf = await csrfToken(agent, '/forgot-password');
   return agent.post('/forgot-password').type('form').send({ _csrf, email });
+};
+const forgot = async (email) => { const res = await ask(email); await settleResetEmails(); return res; };
+// Everything a browser (or someone timing the page) can see, apart from the per-visitor CSRF token,
+// session cookie value, date, ETag (which follows the token) and the per-network request counter.
+const visible = (r) => {
+  const headers = { ...r.headers };
+  // The per-network request counter goes down with every request, whichever address is typed in.
+  for (const h of ['date', 'etag', 'x-ratelimit-remaining', 'x-ratelimit-reset']) delete headers[h];
+  headers['set-cookie'] = (headers['set-cookie'] ?? []).map((c) => c.replace(/^([^=]+)=[^;]*/, '$1=…'));
+  return { status: r.status, headers, body: r.text.replace(/name="_csrf" value="[^"]+"/g, '') };
 };
 const reset = async (path, password, confirm = password) => {
   const agent = request.agent(app);
@@ -83,6 +97,45 @@ describe('password reset by email', () => {
     assert.equal(mail.length, before + 1, 'never for the automated live-test account');
     const { rows } = await pool.query('SELECT token_hash FROM password_resets');
     assert.ok(rows.every((r) => /^[0-9a-f]{64}$/.test(r.token_hash)) && !rows.some((r) => mail.at(-1).text.includes(r.token_hash)), 'only a hash is stored');
+  });
+
+  test('existing and unknown addresses get exactly the same response: status, headers and page', async () => {
+    const known = visible(await ask('owner@skyfly.test'));
+    const unknown = visible(await ask('nobody-at-all@skyfly.test'));
+    const other = visible(await ask('also-nobody@elsewhere.test'));
+    await settleResetEmails();
+    assert.deepEqual(known, unknown);
+    assert.deepEqual(known, other);
+    assert.equal(known.status, 200);
+    assert.match(known.body, /If that address has a Skyfly account/);
+  });
+
+  test('the page answers before the account is looked up or the email is sent (no timing difference)', async () => {
+    let release; hold = new Promise((r) => { release = r; });
+    const sentBefore = mail.length; const receivedBefore = received;
+    const timeout = (ms) => new Promise((_, no) => setTimeout(() => no(new Error(`no answer within ${ms} ms: the page waits for the email`)), ms));
+    try {
+      // The email provider does not answer until released: an existing address must still get its page at once.
+      const t0 = Date.now();
+      const known = await Promise.race([ask('owner@skyfly.test'), timeout(3000)]);
+      const knownMs = Date.now() - t0;
+      const t1 = Date.now();
+      const unknown = await Promise.race([ask('nobody@skyfly.test'), timeout(3000)]);
+      const unknownMs = Date.now() - t1;
+      assert.deepEqual(visible(known), visible(unknown));
+      assert.equal(mail.length, sentBefore, 'nothing has been delivered when the page answers');
+      // Give the background job time to reach the (held) provider, then show it really is waiting there.
+      for (let i = 0; i < 50 && received === receivedBefore; i += 1) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(received, receivedBefore + 1, 'the email is sent after the answer, for the existing address only');
+      assert.ok(knownMs < 1500 && unknownMs < 1500, `answers took ${knownMs} ms and ${unknownMs} ms`);
+    } finally {
+      release(); hold = null;
+    }
+    await settleResetEmails();
+    assert.equal(mail.length, sentBefore + 1);
+    assert.deepEqual(mail.at(-1).to, ['owner@skyfly.test']);
+    const { rows } = await pool.query("SELECT details->>'sent' AS sent, details->>'reason' AS reason FROM audit_log WHERE action = 'password_reset.requested' ORDER BY id DESC LIMIT 2");
+    assert.deepEqual(rows.map((r) => [r.sent, r.reason]).sort(), [['false', 'no account'], ['true', null]], 'both requests are still audited');
   });
 
   test('the link sets a new password once, ends other sessions, and the old password stops working', async () => {
