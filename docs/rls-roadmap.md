@@ -60,3 +60,62 @@ another business's rows.
 ## Size
 A multi-PR project (helper and context, then tables in groups, then the role switch). It does not change any
 customer-facing behaviour when correct, which is exactly what the tests above must prove.
+
+## Stage 1 (prepared 11 Dec 2026): forced policies, enforced whenever a business context is set
+
+**What it is.**
+- `migrations/092_rls_stage1.sql`: all 59 business-owned tables get `ENABLE` + `FORCE ROW LEVEL SECURITY` and one
+  policy, `skyfly_tenant`.
+  - With `skyfly.business_id` set for the transaction, a query sees, inserts, changes and deletes only that
+    business's rows.
+  - Without it, behaviour is exactly as today.
+  - FORCE makes the policy apply to the table owner, which is the role production's login uses. Superusers still
+    bypass RLS; production's login is not one.
+- `src/lib/tenantContext.js`: `withBusiness(pool, businessId, fn)`. One transaction on one pooled connection, with
+  `set_config('skyfly.business_id', id, true)`.
+  - The setting is transaction-local, so it cannot leak to the next user of the connection (tested with a
+    one-connection pool).
+
+**Why it is safe to apply.**
+- No existing query sets the context, so none changes behaviour. The full suite (1018 tests) and the browser journey
+  pass with the policies on.
+- The policy reads the setting once per query (an InitPlan), and the `business_id` indexes are still used
+  (`EXPLAIN` on the orders list).
+- Backups (read with no context) and restores (insert with no context) are unaffected. The restore guard of
+  migration 089 is unchanged.
+- Migrations keep running as the owner. Cascading deletes from `businesses` are referential actions and are not
+  filtered by policies.
+
+**Rollback.**
+- `migrations/rollback/092_rls_stage1_down.sql`, run by hand as the database owner.
+- It drops the 59 policies and the function and switches RLS off. No data changes.
+- Tested: apply, roll back (0 tables with RLS, 0 policies), apply again.
+- The application needs no change to roll back, because no code depends on the policies yet.
+
+**Tests.** `test/rls-stage1.test.js`, run as a probe role that is neither superuser nor BYPASSRLS:
+- every table with a NOT NULL `business_id` has forced RLS and the policy, so a new table fails until it gets one;
+- with A's context, B's rows can't be read, inserted, updated, deleted or moved;
+- with no context, everything is unchanged;
+- the context does not leak, and errors roll back.
+
+Without the migration, 4 of 6 tests fail.
+
+**Production rollout (needs the owner's approval; production has no staging service):**
+1. Take a backup (`backup.yml`) and do a restore check (`restore-test.yml`).
+2. Rehearse on a restored copy of that backup on a CI runner: apply 092, run the read-only checks and the
+   `EXPLAIN` checks against the copy, then roll back and apply again.
+3. Merge, so Render's pre-deploy step applies 092.
+4. Run `verify-deploy`, then the live audit.
+5. If anything is wrong: run the rollback file and delete the `schema_migrations` row.
+
+## Next stages
+- **Stage 2:** run the highest-risk reads inside `withBusiness`, so the database enforces the boundary for them:
+  - Cloudy and MCP tool calls;
+  - order, customer and contact exports;
+  - the mobile API.
+
+  Also add the 8 child tables (policy through their parent).
+- **Stage 3:** all workspace requests through one request-scoped context, so every `pool.query` in a request runs in
+  it. Background jobs use an explicit, audited platform context.
+- **Stage 4:** fail closed. With no context, there are no rows, except for the platform context. This needs every
+  path converted, and the live audit is run again after it.
