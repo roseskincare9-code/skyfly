@@ -1,0 +1,29 @@
+# Read-only live check: signed-in pages are never stored by the browser, and Back after sign-out shows the sign-in
+# page. It signs in with the platform owner's sign-in (SKYFLY_OWNER_EMAIL / SKYFLY_OWNER_PASSWORD, never printed).
+# It reads headers only and prints no page content. It creates, changes and sends nothing. Manual only.
+name: Live check — signed-in pages not stored (read-only)
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Skyfly address
+        required: true
+        default: https://getskyfly.com
+permissions:
+  contents: read
+jobs:
+  no-store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: node test/e2e/live-no-store.e2e.js
+        env:
+          SKYFLY_URL: ${{ inputs.url }}
+          SKYFLY_OWNER_EMAIL: ${{ secrets.SKYFLY_OWNER_EMAIL }}
+          SKYFLY_OWNER_PASSWORD: ${{ secrets.SKYFLY_OWNER_PASSWORD }}
