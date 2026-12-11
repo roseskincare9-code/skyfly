@@ -65,8 +65,11 @@ test('the backup restores into an empty database exactly, and numbering continue
   const counts = await restoreBackup(target, backup);
   for (const t of TABLE_ORDER) {
     const [a, b] = await Promise.all([pool, target].map(async (db) => (await db.query(`SELECT * FROM ${t} ORDER BY 1`)).rows));
-    // Rows written after the download (the audit entry for it) are the only difference.
-    const src = t === 'audit_log' ? a.filter((r) => r.action !== 'admin.backup_downloaded') : a;
+    // Rows written after the download (the audit entries for the download and the Super Admin pages opened since)
+    // are the only difference: the backup holds every audit entry up to its last one.
+    const idAt = backup.tables.audit_log.columns.indexOf('id');
+    const lastInBackup = Math.max(...backup.tables.audit_log.rows.map((r) => Number(r[idAt])));
+    const src = t === 'audit_log' ? a.filter((r) => Number(r.id) <= lastInBackup) : a;
     assert.equal(b.length, src.length, `${t}: row count`);
     assert.deepEqual(JSON.parse(JSON.stringify(b)), JSON.parse(JSON.stringify(src)), `${t}: identical rows`);
     assert.equal(counts[t], backup.tables[t].rows.length);

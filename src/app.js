@@ -198,6 +198,19 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   app.use(saveSessionBeforeRedirect);
   app.use(csrf);
 
+  // Signed-in pages (business dashboards, orders and customers, settings, Super Admin) are never stored by the
+  // browser or any cache in between: on a shared computer, Back after signing out must not show the previous
+  // person's pages. A route may still choose its own caching afterwards (a business's own logo is cached
+  // privately). Public pages, landing pages and static files are served before this and keep their caching.
+  app.use((req, res, next) => {
+    if (req.session.userId) {
+      res.set('Cache-Control', 'no-store, private');
+      res.set('Pragma', 'no-cache');
+      res.vary('Cookie');
+    }
+    next();
+  });
+
   // A disabled account is signed out everywhere at once (Super Admin → Accounts), even with an old session.
   app.use(async (req, res, next) => {
     if (!req.session.userId) return next();

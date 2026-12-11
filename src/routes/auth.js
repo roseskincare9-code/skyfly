@@ -3,10 +3,10 @@ import { Router } from 'express';
 import { hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
 import { ensureLaroseForOwner, E2E_EMAIL_LIKE } from '../services/setup.js';
-import { requestResetEmail, findReset, completeReset, sendPasswordChanged } from '../services/passwordReset.js';
+import { requestResetEmail, resetEmailInBackground, findReset, completeReset, sendPasswordChanged } from '../services/passwordReset.js';
 import { platformSettings, findInvite, acceptInvite, inviteProblem, INVITE_PROBLEMS, createBusiness, ONE_BUSINESS_MESSAGE, validTimezone, DEFAULT_TIMEZONE } from '../services/tenancy.js';
 import { slugify } from '../lib/auth.js';
-import { senderReady, needsVerification, sendVerification, useVerification, markVerified } from '../services/emailVerification.js';
+import { senderReady, needsVerification, sendVerification, findVerification, useVerification, markVerified } from '../services/emailVerification.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
 import { verifyTurnstile, allowTurnstile } from '../lib/turnstile.js';
 import { revokeMobileSessions } from '../services/mobileAuth.js';
@@ -208,15 +208,22 @@ export function authRoutes({ pool, config }) {
         }
       }
       const base = config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
-      // At most a few reset emails per address per hour; the page answers the same either way.
+      // At most a few reset emails per address per hour; the page answers the same either way. The counter
+      // is kept for every address typed in (with or without an account), so this step takes the same time.
       const limited = config.authThrottle && await tooMany(pool, 'reset_requested', email);
       if (config.authThrottle) await record(pool, 'reset_requested', email);
-      const result = limited ? { sent: false, reason: 'rate limited' } : await requestResetEmail(pool, config, email, base).catch((err) => {
-        console.error('Password reset email failed:', err.message);
-        return { sent: false, reason: 'send failed' };
-      });
-      await audit(pool, req, { action: 'password_reset.requested', details: { sent: result.sent, reason: result.reason ?? undefined } });
+      // Answer first; look the address up and send the email only once the response has gone, so neither
+      // the page nor its timing reveals whether the address has an account.
+      const answered = new Promise((resolve) => res.once('close', resolve));
+      const who = { session: { userId: req.session?.userId ?? null }, ip: req.ip };
       res.render('forgot-password', { sent: true, error: null, canEmail: true });
+      resetEmailInBackground(answered, async () => {
+        const result = limited ? { sent: false, reason: 'rate limited' } : await requestResetEmail(pool, config, email, base).catch((err) => {
+          console.error('Password reset email failed:', err.message);
+          return { sent: false, reason: 'send failed' };
+        });
+        await audit(pool, who, { action: 'password_reset.requested', details: { sent: result.sent, reason: result.reason ?? undefined } });
+      });
     } catch (err) {
       next(err);
     }
@@ -489,10 +496,22 @@ export function authRoutes({ pool, config }) {
       res.redirect('/verify-email?sent=1');
     } catch (err) { next(err); }
   });
+  // Opening the link only shows a page with a button: email security scanners and link previews open
+  // links automatically, and must not use up the one-time link. The account is confirmed only when the
+  // person presses the button (a form with the page's CSRF token).
+  const linkGone = (res) => res.status(410).render('error', { message: 'This confirmation link is not valid any more (it works once, for 48 hours). Sign in to get a new one.' });
   router.get('/verify-email/:token', async (req, res, next) => {
     try {
+      const link = await findVerification(pool, req.params.token);
+      if (!link) return linkGone(res);
+      res.set('Cache-Control', 'no-store');
+      res.render('verify-email-confirm', { token: req.params.token, email: link.email });
+    } catch (err) { next(err); }
+  });
+  router.post('/verify-email/:token', async (req, res, next) => {
+    try {
       const userId = await useVerification(pool, req.params.token);
-      if (!userId) return res.status(410).render('error', { message: 'This confirmation link is not valid any more (it works once, for 48 hours). Sign in to get a new one.' });
+      if (!userId) return linkGone(res);
       await audit(pool, { session: { userId }, ip: req.ip }, { action: 'email.verified' });
       await sendWelcomeOnce(pool, config, userId, base(req));
       if (req.session.userId !== userId) return res.redirect('/login');

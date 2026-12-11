@@ -11,7 +11,7 @@ import { E2E_EMAIL_LIKE } from '../services/setup.js';
 import { setupChecklist } from '../services/onboarding.js';
 import { requireAuth, slugify } from '../lib/auth.js';
 import { verifyPassword } from '../lib/passwords.js';
-import { adminVerified, safeAdminNext, ADMIN_SESSION_HOURS, adminSessionRef, logAdminView } from '../lib/adminSession.js';
+import { adminVerified, safeAdminNext, ADMIN_SESSION_HOURS, adminSessionRef, logAdminView, logAdminListView } from '../lib/adminSession.js';
 import { asyncHandler } from '../lib/http.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
 import { PLANS } from '../lib/plans.js';
@@ -240,6 +240,13 @@ export function adminRoutes({ pool, config, load = null }) {
     return b ?? null;
   };
 
+  // Super Admin list pages (businesses, registrations, subscriptions, payments, accounts, Super Admins, system): the
+  // first view in a sign-in is recorded. Opening one business is recorded separately (logAdminView).
+  const LIST_PAGES = ['/admin', '/admin/payments', '/admin/subscriptions', '/admin/accounts', '/admin/admins', '/admin/system', '/admin/capacity', '/admin/infrastructure', '/admin/domains'];
+  router.get(LIST_PAGES, asyncHandler(async (req, res, next) => {
+    await logAdminListView(pool, req, req.path);
+    next();
+  }));
   router.get('/admin', asyncHandler(async (req, res) => {
     await expireSubscriptions(pool);
     const { rows } = await pool.query(
@@ -289,8 +296,14 @@ export function adminRoutes({ pool, config, load = null }) {
       `SELECT b.id, b.name, b.created_at, b.subscription_status, b.subscription_started_on, b.subscription_expires_on, b.verification_status,
               (now() AT TIME ZONE b.timezone)::date::text AS local_today, b.timezone,
               u.email AS owner_email, u.email_verified_at, u.must_verify, u.disabled_at,
+              (SELECT i.email FROM business_invites i WHERE i.business_id = b.id AND i.role = 'owner' AND i.accepted_at IS NULL
+                  AND i.revoked_at IS NULL AND i.expires_at > now() ORDER BY i.id DESC LIMIT 1) AS invited_owner,
               EXISTS (SELECT 1 FROM audit_log a WHERE a.business_id = b.id AND a.action = 'business.created' AND a.details->>'via' = 'signup') AS self_service
-         FROM businesses b LEFT JOIN users u ON u.id = b.owner_id
+         FROM businesses b
+         -- The owner shown is a member with the owner role (a business made by a Super Admin records that Super Admin
+         -- as its creator in owner_id until the invited owner joins; that gives no access and is not shown as owner).
+         LEFT JOIN LATERAL (SELECT u.* FROM business_members m JOIN users u ON u.id = m.user_id
+                             WHERE m.business_id = b.id AND m.role = 'owner' ORDER BY m.created_at LIMIT 1) u ON true
         WHERE b.created_at > now() - interval '30 days'
         ORDER BY b.created_at DESC LIMIT 50`);
     res.render('admin/index', { registrations: registrations.map((r) => ({ ...r, sub: subscriptionState(r) })), VERIFICATION_LABELS, subAlerts, businesses, counts, plans, platform, mrr, overdue, infraAlerts, backupAlerts, lastBackupAt, backupAgeHours, soon, domainAlerts, SUBSCRIPTION_LABELS, notice: req.query.done === 'created' ? 'Client business created.' : null });

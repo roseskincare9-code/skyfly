@@ -34,7 +34,7 @@
     <div class="table-wrap"><table class="stack"><thead><tr><th>Business</th><th>Registered</th><th>Trial</th><th>Account</th><th>Subscription</th><th>Verification</th></tr></thead><tbody>
     <% registrations.forEach((r) => { %>
       <tr data-registration="<%= r.id %>">
-        <td><a href="/admin/businesses/<%= r.id %>"><strong><%= r.name %></strong></a><br><span class="muted"><%= r.owner_email || 'no owner' %> · <%= r.self_service ? 'self-service' : 'created by Super Admin' %></span></td>
+        <td><a href="/admin/businesses/<%= r.id %>"><strong><%= r.name %></strong></a><br><span class="muted"><%= r.owner_email || (r.invited_owner ? `owner invited: ${r.invited_owner}` : 'no owner yet') %> · <%= r.self_service ? 'self-service' : 'created by Super Admin' %></span></td>
         <td data-registered><%= formatDate(r.created_at) %></td>
         <td data-trial-dates><%= r.subscription_status === 'trial' || r.subscription_started_on ? `${r.subscription_started_on || '—'} → ${r.subscription_expires_on || 'no end date'}` : '—' %></td>
         <td data-account-status><%= r.disabled_at ? 'Disabled' : r.email_verified_at ? 'Email confirmed' : r.must_verify ? 'Awaiting email confirmation' : 'Active' %></td>

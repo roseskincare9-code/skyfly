@@ -166,6 +166,14 @@ export async function acceptInvite(pool, invite, userId) {
          WHEN business_members.role = 'owner' OR EXCLUDED.role = 'owner' THEN 'owner'
          WHEN business_members.role = 'manager' OR EXCLUDED.role = 'manager' THEN 'manager' ELSE 'staff' END`,
       [invite.business_id, userId, invite.role]);
+    // A business made by a Super Admin records that Super Admin in owner_id (not a member, no access). The first
+    // owner who joins becomes the recorded owner; an owner_id that is already a member is never replaced.
+    if (invite.role === 'owner') {
+      await client.query(
+        `UPDATE businesses SET owner_id = $2 WHERE id = $1 AND owner_id <> $2
+            AND NOT EXISTS (SELECT 1 FROM business_members m WHERE m.business_id = businesses.id AND m.user_id = businesses.owner_id)`,
+        [invite.business_id, userId]);
+    }
     await client.query('COMMIT');
     return true;
   } catch (err) {

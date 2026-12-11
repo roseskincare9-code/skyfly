@@ -608,6 +608,25 @@ read-only workflow fetches their text).
   production-verified.
 - Payment, billing and subscription settings and AIVORA were not changed.
 
+### Email fixes: forgot-password timing and confirmation links vs. link scanners (11 Dec 2026), PR open, not merged
+
+Status: **built and tested; not merged, not deployed.** Resend is still not activated, so neither email is sent in
+production yet; these changes make both flows safe before it is.
+
+- **Forgot password:** the page now answers first. The account lookup, the new reset link and the call to the
+  email provider run after the response has gone, so the answer (status, headers, page) and its timing are the
+  same for an existing and an unknown address. The per-address limit (3 an hour) is still counted for every
+  address before answering. The `password_reset.requested` audit entry is still written (after the answer).
+- **Email confirmation:** opening the link only shows a "Confirm my email" page (HTTP 200, `Cache-Control:
+  no-store`). The one-time link is used only when the person presses the button (a POST with the page's CSRF
+  token). Email security scanners and link previews (GET, HEAD, prefetch, repeated opens) no longer use it up.
+  Links stay single-use (also under two simultaneous presses), expire after 48 hours, and a used, expired,
+  replaced or made-up link is refused by both the page and the button (HTTP 410).
+- Accounts that never needed confirming (created before the sender, by invitation or by a Super Admin) are
+  unaffected; registration stays closed (tested with a production-like configuration).
+- Possible follow-up, not changed here: the order-notification address confirmation link (`notify-verify`)
+  may have the same scanner issue.
+
 ### Super Admin view logging and RLS roadmap (9 Dec 2026), stacked on PR #154
 
 - Correction to the isolation report of 9 Dec: Super Admin workspace views were already logged
@@ -692,6 +711,31 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   above) with a merge commit. Home page "How it works" no longer mentions a phone number: registration asks for
   name, business name, email address and password only; `test/get-started.test.js` now checks the exact set of form
   fields and the home page wording.
+
+### Business isolation audit preparation (11 Dec 2026): built and tested, not merged, not run in production
+
+- **PR #159 (report, docs only):** `docs/isolation-audit-2026-12-11.md`. It found no cross-business leak in a
+  code review and 91 local isolation suites, and lists weaknesses W1–W9. Open; to stay unmerged for now.
+- **PR #160 (W1, dashboard browser storage):** every signed-in page now answers
+  `Cache-Control: no-store, private`, `Pragma: no-cache` and `Vary: Cookie`.
+  - Effect: after sign-out, the browser's Back button no longer shows a cached orders or customer page.
+  - Tested: `test/dashboard-no-store.test.js`, full suite and browser journey.
+  - Open, not merged, not deployed.
+- **This PR (audit update, workflow and test files):**
+  - The live isolation workflow now uses only the four `SKYFLY_ISO_*` secrets. Super Admin credentials, the
+    Render and Resend keys and the public-registration path were removed.
+  - New checks: one browser used by both accounts in turn, no-store, mobile API, MCP, background jobs, and the
+    original passwords refused after rotation.
+  - The four secrets live in a protected GitHub environment (`isolation-audit`: `main` only, a required
+    reviewer), which only this workflow names.
+  - Rehearsed locally:
+    - with #160 applied: 23/23 checks passed (including revoking the test API and MCP keys), 0 leaks,
+      0 external calls;
+    - on `main`: 21/22, with only the no-store check failing.
+  - Open, not merged.
+- **Production isolation is not yet production-verified.** The live two-business audit has not been run. It
+  needs the owner's approval, two test businesses made by the owner, and the four secrets
+  (`docs/phase1-production-isolation-test.md`).
 
 ## What is live and what still needs the owner
 

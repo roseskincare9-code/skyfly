@@ -244,6 +244,9 @@ try {
     });
     await step(`${size}: confirming the email opens Cloudy's guided setup for the new business`, async () => {
       await p.goto(`${DASH}${linkIn(email, /Confirm your email/)}`);
+      assert.equal(await p.locator('[data-verify-email-confirm]').count(), 1, 'opening the link only shows the Confirm button');
+      await fits(p, 'confirm-email page');
+      await go(p, 'button[data-confirm-email]');
       assert.match(p.url(), new RegExp(`/businesses/${ids[size]}/welcome`));
       assert.match(await p.textContent('[data-progress]'), /Step 1 of/);
       assert.ok(await p.locator('[data-onboarding-help] a[data-support-whatsapp]').isVisible(), 'optional WhatsApp help');
@@ -354,6 +357,8 @@ try {
       await p.fill('#email', email);
       await go(p, 'form button[type=submit]');
       assert.match(await p.textContent('main'), /If that address has a Skyfly account/);
+      // The reset email is sent just after the page has answered (same timing for every address): wait for it.
+      for (let i = 0; i < 50 && !mail.some((x) => JSON.stringify(x.to).includes(email) && /Reset your Skyfly password/.test(x.subject)); i += 1) await new Promise((r) => setTimeout(r, 100));
       await p.goto(`${DASH}${linkIn(email, /Reset your Skyfly password/)}`);
       await p.fill('#password', 'a-brand-new-password'); await p.fill('#confirm', 'a-brand-new-password');
       await go(p, 'form button[type=submit]');
@@ -449,6 +454,7 @@ try {
     assert.match(v.url(), /\/verify-email$/, 'nothing opens before the email is confirmed');
 
     await v.goto(`${DASH}${linkIn(tester, /Confirm your email/)}`);
+    await go(v, 'button[data-confirm-email]');
     await logout(v);
     await login(v, tester);
     assert.match(v.url(), new RegExp(`/businesses/${b.id}`));

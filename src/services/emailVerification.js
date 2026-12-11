@@ -29,11 +29,21 @@ export async function sendVerification(pool, config, user, base) {
     subject: 'Confirm your email for Skyfly',
     ...skyflyEmail({
       greeting: `Hi ${user.name},`,
-      paragraphs: [`Welcome to Skyfly. Confirm your email address to open your dashboard. The link works once, for ${HOURS} hours.`],
+      paragraphs: [`Welcome to Skyfly. Confirm your email address to open your dashboard: use the button below, then press Confirm my email on the page that opens. The link works once, for ${HOURS} hours.`],
       button: { label: 'Confirm my email', url: link },
       after: ["If you didn't create a Skyfly account, ignore this email: nothing will happen."],
     }),
   });
+}
+
+// Looks a link up without using it (for the page that asks the person to confirm). Returns the account's
+// email address while the link is unused and not expired, or null.
+export async function findVerification(pool, token) {
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(String(token ?? ''))) return null;
+  const { rows: [r] } = await pool.query(
+    `SELECT v.user_id, u.email FROM email_verifications v JOIN users u ON u.id = v.user_id
+      WHERE v.token_hash = $1 AND v.used_at IS NULL AND v.expires_at > now()`, [sha256(token)]);
+  return r ?? null;
 }
 
 // Uses a link: the account is verified. Returns the user ID, or null for an unknown/used/expired link.

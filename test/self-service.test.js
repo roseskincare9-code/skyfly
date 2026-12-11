@@ -6,7 +6,8 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
-import { setup, resetDatabase, csrfToken, adminSignIn } from './helpers.js';
+import { setup, resetDatabase, csrfToken, adminSignIn, confirmEmailLink } from './helpers.js';
+import { settleResetEmails } from '../src/services/passwordReset.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { REMEMBER_DAYS } from '../src/routes/auth.js';
 import { cloudyAllowance, reserveCloudyMessage, remindTrialOwners, CLOUDY_DAILY_DEFAULTS, limitFor, pageLimit } from '../src/services/entitlements.js';
@@ -142,7 +143,7 @@ describe('self-service registration through the production approval gate', () =>
     // Before confirming: no dashboard.
     assert.equal((await agent.get(`/businesses/${b.id}`)).headers.location, '/verify-email');
     // The confirmation link leads straight to the guided setup with Cloudy.
-    const to = (await agent.get(`/verify-email/${tokenFor('amara@bakes.test')}`)).headers.location;
+    const to = (await confirmEmailLink(agent, tokenFor('amara@bakes.test'))).headers.location;
     assert.equal(to, `/businesses/${b.id}/welcome`);
     const welcome = await agent.get(to).expect(200);
     assert.match(welcome.text, /data-welcome/);
@@ -172,7 +173,7 @@ describe('free introductory access', () => {
   let owner; let biz;
   before(async () => {
     const { agent } = await register({ name: 'Trial Owner', business_name: 'Trial Shop', email: 'trial@shop.test', timezone: 'Africa/Lagos' });
-    await agent.get(`/verify-email/${tokenFor('trial@shop.test')}`);
+    assert.equal((await confirmEmailLink(agent, tokenFor('trial@shop.test'))).status, 302);
     owner = agent;
     biz = (await pool.query("SELECT * FROM businesses WHERE name = 'Trial Shop'")).rows[0];
   });
@@ -399,6 +400,7 @@ describe('password recovery', () => {
     const agent = request.agent(app);
     const _csrf = await csrfToken(agent, '/forgot-password');
     const sent = await agent.post('/forgot-password').type('form').send({ _csrf, email: 'amara@bakes.test' }).expect(200);
+    await settleResetEmails();
     assert.match(sent.text, /a link to choose a new password is on its way/);
     assert.match(sent.text, /data-back-to-login/);
     const token = mailed.at(-1).text.match(/\/reset-password\/([A-Za-z0-9_-]+)/)[1];

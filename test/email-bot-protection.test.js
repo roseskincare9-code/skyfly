@@ -6,7 +6,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import request from 'supertest';
-import { setup, resetDatabase, csrfToken, signUp, adminSignIn, openClientSignup } from './helpers.js';
+import { setup, resetDatabase, csrfToken, signUp, adminSignIn, openClientSignup, confirmEmailLink } from './helpers.js';
+import { settleResetEmails } from '../src/services/passwordReset.js';
 import { skyflyEmail } from '../src/lib/emailLayout.js';
 
 const mail = [];
@@ -43,7 +44,9 @@ const forgot = async (form) => {
   const agent = request.agent(app);
   const page = await agent.get('/forgot-password');
   const _csrf = page.text.match(/name="_csrf" value="([^"]+)"/)[1];
-  return { page, res: await agent.post('/forgot-password').type('form').send({ _csrf, ...form }) };
+  const res = await agent.post('/forgot-password').type('form').send({ _csrf, ...form });
+  await settleResetEmails(); // the reset email goes out just after the page answers
+  return { page, res };
 };
 
 test('the layout escapes every value and has a plain-text copy with the link', () => {
@@ -89,7 +92,7 @@ test('registration sends the branded verification email', async () => {
   assert.ok(m, 'verification email sent');
   assert.match(m.html, /Hi Ada &lt;Glow&gt;,/); assert.match(m.html, /Confirm my email/);
   const link = m.text.match(/https:\/\/skyfly\.test(\/verify-email\/[A-Za-z0-9_-]+)/)[1];
-  await owner.get(link).expect(302);
+  assert.equal((await confirmEmailLink(owner, link.slice('/verify-email/'.length))).status, 302);
   mail.length = 0;
 });
 

@@ -37,3 +37,16 @@ export async function logAdminView(pool, req, businessId, where) {
     [key, req.session.userId, JSON.stringify({ session_ref: ref, where, path: String(req.originalUrl ?? '').split('?')[0].slice(0, 200) }), req.ip ?? null]);
   req.session.adminVisits.push(key);
 }
+
+// Records the first time in a Super Admin sign-in that a Super Admin list page is opened (the overview with the newest
+// registrations, subscriptions, payments, accounts, Super Admins): who, which page, when, the sign-in reference and the
+// IP. These pages list businesses and account emails, but no customer data. Repeats in the same sign-in add nothing.
+export async function logAdminListView(pool, req, page) {
+  if (!adminVerified(req)) return;
+  req.session.adminLists ??= [];
+  if (req.session.adminLists.includes(page)) return;
+  req.session.adminLists.push(page);
+  await pool.query(
+    "INSERT INTO audit_log (user_id, action, details, ip) VALUES ($1, 'admin.list_viewed', $2, $3)",
+    [req.session.userId, JSON.stringify({ session_ref: adminSessionRef(req), page }), req.ip ?? null]);
+}
