@@ -11,6 +11,22 @@ business), backed by strong database guards. It is **tested, but not yet product
 live two-business audit has not been run. The weaknesses found are listed in section 2. The most relevant one:
 signed-in dashboard pages are not marked "do not store", which matters on shared computers.
 
+## Update, later on 11 Dec 2026: what has been done since this report
+
+| Item | Status |
+|---|---|
+| W1 browser storage | **Fixed and deployed** (PR #160, live at `fc87748`). Every signed-in page answers `Cache-Control: no-store, private`, `Pragma: no-cache`, `Vary: Cookie`. Tested locally (6 tests, plus a real-browser Back check). Not yet checked signed in on production: the isolation audit does that. |
+| W2 row-level security | **Stage 1 prepared, not merged** (PR #163): forced policies on all 59 business-owned tables, enforced whenever a business context is set. Rehearsed on a restored copy of the production backup. It is a production migration, so it needs separate approval. See `docs/rls-roadmap.md`. |
+| W3 audit workflow credentials | **Fixed** (PR #161, merged). Only the four `SKYFLY_ISO_*` secrets are used, held in the protected GitHub environment `isolation-audit` (`main` only, a required reviewer). No Super Admin, Render or Resend credential. |
+| W4 missing audit checks | **Fixed** (PR #161). Added checks: same browser, no-store, mobile API, MCP, background workers, test API/MCP keys revoked, original passwords refused. Local rehearsal: **23/23 checks passed**, 1,401 requests, 1,000 cross-business attempts, 0 leaks, 0 external calls. |
+| W5 staff invitation emailed | **Mitigated** (PR #161). If an email sender is configured, the audit stops before inviting anyone, so no email is sent. Run the audit with email still off. |
+| W6 encrypted tokens not bound to their business | **Needs separate approval.** It would re-encrypt the stored third-party tokens, and old code could not read the new format after a rollback. The attack needs direct write access to the database. Accepted for launch. |
+| W7 Super Admin list pages not logged | **Fixed and deployed** (PR #162). |
+| W8 `prepare_ad_change` ownership | **Correction: already in place.** `readOwned()` in `src/services/actions.js` refuses, at prepare time, a campaign or ad set outside the business's own ad account (tested in `test/media-buyer-*.test.js`). My entry below was wrong. |
+| W9 admin-created business shows the Super Admin as owner | **Fixed and deployed** (PR #162). The real owner is shown, and becomes `owner_id` when they join. |
+
+The rehearsal figures in section 1 (16 checks) are for the audit as it was before PR #161.
+
 ---
 
 ## 1. Existing isolation coverage (Phase 1)
@@ -86,7 +102,7 @@ PR #158. It doesn't: it already shows a page and only its button confirms.
 | W5 | Low (sequencing) | If an email sender is active, the staff invitation is emailed instead of shown on the page. The script's staff step then fails (seen in the rehearsal), and Skyfly sends a real email to an `@skyfly.invalid` address, which bounces. | Run the audit while email stays off (today's state), or first change the script to use a staff inbox you control. |
 | W6 | Low | Encrypted third-party tokens (AES-256-GCM) aren't bound to their business row. Someone with direct **write access to the database** could copy one business's encrypted token to another. | Later: add the table and `business_id` as authenticated data when encrypting, re-encrypting existing tokens once. |
 | W7 | Info | Super Admin list pages (businesses, registrations, infrastructure) aren't logged as views. Opening one business is logged. I checked: these list pages show **no customer data** (no customer names, phones or emails). | Optional: log list-page views too. |
-| W8 | Info | `prepare_ad_change` doesn't check, when preparing, that the Meta object ID belongs to the business's ad account. Carrying out the change uses only that business's own token and ad account, and needs owner approval. | Optional: check ownership when preparing. |
+| W8 | Info (**corrected: already checked**, see the update above) | `prepare_ad_change` doesn't check, when preparing, that the Meta object ID belongs to the business's ad account. Carrying out the change uses only that business's own token and ad account, and needs owner approval. | Optional: check ownership when preparing. |
 | W9 | Info (display) | A business created by a Super Admin keeps the Super Admin's account as `owner_id`. This gives **no access** (access is by membership only), but the Super Admin's registrations list shows the Super Admin's email as "owner". | Set `owner_id` when the owner accepts the invitation. |
 
 ---
