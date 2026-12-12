@@ -18,7 +18,11 @@ const CHILDREN = {
 };
 const PLATFORM = ['account_requests', 'admin_invites', 'audit_log', 'auth_attempts', 'backup_restore_marks', 'backup_runs', 'businesses', 'email_verifications', 'infra_service_reminders',
   'infra_service_renewals', 'infra_services', 'page_blobs', 'password_resets', 'platform_domain_reminders', 'platform_domains', 'platform_settings',
-  'mobile_sessions', 'schema_migrations', 'signup_test_links', 'user_devices', 'user_sessions', 'users', 'worker_heartbeats'];
+  'mobile_sessions', 'schema_migrations', 'signup_test_links', 'user_devices', 'user_sessions', 'users', 'worker_heartbeats',
+  // W6: read and written only by the platform (Super Admin credential migration, database revocation guard), never by
+  // a business's requests; business_id is a reference for the record, with no foreign key on purpose (it outlives a
+  // deleted business, like audit_log). Holds no plaintext.
+  'credential_migration', 'credential_revocations'];
 
 const { pool } = setup({});
 before(() => resetDatabase(pool));
@@ -58,7 +62,7 @@ test('child tables: linked to their business-owned parent by a NOT NULL foreign 
   }
 });
 
-test('platform tables hold no business_id except the audit log (which records the business a Super Admin acted on)', async () => {
-  const { rows } = await pool.query("SELECT table_name FROM information_schema.columns WHERE column_name = 'business_id' AND table_schema = 'public' AND table_name = ANY($1)", [PLATFORM]);
-  assert.deepEqual(rows.map((r) => r.table_name), ['audit_log']);
+test('platform tables hold no business_id except the audit log and the W6 credential records (the business a platform action concerned)', async () => {
+  const { rows } = await pool.query("SELECT table_name FROM information_schema.columns WHERE column_name = 'business_id' AND table_schema = 'public' AND table_name = ANY($1) ORDER BY table_name", [PLATFORM]);
+  assert.deepEqual(rows.map((r) => r.table_name), ['audit_log', 'credential_migration', 'credential_revocations']);
 });

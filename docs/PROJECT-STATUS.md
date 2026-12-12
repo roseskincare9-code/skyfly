@@ -720,7 +720,7 @@ registration is opened. The production approval gate from #152 is kept: nothing 
 | #158 | Forgot-password answers before any account lookup; email-confirmation links need a button press (link scanners can't use them) | **Merged, deployed** (`aa56f25`), deploy check passed |
 | #161 | Isolation audit: only the four `SKYFLY_ISO_*` secrets, in the protected environment `isolation-audit`. New checks: same browser, no-store, mobile API, MCP, workers, key revocation, original passwords refused | **Merged, deployed** (with #162, `aef59d3`). Local rehearsal: 23/23, 0 leaks, 0 external calls. Not run in production |
 | #162 | Super Admin list-page views logged (W7); the real owner shown and recorded for businesses made by a Super Admin (W9) | **Merged, deployed** (`aef59d3`), deploy check passed (run 48885493305) |
-| #159 | Isolation report, updated with all of the above, the W6 decision and the W8 correction | Docs only; merged with this record |
+| #159 | Isolation report, updated with all of the above, the W6 decision and the W8 correction | Docs only; merged with this record. The W6 decision (accepted for launch) was **reversed by the owner on 12 Dec**: see the W6 section below |
 | #163 | Row-level security stage 1: forced policies on all 59 business-owned tables, enforced when a business context is set | **Open; needs separate approval** (production migration). Rehearsed on a restored copy of the production backup: all checks passed |
 
 - Every emailed link (confirm email, reset password, invitations, order-notification confirmation, unsubscribe)
@@ -733,6 +733,21 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   blocked unless approved). Businesses can connect their own **Stripe and PayPal**: the money goes straight to them,
   and Skyfly stores only account IDs. Not set up on the platform yet.
   **A business connecting its own Paystack account is not built.**
+
+### W6: business-bound credential encryption (12 Dec 2026): built and tested; not merged, not deployed
+
+The owner did not accept W6 as a launch risk. Stored integration credentials are now sealed for their own business,
+place, provider, type and credential record (AES-256-GCM, per-business derived keys, authenticated data, key IDs,
+revoked records refused by the database). Design, threat model, rollout and procedures: `docs/credential-encryption.md`.
+
+| Step | State |
+|---|---|
+| Implemented | Yes: PR #165 (branch `claude/w6-bound-encryption`), CI 1059/1059 |
+| Locally tested | Yes: `test/credentials.test.js` (15), `test/credential-binding.test.js` (11), mutation check (every one of 10 mutations caught), full suite |
+| Migration rehearsed | Synthetic data: passed. Restored copy of the latest production backup (stand-in secrets, production key not used): **passed** (restore-test run 48998586379: 3 stored credentials, all v1, none shared; crash, concurrent resume, verify, exact rollback, finalize; row counts unchanged) |
+| Merged / deployed | **No**: needs the owner's approval |
+| Production credentials migrated | **No**: needs the owner's approval; the plan is in the PR and the doc |
+| Production security independently verified | **No** |
 
 ## What is live and what still needs the owner
 

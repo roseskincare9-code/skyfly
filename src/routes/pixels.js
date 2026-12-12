@@ -6,7 +6,8 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
-import { encrypt } from '../lib/secrets.js';
+import { randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential } from '../lib/credentials.js';
 import { parsePixelCode } from '../services/pixelCode.js';
 import {
   PLATFORMS, PLATFORM_LABELS, SHORT_LABELS, PROVIDERS, EVENTS, PIXEL_ID_RULES, X_EVENTS, X_EVENT_RE, TIKTOK_PURCHASE_EVENTS,
@@ -197,9 +198,14 @@ export function pixelRoutes({ pool, config }) {
     if (token && !/^[\x21-\x7e]{20,1000}$/.test(token)) errors.push('That access token does not look right. Copy it again from the ad platform.');
     if (token && !config.encryptionKey) errors.push('Access tokens can\'t be stored until SKYFLY_ENCRYPTION_KEY is set on the server.');
     if (testCode && !/^[A-Za-z0-9_-]{3,40}$/.test(testCode)) errors.push('The test event code should be letters and numbers, e.g. TEST12345.');
+    // A new or removed token is a new credential record (the previous record is revoked); a kept token keeps its own.
     let tokenEnc = existing?.access_token_enc ?? null;
-    if (b.remove_token === 'on' || !PROVIDERS.includes(platform)) tokenEnc = null;
-    else if (token && !errors.length) tokenEnc = encrypt(config.encryptionKey, token);
+    let credId = existing?.cred_id ?? randomUUID();
+    if (b.remove_token === 'on' || !PROVIDERS.includes(platform)) { if (tokenEnc) credId = randomUUID(); tokenEnc = null; }
+    else if (token && !errors.length) {
+      credId = randomUUID();
+      tokenEnc = sealCredential(config, CREDENTIALS.tracking_access_token, { business_id: req.business.id, platform, cred_id: credId }, token);
+    }
     if (serverPurchase && !tokenEnc) errors.push('Server-side Purchase needs an access token. Add the token or turn that option off.');
     if (!errors.length) {
       const { rows: [twin] } = await pool.query(
@@ -210,7 +216,7 @@ export function pixelRoutes({ pool, config }) {
       name, pixel_id: method === 'code' ? '' : pixelId, enabled, all_pages: allPages, pages: pageIds, events, eventIds: settings.eventIds ?? {},
       purchaseEvent: settings.purchaseEvent ?? '', server_purchase: serverPurchase, test_event_code: testCode, method,
     };
-    return { platform, errors, values, data: { name, pixelId, enabled, events, allPages, pageIds, settings, method, serverPurchase, tokenEnc, testCode: testCode || null, tokenChanged: Boolean(token) || b.remove_token === 'on' } };
+    return { platform, errors, values, data: { name, pixelId, enabled, events, allPages, pageIds, settings, method, serverPurchase, tokenEnc, credId, testCode: testCode || null, tokenChanged: Boolean(token) || b.remove_token === 'on' } };
   }
 
   async function savePages(client, id, pageIds) {
@@ -231,10 +237,10 @@ export function pixelRoutes({ pool, config }) {
       await client.query('BEGIN');
       ({ rows: [{ id }] } = await client.query(
         `INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events, settings, install_method,
-                                      server_purchase, access_token_enc, test_event_code, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13) RETURNING id`,
+                                      server_purchase, access_token_enc, test_event_code, created_by, updated_by, cred_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14) RETURNING id`,
         [req.business.id, platform, data.name, data.pixelId, data.enabled, data.allPages, data.events, JSON.stringify(data.settings), data.method,
-          data.serverPurchase, data.tokenEnc, data.testCode, req.session.userId]));
+          data.serverPurchase, data.tokenEnc, data.testCode, req.session.userId, data.credId]));
       await savePages(client, id, data.pageIds);
       await client.query('COMMIT');
     } catch (err) {
@@ -262,14 +268,14 @@ export function pixelRoutes({ pool, config }) {
       await client.query('BEGIN');
       await client.query(
         `UPDATE tracking_pixels SET name = $2, pixel_id = $3, enabled = $4, all_pages = $5, events = $6, settings = $7, install_method = $8,
-                server_purchase = $9, access_token_enc = $10, test_event_code = $11, updated_by = $12, updated_at = now(),
+                server_purchase = $9, access_token_enc = $10, test_event_code = $11, updated_by = $12, updated_at = now(), cred_id = $16,
                 browser_seen_at = CASE WHEN $13 THEN NULL ELSE browser_seen_at END,
                 browser_verified_at = CASE WHEN $13 THEN NULL ELSE browser_verified_at END,
                 test_event_at = CASE WHEN $13 OR $14 THEN NULL ELSE test_event_at END,
                 server_verified_at = CASE WHEN $13 OR $14 THEN NULL ELSE server_verified_at END
           WHERE id = $1 AND business_id = $15`,
         [p.id, data.name, data.pixelId, data.enabled, data.allPages, data.events, JSON.stringify(data.settings), data.method, data.serverPurchase,
-          data.tokenEnc, data.testCode, req.session.userId, idChanged, tokenChanged, req.business.id]);
+          data.tokenEnc, data.testCode, req.session.userId, idChanged, tokenChanged, req.business.id, data.credId]);
       await savePages(client, p.id, data.pageIds);
       await client.query('COMMIT');
     } catch (err) {
@@ -348,7 +354,7 @@ export function pixelRoutes({ pool, config }) {
     const p = await load(req);
     if (!p) return res.status(404).render('error', { message: 'Tracking ID not found.' });
     if (!PROVIDERS.includes(p.platform)) return verifyPage(req, res, p, { error: 'X tracking IDs are checked in the browser (see the steps below).', status: 400 });
-    const result = await sendTestEvent(config, p.platform, p, req.business.currency);
+    const result = await sendTestEvent(config, p.platform, p, req.business.currency, req.business.id);
     if (result.ok) await markServerVerified(pool, p.id, { test: true });
     else await markVerificationFailed(pool, p.id, result.error);
     await audit(pool, req, { action: 'tracking.test_sent', businessId: req.business.id, entityType: 'tracking_pixel', entityId: p.id, details: { ok: result.ok, error: result.error ?? null } });
