@@ -8,9 +8,9 @@ the design, the migration, and the operating procedure for the fix.
 
 | Step | State |
 |---|---|
-| Implemented | Yes (branch `claude/w6-bound-encryption`) |
+| Implemented | Yes (PR #165, branch `claude/w6-bound-encryption`) |
 | Locally tested | Yes: unit, integration and mutation tests (below), full suite |
-| Migration rehearsed | Synthetic data: yes. Restored copy of the latest production backup: see "Rehearsal" |
+| Migration rehearsed | Yes: synthetic data, and a restored copy of the latest production backup with stand-in secrets (restore-test run 48998586379, passed). See "Rehearsal" |
 | Merged | **No**: needs the owner's approval |
 | Deployed | **No** |
 | Production credentials migrated | **No**: needs the owner's approval (production plan below) |
@@ -252,6 +252,12 @@ production database, and it does not use the production encryption key: it first
 a stand-in under a throwaway key (identical stored values get identical stand-ins, so copies between businesses are
 still seen), then runs dry run, migrate with a simulated crash, three resuming runs at once, verify, rollback (compared
 exactly), migrate again and finalize, and reconciles every table's row count. Output: counts only.
+
+Result (run 48998586379, latest production backup): 89 tables, 4,308 rows; 3 stored credentials, all v1 (2 sheet
+URLs, the platform Google key); none shared between businesses; dry run 3 to upgrade; a crash left 1 failed and 2
+migrated; three resuming runs at once finished it (1 skipped a row another run held); verify 3/3; rollback restored
+3/3 exactly; migrate again 3; finalize 3; every table's row count unchanged. Not in backups (counted by the production
+dry run): `meta_oauth_grants` (30-minute grants) and `backup_before_012.pixel_settings`.
 
 What only production can show: whether two *different* ciphertexts hold the *same* secret under different businesses,
 and whether every stored v1 value decrypts with the production key. Both are answered by the read-only dry run and

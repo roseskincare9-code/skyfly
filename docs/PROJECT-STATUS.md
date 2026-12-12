@@ -742,9 +742,9 @@ revoked records refused by the database). Design, threat model, rollout and proc
 
 | Step | State |
 |---|---|
-| Implemented | Yes (dedicated PR, branch `claude/w6-bound-encryption`) |
+| Implemented | Yes: PR #165 (branch `claude/w6-bound-encryption`), CI 1059/1059 |
 | Locally tested | Yes: `test/credentials.test.js` (15), `test/credential-binding.test.js` (11), mutation check (every one of 10 mutations caught), full suite |
-| Migration rehearsed | Synthetic data: passed. Restored production backup (stand-in secrets): see the PR |
+| Migration rehearsed | Synthetic data: passed. Restored copy of the latest production backup (stand-in secrets, production key not used): **passed** (restore-test run 48998586379: 3 stored credentials, all v1, none shared; crash, concurrent resume, verify, exact rollback, finalize; row counts unchanged) |
 | Merged / deployed | **No**: needs the owner's approval |
 | Production credentials migrated | **No**: needs the owner's approval; the plan is in the PR and the doc |
 | Production security independently verified | **No** |
