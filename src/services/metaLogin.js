@@ -152,7 +152,7 @@ export async function refreshDiscovery(pool, config, { businessId, userId }) {
     `SELECT business_id, cred_id, token_enc, token_expires_at FROM ad_connections WHERE business_id = $1 AND connected_via = 'facebook_login' AND status = 'verified'
         AND (token_expires_at IS NULL OR token_expires_at > now()) ORDER BY updated_at DESC LIMIT 1`, [businessId]);
   if (!c) throw new MetaError('No working Facebook Login connection to refresh from. Click "Connect with Facebook" to sign in again.', 409);
-  const token = openCredential(config, CREDENTIALS.meta_ad_token, c);
+  const token = openCredential(config, CREDENTIALS.meta_ad_token, c, { businessId });
   const perms = (await call(config, 'me/permissions', { access_token: token }).catch((err) => { if (/code 190/.test(err.message)) throw new MetaError('Meta no longer accepts the saved sign-in (it expired or was removed). Click "Connect with Facebook" to sign in again.', 401); return { data: [] }; })).data ?? [];
   const me = await call(config, 'me', { fields: 'name', access_token: token }).catch(() => ({}));
   const { accounts, truncated } = await discoverAccounts(config, token);
@@ -177,7 +177,7 @@ export async function connectFromGrant(pool, config, { businessId, userId, grant
   const wanted = [...new Set((Array.isArray(accountIds) ? accountIds : [accountIds]).map((a) => String(a ?? '').replace(/^act_/, '')).filter(Boolean))];
   if (!wanted.length) throw new MetaError('Tick at least one ad account to connect.');
   if (wanted.some((a) => !listed.has(a))) throw new MetaError('That ad account was not in the list Meta returned for your Facebook sign-in.', 400);
-  const token = openCredential(config, CREDENTIALS.meta_oauth_token, g);
+  const token = openCredential(config, CREDENTIALS.meta_oauth_token, g, { businessId });
   const results = [];
   for (const id of wanted) {
     // Disabled or closed in Meta: reported, not connected (Meta delivers nothing there). Checked without calling Meta.

@@ -94,7 +94,7 @@ export async function getConnection(pool, businessId) {
 async function tokenFor(pool, config, businessId) {
   const { rows: [c] } = await pool.query('SELECT * FROM telegram_connections WHERE business_id = $1', [businessId]);
   if (!c) throw new TelegramError('No Telegram bot is connected (Integrations → Telegram).', 409, 'not_connected');
-  try { return { c, token: openCredential(config, CREDENTIALS.telegram_bot_token, c) }; } catch { throw new TelegramError('The saved bot token can no longer be read; connect the bot again.', 409, 'needs_attention'); }
+  try { return { c, token: openCredential(config, CREDENTIALS.telegram_bot_token, c, { businessId }) }; } catch { throw new TelegramError('The saved bot token can no longer be read; connect the bot again.', 409, 'needs_attention'); }
 }
 const markAuthFailure = (pool, businessId, err) => pool.query("UPDATE telegram_connections SET status = 'error', last_error = $2, updated_at = now() WHERE business_id = $1", [businessId, err.message]);
 

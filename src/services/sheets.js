@@ -97,11 +97,11 @@ export function sealUrl(key, row, url) {
   if (process.env.NODE_ENV === 'production') throw new SheetError('Saving a sheet URL needs SKYFLY_ENCRYPTION_KEY on the server.');
   return `plain:${url}`;
 }
-export function openUrl(key, conn) {
+export function openUrl(key, conn, businessId = conn?.business_id) {
   const stored = String(conn?.api_url_enc ?? '');
   if (stored.startsWith('plain:')) return stored.slice(6);
   if (!key) throw new SheetError('The saved SheetDB URL is encrypted but the server has no encryption key.');
-  try { return openCredential(key, CREDENTIALS.sheet_api_url, conn); } catch { throw new SheetError('The saved SheetDB URL can no longer be read. Enter the URL again.'); }
+  try { return openCredential(key, CREDENTIALS.sheet_api_url, conn, { businessId }); } catch { throw new SheetError('The saved SheetDB URL can no longer be read. Enter the URL again.'); }
 }
 export const urlHash = (url) => createHash('sha256').update(url).digest('hex');
 export const urlHint = (url) => url.split('?')[0].slice(-4); // never part of an Apps Script key
@@ -118,7 +118,7 @@ export async function loadConnection(pool, key, businessId, connectionId) {
   if (!/^\d+$/.test(String(connectionId ?? ''))) return null;
   const { rows: [conn] } = await pool.query('SELECT * FROM sheet_connections WHERE id = $1 AND business_id = $2', [connectionId, businessId]);
   if (!conn) return null;
-  try { conn.url = openUrl(key, conn); } catch (err) { conn.url = null; conn.urlError = err.message; }
+  try { conn.url = openUrl(key, conn, businessId); } catch (err) { conn.url = null; conn.urlError = err.message; }
   return conn;
 }
 

@@ -20,7 +20,7 @@ export async function notifyTransport(pool, config, businessId) {
   const { rows: [s] } = await pool.query('SELECT * FROM email_settings WHERE business_id = $1', [businessId]);
   if (s?.api_key_enc && s.from_email && config.encryptionKey) {
     try {
-      return { provider: s.provider, apiKey: openCredential(config, CREDENTIALS.email_api_key, s), baseOverride: config.emailApiBase || null, fromEmail: s.from_email, fromName: s.from_name, replyTo: s.reply_to };
+      return { provider: s.provider, apiKey: openCredential(config, CREDENTIALS.email_api_key, s, { businessId }), baseOverride: config.emailApiBase || null, fromEmail: s.from_email, fromName: s.from_name, replyTo: s.reply_to };
     } catch { /* key no longer readable: fall back to Skyfly's sender */ }
   }
   const p = config.notifyEmail;

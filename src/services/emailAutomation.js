@@ -175,9 +175,10 @@ export const SAMPLE_VALUES = (business) => ({
   business_name: business.name, checkout_link: 'https://example.com/your-page/?skyfly_checkout=SAMPLE',
 });
 
-export function providerFor(settings, key, config) {
+// businessId: the business the email is sent for (server-side); the key opens only if it is that business's.
+export function providerFor(settings, key, config, businessId = settings?.business_id) {
   if (!settings?.api_key_enc || !settings.from_email) return null;
-  return { provider: settings.provider, apiKey: openCredential(key ?? config, CREDENTIALS.email_api_key, settings), baseOverride: config.emailApiBase || null };
+  return { provider: settings.provider, apiKey: openCredential(key ?? config, CREDENTIALS.email_api_key, settings, { businessId }), baseOverride: config.emailApiBase || null };
 }
 
 const unsubscribeUrl = (config, token) => `${config.publicBaseUrl}/u/${token}`;
@@ -277,7 +278,7 @@ export async function sendDue(pool, config, { limit = 20 } = {}) {
       const no = m.checkout_session_id ? checkoutIneligible(m, { business, automation, step, session, contact }) : ineligible(m, { business, automation, step, order, contact, orderedAgain });
       if (no) { await finish(pool, m.id, { status: no[0], reason: no[1] }); continue; }
       let transport;
-      try { transport = providerFor(settings, key, config); } catch { transport = null; }
+      try { transport = providerFor(settings, key, config, m.business_id); } catch { transport = null; }
       if (!transport) { await finish(pool, m.id, { status: 'skipped', reason: 'Email sending is not set up (or its API key can no longer be read): Email Automations → Sending setup' }); continue; }
       const rendered = renderEmail({
         template, values: session ? checkoutValues(session, business, config) : await orderValues(pool, order, business), business, settings,
@@ -316,7 +317,7 @@ export async function retryMessages(pool, businessId, { messageId = null, includ
 export async function sendTestEmail(pool, config, { business, template, to, orderId = null }) {
   const { rows: [settings] } = await pool.query('SELECT * FROM email_settings WHERE business_id = $1', [business.id]);
   let transport;
-  try { transport = providerFor(settings, config.encryptionKey, config); } catch { transport = null; }
+  try { transport = providerFor(settings, config.encryptionKey, config, business.id); } catch { transport = null; }
   if (!transport) throw new SendError('Email sending is not set up yet (provider, API key and sender address).');
   let values = SAMPLE_VALUES(business);
   if (orderId) {

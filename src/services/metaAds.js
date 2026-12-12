@@ -116,8 +116,9 @@ export async function connectionFor(pool, businessId, adAccountId = null) {
     : await pool.query('SELECT * FROM ad_connections WHERE business_id = $1 ORDER BY selected DESC, created_at LIMIT 1', [businessId]);
   return c ?? null;
 }
-const tokenOf = (config, c) => {
-  try { return openCredential(config, CREDENTIALS.meta_ad_token, c); } catch { /* unreadable, or not this business's record */ }
+// businessId: the business of the request (server-side): the token opens only if this connection is that business's.
+const tokenOf = (config, c, businessId) => {
+  try { return openCredential(config, CREDENTIALS.meta_ad_token, c, { businessId }); } catch { /* unreadable, or not this business's record */ }
   throw new MetaError('The stored Meta token cannot be read (the server key changed or is missing): reconnect the ad account.', 409);
 };
 
@@ -146,7 +147,7 @@ export async function performance(pool, config, businessId, period = 'last_7d', 
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c || c.status !== 'verified') return { connected: false };
   let token;
-  try { token = tokenOf(config, c); } catch (err) { return { connected: true, error: err.message }; }
+  try { token = tokenOf(config, c, businessId); } catch (err) { return { connected: true, error: err.message }; }
   const fields = 'campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks,ctr,cpc,cpm,frequency,actions,action_values';
   try {
     const [campaigns, campaignStats, adsets, ads, total] = await Promise.all([
@@ -177,7 +178,7 @@ export async function createPausedCampaign(pool, config, businessId, draft, adAc
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError(`This draft was prepared for ad account act_${clean(adAccountId)}, which is no longer connected to this business. Nothing was created.`, 409);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first. Nothing was created.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const objective = ['OUTCOME_SALES', 'OUTCOME_LEADS', 'OUTCOME_TRAFFIC', 'OUTCOME_AWARENESS', 'OUTCOME_ENGAGEMENT'].includes(draft.objective) ? draft.objective : 'OUTCOME_SALES';
   const made = await graph(config, token, `act_${c.ad_account_id}/campaigns`, {
     method: 'POST', body: { name: `[Skyfly draft] ${String(draft.name ?? 'Campaign').slice(0, 180)}`, objective, status: 'PAUSED', special_ad_categories: [], is_adset_budget_sharing_enabled: false },
@@ -254,7 +255,7 @@ export async function analysisData(pool, config, businessId, adAccountId, { peri
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   const acct = await graph(config, token, act, { params: { fields: 'name,currency,timezone_name,account_status' } });
   const w = windows({ period, since, until }, acct.timezone_name);
@@ -306,7 +307,7 @@ export async function spendByAd(pool, config, businessId, adAccountId, { since, 
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   const [acct, ins] = await Promise.all([
     graph(config, token, act, { params: { fields: 'name,currency' } }),
@@ -324,7 +325,7 @@ export async function spendByAd(pool, config, businessId, adAccountId, { since, 
 export async function searchInterests(pool, config, businessId, keywords) {
   const c = await connectionFor(pool, businessId);
   if (!c || c.status !== 'verified') return null;
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const out = [];
   for (const q of [...new Set(keywords.map((k) => String(k).trim()).filter((k) => k.length >= 2))].slice(0, 12)) {
     const r = await graph(config, token, 'search', { params: { type: 'adinterest', q: q.slice(0, 80), limit: '3', locale: 'en_US' } }).catch(() => null);
@@ -340,7 +341,7 @@ export async function audienceAccess(pool, config, businessId, adAccountId = nul
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c || c.status !== 'verified') return null;
   if (c.token_expires_at && new Date(c.token_expires_at) <= new Date()) return null;
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   let cats = null;
   const size = (x) => ({ lower: x.audience_size_lower_bound ?? null, upper: x.audience_size_upper_bound ?? null });
@@ -384,7 +385,7 @@ export async function listCampaigns(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c || c.status !== 'verified') return [];
   try {
-    const r = await graph(config, tokenOf(config, c), `act_${c.ad_account_id}/campaigns`, { params: { fields: 'id,name,effective_status', limit: '200' } });
+    const r = await graph(config, tokenOf(config, c, businessId), `act_${c.ad_account_id}/campaigns`, { params: { fields: 'id,name,effective_status', limit: '200' } });
     return (r.data ?? []).map((k) => ({ id: k.id, name: k.name, status: k.effective_status }));
   } catch { return []; }
 }
@@ -396,7 +397,7 @@ export async function withAccount(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   return {
     connection: c, act: `act_${c.ad_account_id}`,
     get: (path, params = {}) => graph(config, token, path, { params }),
@@ -416,7 +417,7 @@ export async function connectionHealth(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   let token;
-  try { token = tokenOf(config, c); } catch (err) { return { ok: false, error: err.message }; }
+  try { token = tokenOf(config, c, businessId); } catch (err) { return { ok: false, error: err.message }; }
   const out = { checked_at: new Date().toISOString(), ok: true };
   try {
     const perms = await graph(config, token, 'me/permissions', { params: { limit: '100' } }).catch(() => null);
@@ -470,7 +471,7 @@ export async function buildAccess(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   return {
     connection: c, act,

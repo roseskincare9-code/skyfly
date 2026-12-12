@@ -163,7 +163,7 @@ export async function siteClient(pool, config, businessId, opts = {}) {
   if (!c) throw new WordPressError('No WordPress site is connected (Integrations → WordPress / WooCommerce).', 409, 'not_connected');
   if (c.status !== 'verified') throw new WordPressError(`The WordPress connection needs attention: ${c.last_error ?? 'reconnect it'}.`, 409, 'needs_attention');
   let auth;
-  try { auth = { login: openCredential(config, CREDENTIALS.wordpress_login, c), secret: openCredential(config, CREDENTIALS.wordpress_secret, c) }; } catch {
+  try { auth = { login: openCredential(config, CREDENTIALS.wordpress_login, c, { businessId }), secret: openCredential(config, CREDENTIALS.wordpress_secret, c, { businessId }) }; } catch {
     throw new WordPressError('The saved WordPress credentials can no longer be read; reconnect the site.', 409, 'needs_attention');
   }
   const call = async (path, o = {}) => {
@@ -179,7 +179,7 @@ export async function recheckSite(pool, config, businessId, opts = {}) {
   const { rows: [c] } = await pool.query('SELECT * FROM wordpress_connections WHERE business_id = $1', [businessId]);
   if (!c) throw new WordPressError('No WordPress site is connected.', 404, 'not_connected');
   try {
-    const auth = { login: openCredential(config, CREDENTIALS.wordpress_login, c), secret: openCredential(config, CREDENTIALS.wordpress_secret, c) };
+    const auth = { login: openCredential(config, CREDENTIALS.wordpress_login, c, { businessId }), secret: openCredential(config, CREDENTIALS.wordpress_secret, c, { businessId }) };
     const info = await inspectSite(config, c.site_url, c.auth_kind, auth, opts);
     await pool.query("UPDATE wordpress_connections SET status = 'verified', last_error = NULL, site_name = $2, has_woocommerce = $3, can_write = CASE WHEN $4 = 'unknown' THEN can_write ELSE $4 END, verified_at = now(), checked_at = now(), updated_at = now() WHERE business_id = $1",
       [businessId, info.siteName, info.hasWoo, info.canWrite]);
