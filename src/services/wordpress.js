@@ -14,8 +14,8 @@
 //     the store just before they are applied ("stale" when the store changed in between) and read back after.
 import http from 'node:http';
 import https from 'node:https';
-import { createHash } from 'node:crypto';
-import { encrypt, decrypt } from '../lib/secrets.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
 import { checkPageUrl, safeLookup } from '../hosting/urlImport.js';
 
 export class WordPressError extends Error {
@@ -125,13 +125,14 @@ export async function connectSite(pool, config, { businessId, userId, siteUrl, a
   const site = normaliseSite(siteUrl, config);
   const auth = checkCredentials(String(authKind ?? ''), String(login ?? '').trim(), String(secret ?? '').trim());
   const info = await inspectSite(config, site, authKind, auth, opts);
+  const rec = { business_id: businessId, cred_id: randomUUID() }; // a new credential record each time (the old one is revoked)
   await pool.query(
-    `INSERT INTO wordpress_connections (business_id, site_url, auth_kind, login_enc, secret_enc, secret_hint, site_name, has_woocommerce, can_write, status, last_error, verified_at, checked_at, connected_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'verified', NULL, now(), now(), $10)
-     ON CONFLICT (business_id) DO UPDATE SET site_url = EXCLUDED.site_url, auth_kind = EXCLUDED.auth_kind, login_enc = EXCLUDED.login_enc, secret_enc = EXCLUDED.secret_enc,
+    `INSERT INTO wordpress_connections (business_id, site_url, auth_kind, login_enc, secret_enc, secret_hint, site_name, has_woocommerce, can_write, status, last_error, verified_at, checked_at, connected_by, cred_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'verified', NULL, now(), now(), $10, $11)
+     ON CONFLICT (business_id) DO UPDATE SET cred_id = EXCLUDED.cred_id, site_url = EXCLUDED.site_url, auth_kind = EXCLUDED.auth_kind, login_enc = EXCLUDED.login_enc, secret_enc = EXCLUDED.secret_enc,
        secret_hint = EXCLUDED.secret_hint, site_name = EXCLUDED.site_name, has_woocommerce = EXCLUDED.has_woocommerce, can_write = EXCLUDED.can_write, status = 'verified',
        last_error = NULL, verified_at = now(), checked_at = now(), connected_by = EXCLUDED.connected_by, updated_at = now()`,
-    [businessId, site, authKind, encrypt(config.encryptionKey, auth.login), encrypt(config.encryptionKey, auth.secret), `…${auth.secret.slice(-4)}`, info.siteName, info.hasWoo, info.canWrite, userId ?? null]);
+    [businessId, site, authKind, sealCredential(config, CREDENTIALS.wordpress_login, rec, auth.login), sealCredential(config, CREDENTIALS.wordpress_secret, rec, auth.secret), `…${auth.secret.slice(-4)}`, info.siteName, info.hasWoo, info.canWrite, userId ?? null, rec.cred_id]);
   return { site, ...info };
 }
 
@@ -162,7 +163,7 @@ export async function siteClient(pool, config, businessId, opts = {}) {
   if (!c) throw new WordPressError('No WordPress site is connected (Integrations → WordPress / WooCommerce).', 409, 'not_connected');
   if (c.status !== 'verified') throw new WordPressError(`The WordPress connection needs attention: ${c.last_error ?? 'reconnect it'}.`, 409, 'needs_attention');
   let auth;
-  try { auth = { login: decrypt(config.encryptionKey, c.login_enc), secret: decrypt(config.encryptionKey, c.secret_enc) }; } catch {
+  try { auth = { login: openCredential(config, CREDENTIALS.wordpress_login, c), secret: openCredential(config, CREDENTIALS.wordpress_secret, c) }; } catch {
     throw new WordPressError('The saved WordPress credentials can no longer be read; reconnect the site.', 409, 'needs_attention');
   }
   const call = async (path, o = {}) => {
@@ -178,7 +179,7 @@ export async function recheckSite(pool, config, businessId, opts = {}) {
   const { rows: [c] } = await pool.query('SELECT * FROM wordpress_connections WHERE business_id = $1', [businessId]);
   if (!c) throw new WordPressError('No WordPress site is connected.', 404, 'not_connected');
   try {
-    const auth = { login: decrypt(config.encryptionKey, c.login_enc), secret: decrypt(config.encryptionKey, c.secret_enc) };
+    const auth = { login: openCredential(config, CREDENTIALS.wordpress_login, c), secret: openCredential(config, CREDENTIALS.wordpress_secret, c) };
     const info = await inspectSite(config, c.site_url, c.auth_kind, auth, opts);
     await pool.query("UPDATE wordpress_connections SET status = 'verified', last_error = NULL, site_name = $2, has_woocommerce = $3, can_write = CASE WHEN $4 = 'unknown' THEN can_write ELSE $4 END, verified_at = now(), checked_at = now(), updated_at = now() WHERE business_id = $1",
       [businessId, info.siteName, info.hasWoo, info.canWrite]);

@@ -10,8 +10,8 @@
 //               reason), skipped (chat stopped or blocked). A refused token marks the connection "needs attention".
 //   Incoming    Telegram posts updates to /webhooks/telegram/<path unique to this bot>, with a secret header only
 //               Telegram and Skyfly know (stored as a hash). Anything else is refused.
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { encrypt, decrypt } from '../lib/secrets.js';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
 import { formatMoney } from '../lib/money.js';
 
 export class TelegramError extends Error {
@@ -70,13 +70,14 @@ export async function connectBot(pool, config, { businessId, userId, token }) {
   const { rows: [prev] } = await pool.query('SELECT bot_id, hook_path FROM telegram_connections WHERE business_id = $1', [businessId]);
   const path = prev?.bot_id === me.id ? prev.hook_path : randomBytes(24).toString('base64url');
   const hook = await setWebhook(config, t, path);
+  const credId = randomUUID(); // every saved token is a new credential record (the old one is revoked)
   await pool.query(
-    `INSERT INTO telegram_connections (business_id, token_enc, token_hint, bot_id, bot_username, bot_name, hook_path, hook_secret_hash, webhook_status, webhook_detail, status, last_error, verified_at, connected_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'verified', NULL, now(), $11)
-     ON CONFLICT (business_id) DO UPDATE SET token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, bot_id = EXCLUDED.bot_id, bot_username = EXCLUDED.bot_username,
+    `INSERT INTO telegram_connections (business_id, token_enc, token_hint, bot_id, bot_username, bot_name, hook_path, hook_secret_hash, webhook_status, webhook_detail, status, last_error, verified_at, connected_by, cred_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'verified', NULL, now(), $11, $12)
+     ON CONFLICT (business_id) DO UPDATE SET cred_id = EXCLUDED.cred_id, token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, bot_id = EXCLUDED.bot_id, bot_username = EXCLUDED.bot_username,
        bot_name = EXCLUDED.bot_name, hook_path = EXCLUDED.hook_path, hook_secret_hash = EXCLUDED.hook_secret_hash, webhook_status = EXCLUDED.webhook_status,
        webhook_detail = EXCLUDED.webhook_detail, status = 'verified', last_error = NULL, verified_at = now(), connected_by = EXCLUDED.connected_by, updated_at = now()`,
-    [businessId, encrypt(config.encryptionKey, t), `…${t.slice(-4)}`, me.id, me.username, String(me.first_name ?? '').slice(0, 100), path, hook.hook_secret_hash, hook.webhook_status, hook.webhook_detail, userId ?? null]);
+    [businessId, sealCredential(config, CREDENTIALS.telegram_bot_token, { business_id: businessId, cred_id: credId }, t), `…${t.slice(-4)}`, me.id, me.username, String(me.first_name ?? '').slice(0, 100), path, hook.hook_secret_hash, hook.webhook_status, hook.webhook_detail, userId ?? null, credId]);
   // A different bot: chats of the old bot cannot be reached any more.
   if (prev && prev.bot_id !== me.id) await pool.query("UPDATE telegram_chats SET status = 'removed', updated_at = now() WHERE business_id = $1", [businessId]);
   return { username: me.username, webhook: hook.webhook_status, webhookDetail: hook.webhook_detail };
@@ -93,7 +94,7 @@ export async function getConnection(pool, businessId) {
 async function tokenFor(pool, config, businessId) {
   const { rows: [c] } = await pool.query('SELECT * FROM telegram_connections WHERE business_id = $1', [businessId]);
   if (!c) throw new TelegramError('No Telegram bot is connected (Integrations → Telegram).', 409, 'not_connected');
-  try { return { c, token: decrypt(config.encryptionKey, c.token_enc) }; } catch { throw new TelegramError('The saved bot token can no longer be read; connect the bot again.', 409, 'needs_attention'); }
+  try { return { c, token: openCredential(config, CREDENTIALS.telegram_bot_token, c) }; } catch { throw new TelegramError('The saved bot token can no longer be read; connect the bot again.', 409, 'needs_attention'); }
 }
 const markAuthFailure = (pool, businessId, err) => pool.query("UPDATE telegram_connections SET status = 'error', last_error = $2, updated_at = now() WHERE business_id = $1", [businessId, err.message]);
 

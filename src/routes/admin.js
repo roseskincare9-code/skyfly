@@ -11,6 +11,7 @@ import { E2E_EMAIL_LIKE } from '../services/setup.js';
 import { setupChecklist } from '../services/onboarding.js';
 import { requireAuth, slugify } from '../lib/auth.js';
 import { verifyPassword } from '../lib/passwords.js';
+import { inventory as credentialInventory, run as runCredentialMigration, rollback as rollbackCredentials, finalize as finalizeCredentials, releaseQuarantined, MODES as CREDENTIAL_MODES } from '../services/credentialMigration.js';
 import { adminVerified, safeAdminNext, ADMIN_SESSION_HOURS, adminSessionRef, logAdminView, logAdminListView } from '../lib/adminSession.js';
 import { asyncHandler } from '../lib/http.js';
 import { tooMany, record, clear } from '../lib/authThrottle.js';
@@ -242,7 +243,7 @@ export function adminRoutes({ pool, config, load = null }) {
 
   // Super Admin list pages (businesses, registrations, subscriptions, payments, accounts, Super Admins, system): the
   // first view in a sign-in is recorded. Opening one business is recorded separately (logAdminView).
-  const LIST_PAGES = ['/admin', '/admin/payments', '/admin/subscriptions', '/admin/accounts', '/admin/admins', '/admin/system', '/admin/capacity', '/admin/infrastructure', '/admin/domains'];
+  const LIST_PAGES = ['/admin', '/admin/payments', '/admin/subscriptions', '/admin/accounts', '/admin/admins', '/admin/system', '/admin/capacity', '/admin/infrastructure', '/admin/domains', '/admin/credentials'];
   router.get(LIST_PAGES, asyncHandler(async (req, res, next) => {
     await logAdminListView(pool, req, req.path);
     next();
@@ -632,6 +633,32 @@ export function adminRoutes({ pool, config, load = null }) {
   router.get('/admin/capacity.json', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json(await capacity(Number(req.query.minutes) || 15));
+  }));
+  // ---- Credentials (W6, docs/credential-encryption.md): counts, formats and key IDs only. Never a credential,
+  // a ciphertext or a key. Changing runs (migrate, rollback, finalize, release) need the password again and are logged.
+  const credentialPage = async (req, res, { result = null, error = null, status = 200 } = {}) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(status).render('admin/credentials', { inv: await credentialInventory(pool, config), result, error, MODES: CREDENTIAL_MODES });
+  };
+  router.get('/admin/credentials', asyncHandler((req, res) => credentialPage(req, res)));
+  router.post('/admin/credentials/run', asyncHandler(async (req, res) => {
+    const mode = String(req.body.mode ?? '');
+    if (!CREDENTIAL_MODES.includes(mode) || mode === 'inventory') return credentialPage(req, res, { error: 'Choose what to run.', status: 400 });
+    if (!config.encryptionKey) return credentialPage(req, res, { error: 'SKYFLY_ENCRYPTION_KEY is not set on the server.', status: 409 });
+    const changes = ['migrate', 'rollback', 'finalize'].includes(mode);
+    if (changes && !(await confirmPassword(req))) return credentialPage(req, res, { error: 'Your password was not correct.', status: 403 });
+    const result = mode === 'rollback' ? await rollbackCredentials(pool, config)
+      : mode === 'finalize' ? await finalizeCredentials(pool, config)
+        : await runCredentialMigration(pool, config, { mode, reviewedBy: req.session.userId });
+    await audit(pool, req, { action: 'credentials.migration_run', details: { mode, counts: result.counts ?? null, reasons: result.reasons ?? null, blockers: result.blockers ?? null } });
+    return credentialPage(req, res, { result });
+  }));
+  router.post('/admin/credentials/release/:id', asyncHandler(async (req, res) => {
+    if (!(await confirmPassword(req))) return credentialPage(req, res, { error: 'Your password was not correct.', status: 403 });
+    const r = /^\d+$/.test(req.params.id) ? await releaseQuarantined(pool, req.params.id, req.session.userId) : null;
+    if (!r) return credentialPage(req, res, { error: 'Only a credential quarantined because it appears under more than one business can be released.', status: 400 });
+    await audit(pool, req, { action: 'credentials.quarantine_released', businessId: r.business_id, details: { spec: r.spec, rowKey: r.row_key, reason: r.reason } });
+    return credentialPage(req, res, { result: { mode: 'release', counts: { released: 1 } } });
   }));
   router.get('/admin/capacity', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'no-store');

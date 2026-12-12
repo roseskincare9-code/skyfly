@@ -11,6 +11,9 @@ export const TABLE_ORDER = [
   'sheet_connections', 'orders', 'order_items', 'order_status_history', 'payment_connections', 'payment_transactions', 'payment_webhook_events', 'stripe_link_webhooks', 'stripe_link_payments', 'subscription_payments', 'subscription_reminders', 'trial_reminders', 'cloudy_usage', 'ad_profiles', 'ad_connections', 'video_concepts', 'ad_creatives', 'video_jobs', 'ad_items', 'ad_messages', 'ad_analyses', 'ad_monitor_settings', 'ad_alerts', 'ad_action_log', 'wa_leads', 'ad_onboarding', 'business_onboarding', 'business_branding', 'ad_finance_allocations', 'ad_finance_templates', 'ad_finance_viewers', 'ad_builds', 'research_reports', 'audience_plans', 'campaign_strategies', 'cloudy_permissions', 'cloudy_activity', 'cloudy_tasks', 'wordpress_connections', 'wordpress_changes', 'telegram_connections', 'telegram_chats', 'telegram_messages', 'conversion_events', 'sheet_recoveries', 'checkout_sessions',
   'email_settings', 'email_contacts', 'email_templates', 'email_automations', 'email_automation_steps', 'email_messages',
   'platform_domains', 'platform_domain_reminders', 'infra_services', 'infra_service_reminders', 'infra_service_renewals', 'account_requests', 'backup_runs',
+  // W6: revoked credential record IDs (restored so they stay refused) and the credential migration's state (counts,
+  // reason codes and previous CIPHERTEXT only; the backup file itself is encrypted).
+  'credential_revocations', 'credential_migration',
   'audit_log',
 ];
 export const SKIPPED_TABLES = ['signup_test_links', 'user_devices', 'user_sessions', 'mobile_sessions', 'schema_migrations', 'password_resets', 'email_verifications', 'auth_attempts', 'admin_invites', 'payment_oauth_states', 'meta_oauth_states', 'meta_oauth_grants', 'worker_heartbeats', 'backup_restore_marks']; // sign-ins, migration bookkeeping, one-time links and short-lived sign-in attempt counts and a restore's own transaction mark are not data

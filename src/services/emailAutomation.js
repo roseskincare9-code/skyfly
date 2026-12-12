@@ -12,7 +12,7 @@ import { logExpiredTestLinks } from './signupTestLinks.js';
 import { remindTrialOwners } from './entitlements.js';
 import { runAdMonitoring } from './analyst.js';
 import { singleRunner, JOB_LOCKS } from '../lib/singleRunner.js';
-import { decrypt } from '../lib/secrets.js';
+import { CREDENTIALS, openCredential } from '../lib/credentials.js';
 import { formatMoney } from '../lib/money.js';
 import { STATUS_LABELS, PAYMENT_LABELS } from '../lib/statuses.js';
 import { sendEmail, renderEmail, SendError, PROVIDERS } from './emailProviders.js';
@@ -177,7 +177,7 @@ export const SAMPLE_VALUES = (business) => ({
 
 export function providerFor(settings, key, config) {
   if (!settings?.api_key_enc || !settings.from_email) return null;
-  return { provider: settings.provider, apiKey: decrypt(key, settings.api_key_enc), baseOverride: config.emailApiBase || null };
+  return { provider: settings.provider, apiKey: openCredential(key ?? config, CREDENTIALS.email_api_key, settings), baseOverride: config.emailApiBase || null };
 }
 
 const unsubscribeUrl = (config, token) => `${config.publicBaseUrl}/u/${token}`;

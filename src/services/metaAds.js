@@ -4,7 +4,8 @@
 // only server-side for that business, and never shown again. Reads are free. Writes: approved builds create
 // campaigns, ad sets and ads only as PAUSED (buildAccess); activation only through an authorised launch; the
 // action layer only pauses or sets a daily budget after approval (withAccount).
-import { encrypt, decrypt } from '../lib/secrets.js';
+import { randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
 
 export class MetaError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -48,23 +49,24 @@ export async function connectAccount(pool, config, { businessId, userId, token, 
   const pixels = await graph(config, token, `act_${act}/adspixels`, { params: { fields: 'id,name', limit: '25' } }).then((r) => r.data ?? []).catch(() => []);
   const page = (pageId && pages.find((p) => p.id === String(pageId))) || pages[0] || null;
   const pixel = pixels[0] || null;
-  const enc = encrypt(config.encryptionKey, token);
+  const credId = randomUUID(); // a new credential record each time a token is saved (the old one is revoked)
+  const enc = sealCredential(config, CREDENTIALS.meta_ad_token, { business_id: businessId, cred_id: credId }, token);
   // Adds the account (or refreshes it if already connected). The first account becomes the selected one.
   await pool.query(
     `INSERT INTO ad_connections (business_id, ad_account_id, ad_account_name, currency, account_status, page_id, page_name, pixel_id, pixel_name,
-                                 token_enc, token_hint, status, verified_at, last_error, connected_by, updated_at, selected)
+                                 token_enc, token_hint, status, verified_at, last_error, connected_by, updated_at, selected, cred_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'verified', now(), NULL, $12, now(),
-             NOT EXISTS (SELECT 1 FROM ad_connections WHERE business_id = $1 AND selected))
+             NOT EXISTS (SELECT 1 FROM ad_connections WHERE business_id = $1 AND selected), $13)
      ON CONFLICT (business_id, ad_account_id) DO UPDATE SET ad_account_name = EXCLUDED.ad_account_name, currency = EXCLUDED.currency,
        account_status = EXCLUDED.account_status,
        -- A Page / pixel the business chose is kept on reconnection (re-checked at every build).
        page_id = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.page_id ELSE ad_connections.page_id END,
        page_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.page_name ELSE ad_connections.page_name END,
        pixel_id = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_id ELSE ad_connections.pixel_id END,
-       pixel_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_name ELSE ad_connections.pixel_name END, token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, status = 'verified', verified_at = now(),
+       pixel_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_name ELSE ad_connections.pixel_name END, cred_id = EXCLUDED.cred_id, token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, status = 'verified', verified_at = now(),
        last_error = NULL, connected_by = EXCLUDED.connected_by, updated_at = now()`,
     [businessId, act, account.name ?? null, account.currency ?? null, account.account_status ?? null, page?.id ?? null, page?.name ?? null,
-      pixel?.id ?? null, pixel?.name ?? null, enc, `…${token.slice(-4)}`, userId]);
+      pixel?.id ?? null, pixel?.name ?? null, enc, `…${token.slice(-4)}`, userId, credId]);
   return { account: { id: act, name: account.name, currency: account.currency, status: account.account_status }, page, pixel, pages, pixels };
 }
 
@@ -115,7 +117,7 @@ export async function connectionFor(pool, businessId, adAccountId = null) {
   return c ?? null;
 }
 const tokenOf = (config, c) => {
-  try { if (config.encryptionKey) return decrypt(config.encryptionKey, c.token_enc); } catch { /* unreadable */ }
+  try { return openCredential(config, CREDENTIALS.meta_ad_token, c); } catch { /* unreadable, or not this business's record */ }
   throw new MetaError('The stored Meta token cannot be read (the server key changed or is missing): reconnect the ad account.', 409);
 };
 
