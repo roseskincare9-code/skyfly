@@ -734,7 +734,7 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   and Skyfly stores only account IDs. Not set up on the platform yet.
   **A business connecting its own Paystack account is not built.**
 
-### W6: business-bound credential encryption (12 Dec 2026): built and tested; not merged, not deployed
+### W6: business-bound credential encryption (12–13 Dec 2026): built, tested, deployment prepared; not merged, not deployed
 
 The owner did not accept W6 as a launch risk. Stored integration credentials are now sealed for their own business,
 place, provider, type and credential record (AES-256-GCM, per-business derived keys, authenticated data, key IDs,
@@ -743,9 +743,9 @@ revoked records refused by the database). Design, threat model, rollout and proc
 | Step | State |
 |---|---|
 | Implemented | Yes: PR #165 (branch `claude/w6-bound-encryption`), CI 1059/1059 |
-| Locally tested | Yes: `test/credentials.test.js` (15), `test/credential-binding.test.js` (11), mutation check (every one of 10 mutations caught), full suite |
+| Locally tested | Yes: `test/credentials.test.js` (15), `test/credential-binding.test.js` (12), mutation check (every one of 10 mutations caught), full suite. Deployment preparation (13 Dec): migrate refused while `SKYFLY_CREDENTIAL_WRITE=v1`; dry run reports each category (incl. Meta OAuth grants and the pre-012 backup copies), ownership and every would-be-quarantined record; the release before W6 (`70b1275`) passes its own suite on a schema with 093 except the 2 schema-inventory checks that name the 2 new tables |
 | Migration rehearsed | Synthetic data: passed. Restored copy of the latest production backup (stand-in secrets, production key not used): **passed** (restore-test run 48998586379: 3 stored credentials, all v1, none shared; crash, concurrent resume, verify, exact rollback, finalize; row counts unchanged) |
-| Merged / deployed | **No**: needs the owner's approval |
+| Merged / deployed | **No**: deployment prepared (docs/credential-encryption.md §11); waiting for the owner's confirmation, the Render setting `SKYFLY_CREDENTIAL_WRITE=v1` and the offline key copy |
 | Production credentials migrated | **No**: needs the owner's approval; the plan is in the PR and the doc |
 | Production security independently verified | **No** |
 

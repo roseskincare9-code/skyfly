@@ -355,6 +355,70 @@ test('quarantine: a credential found under two businesses, or one that can\'t be
   assert.equal((await finalize(pool, { ...config, credentials: { ...config.credentials, legacyRead: false } })).done, false);
 });
 
+test('rollout step 1: the read-only dry run reports Meta OAuth grants and the pre-012 backup copies by category and owner; migrate is refused while new values are written as v1', async () => {
+  const userA = (await pool.query("SELECT id FROM users WHERE email = 'ada@w6.test'")).rows[0].id;
+  const grantPlain = `EAAG-oauth-${randomBytes(12).toString('hex')}`;
+  const grantStored = encryptV1(KEY, grantPlain);
+  const { rows: [grant] } = await pool.query("INSERT INTO meta_oauth_grants (business_id, user_id, token_enc, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour') RETURNING id", [A, userA, grantStored]);
+  // Backup rows have no foreign key: one belongs to Business A, one to a business that no longer exists, and one
+  // under Business B holds the very same ciphertext as that orphan (so its ownership is uncertain too).
+  const backupPlain = [`EAAB-backup-own-${randomBytes(8).toString('hex')}`, `EAAB-backup-orphan-${randomBytes(8).toString('hex')}`];
+  const backupStored = backupPlain.map((v) => encryptV1(KEY, v));
+  // (The backup schema is not emptied between test runs, so these rows are removed in a finally block.)
+  await pool.query('DELETE FROM backup_before_012.pixel_settings WHERE id IN (900001, 900002, 900003)');
+  await pool.query("INSERT INTO backup_before_012.pixel_settings (id, business_id, provider, access_token_enc) VALUES (900001, $1, 'meta', $2), (900002, 999999, 'meta', $3), (900003, $4, 'meta', $3)", [A, ...backupStored, B]);
+  try {
+  const snapshot = async () => JSON.stringify((await pool.query(`SELECT (SELECT json_agg(t ORDER BY id) FROM meta_oauth_grants t) AS g,
+    (SELECT json_agg(t ORDER BY id) FROM backup_before_012.pixel_settings t) AS b, (SELECT json_agg(t ORDER BY id) FROM credential_migration t) AS m,
+    (SELECT json_agg(t ORDER BY t::text) FROM telegram_connections t) AS tg, (SELECT json_agg(t ORDER BY t::text) FROM email_settings t) AS em`)).rows[0]);
+  const untouched = await snapshot();
+
+  // The first production step: new values still written as v1. The dry run reads only; migrate is refused.
+  const step1 = { ...config, credentials: { ...config.credentials, write: 'v1' } };
+  const dry = await run(pool, step1, { mode: 'dry-run' });
+  const place = (n) => dry.places.find((p) => p.name === n);
+  const g = place('meta_oauth_token');
+  assert.deepEqual([g.present, g.total, g.formats, g.ownership, g.actions], [true, 1, { v1: 1 }, { owned: 1 }, { upgrade: 1 }]);
+  const bk = place('legacy_pixel_token_backup_012');
+  assert.deepEqual([bk.present, bk.retired, bk.total, bk.formats, bk.ownership, bk.actions], [true, true, 3, { v1: 3 }, { owned: 2, no_business: 1 }, { upgrade: 1, quarantine: 2 }]);
+  assert.deepEqual(dry.quarantine.filter((q) => q.spec === 'legacy_pixel_token_backup_012'),
+    [{ spec: 'legacy_pixel_token_backup_012', table: 'backup_before_012.pixel_settings', row_key: '900002', business_id: '999999', ownership: 'no_business', format: 'v1', reason: 'no_business' },
+      { spec: 'legacy_pixel_token_backup_012', table: 'backup_before_012.pixel_settings', row_key: '900003', business_id: String(B), ownership: 'owned', format: 'v1', reason: 'shared_ciphertext' }]);
+  assert.equal(place('google_service_account').platform, true);
+  // Every value is counted once: the categories, the ownership and the plan all add up to the same total.
+  assert.equal(dry.places.reduce((a, p) => a + p.total, 0), dry.counts.values);
+  assert.equal(Object.values(dry.ownership).reduce((a, n) => a + n, 0), dry.counts.values);
+  assert.equal(dry.quarantine.length, dry.counts.quarantine);
+  assert.deepEqual(dry.migrate_blockers, ['write_format_v1']);
+  const out = JSON.stringify(dry);
+  for (const v of [grantPlain, grantStored, ...backupPlain, ...backupStored, ...allSecrets(), KEY.toString('base64')]) assert.ok(!out.includes(v), 'no credential, ciphertext or key in the dry run');
+  assert.equal((await run(pool, step1, { mode: 'verify' })).mode, 'verify');
+  const refused = await run(pool, step1, { mode: 'migrate' });
+  assert.deepEqual(refused, { mode: 'migrate', done: false, blockers: ['write_format_v1'] });
+  assert.equal(await snapshot(), untouched, 'dry run, verify and the refused migrate changed nothing');
+
+  // The Super Admin page shows the same detail (no password needed for a dry run) and no value.
+  const page = await admin.get('/admin/credentials').expect(200);
+  const _csrf = page.text.match(/name="_csrf" value="([^"]+)"/)[1];
+  const shown = await admin.post('/admin/credentials/run').type('form').send({ _csrf, mode: 'dry-run' }).expect(200);
+  assert.match(shown.text, /data-dry-run-places/); assert.match(shown.text, /data-place="meta_oauth_token" data-total="1"/);
+  assert.match(shown.text, /data-place="legacy_pixel_token_backup_012" data-total="3"/); assert.match(shown.text, /<td>900002<\/td><td>999999<\/td><td>no business<\/td>/);
+  for (const v of [grantPlain, grantStored, ...backupPlain, ...backupStored]) assert.ok(!shown.text.includes(v));
+  assert.equal(await snapshot(), untouched);
+
+  // Once v2 writing is switched on, migrate seals the grant and the owned backup copy, and leaves the orphan quarantined.
+  const r = await run(pool, config, { mode: 'migrate' });
+  assert.equal(r.counts.failed, 0);
+  assert.equal(openCredential(config, CREDENTIALS.meta_oauth_token, await row('meta_oauth_grants', 'id = $1', [grant.id])), grantPlain);
+  assert.equal(openCredential(config, CREDENTIALS.legacy_pixel_token_backup_012, await row('backup_before_012.pixel_settings', 'id = 900001', [])), backupPlain[0]);
+  for (const id of [900002, 900003]) assert.equal((await row('backup_before_012.pixel_settings', 'id = $1', [id])).access_token_enc, backupStored[1], 'the orphan and its copy are left exactly as they were');
+  } finally {
+    await pool.query('DELETE FROM meta_oauth_grants WHERE id = $1', [grant.id]);
+    await pool.query('DELETE FROM backup_before_012.pixel_settings WHERE id IN (900001, 900002, 900003)');
+    await pool.query("DELETE FROM credential_migration WHERE spec IN ('meta_oauth_token', 'legacy_pixel_token_backup_012')");
+  }
+});
+
 test('21: several migration runs at once never process the same credential twice and all finish consistent', async () => {
   // Clean state: every business re-saves its own credentials, then everything is put back to v1.
   await pool.query('DELETE FROM credential_migration');

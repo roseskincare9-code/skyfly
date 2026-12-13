@@ -9,7 +9,7 @@ the design, the migration, and the operating procedure for the fix.
 | Step | State |
 |---|---|
 | Implemented | Yes (PR #165, branch `claude/w6-bound-encryption`) |
-| Locally tested | Yes: unit, integration and mutation tests (below), full suite |
+| Locally tested | Yes: unit, integration and mutation tests (below), full suite; compatibility of 093 with the release before W6 (§11) |
 | Migration rehearsed | Yes: synthetic data, and a restored copy of the latest production backup with stand-in secrets (restore-test run 48998586379, passed). See "Rehearsal" |
 | Merged | **No**: needs the owner's approval |
 | Deployed | **No** |
@@ -153,8 +153,14 @@ with the same migration machinery.
 
 Platform admin → **Credentials** (or `scripts/credential-migration.mjs` against a restored copy). Modes:
 
-- `dry-run`, `verify`: read-only. Dry run counts what migrate would do; verify decrypts every v2 value in its own
-  context.
+- `dry-run`, `verify`: read-only. Dry run counts what migrate would do, and lists, per credential place (category):
+  the number of values, their formats, their ownership (owned by an existing business, by no existing business, or
+  platform), what migrate would do with them, and how many are shared between businesses; then every record it would
+  quarantine (credential, row, business on the row, format, reason). Identifiers and reason codes only, never a value.
+  Verify decrypts every v2 value in its own context.
+- `migrate` is **refused, changing nothing, while new credentials are still written as v1**
+  (`SKYFLY_CREDENTIAL_WRITE=v1`, rollout step 1): that step exists so the release before W6 can still read everything.
+  Migrating needs the separate, deliberate step 3.
 - `migrate` (password again, logged): for each value that is not v2 under the current key, in its own transaction:
   lock the row (`FOR UPDATE SKIP LOCKED`), decrypt (v1, plain, or an older key), seal v2 for the row's own business and
   record, decrypt the new value and compare, write it with a compare-and-swap (only if the stored value is still the
@@ -171,7 +177,8 @@ Rules:
 - **Ownership:** the owner is the business recorded on the credential's row. **Quarantined, never assigned:** the same
   ciphertext or the same secret under more than one business (`shared_ciphertext`, `shared_secret`), a row whose
   business is gone (`no_business`), a value that can't be decrypted (`undecryptable`, `unknown_key`,
-  `unknown_format`), a v2 value that fails its own context. Quarantined rows are left exactly as they are. A Super
+  `unknown_format`), a v2 value that fails its own context. A value under a business that no longer exists still
+  counts in the duplicate checks, so a live business holding the same value is quarantined too. Quarantined rows are left exactly as they are. A Super
   Admin may *release* a shared one after checking with the businesses; it is then sealed for the business on its row
   only. An undecryptable one must be entered again by its business.
 - **No plaintext anywhere:** plaintext exists only in memory, one credential at a time. Migration records hold status,
@@ -189,7 +196,7 @@ rollout keeps a working way back at every step:
 | Step | What happens | Way back |
 |---|---|---|
 | 0. Before deploying | Owner sets `SKYFLY_CREDENTIAL_WRITE=v1` in Render (new saves stay v1) and confirms an offline copy of `SKYFLY_ENCRYPTION_KEY`; a fresh backup is taken | nothing changed |
-| 1. Deploy W6 | 093 applied; reads v1 and v2; writes v1 | redeploy the previous release: every value is still v1 |
+| 1. Deploy W6 | 093 applied; reads v1 and v2; writes v1; migrate is refused | redeploy the previous release: every value is still v1 |
 | 2. Read-only checks | Platform admin → Credentials: dry run and verify, counts reported to the owner | same as 1 |
 | 3. Switch writes to v2, migrate | Owner removes `SKYFLY_CREDENTIAL_WRITE`; Super Admin runs migrate; verify; integrations checked | set `SKYFLY_CREDENTIAL_WRITE=v1`, run rollback (exact restore; then 0 v2 values), then the previous release can be redeployed |
 | 4. Observe (at least 14 days) | everything v2; quarantined items resolved with their businesses | as step 3 |
@@ -238,6 +245,7 @@ migrated again). The release before W6 can't restore a backup that contains v2 v
 | 20 | revoked credentials not reusable | `test/credential-binding.test.js` |
 | 21 | concurrent migration runs | `test/credential-binding.test.js` |
 | 22 | recovery of a failed migration, rollback, finalize | `test/credential-binding.test.js` |
+| rollout step 1 | read-only dry run covers Meta OAuth grants and the pre-012 backup copies (owned, orphaned, and a copy of the orphan), by category and owner, with the quarantine list and no value; verify and dry run change nothing; migrate refused while writing v1 | `test/credential-binding.test.js` |
 
 **The tests fail when the binding is removed:** `node scripts/credential-mutation-check.mjs --db` removes, in a
 temporary copy, each part of the binding in turn (business, record, provider, type, place, all authenticated data, the
@@ -271,3 +279,58 @@ verify in step 2 of the rollout.
    re-check, a Stripe Payment Links test event, a Media Buyer overview, a pixel test event, a sheet check.
 3. The audit log holds `credentials.migration_run` entries with counts only.
 4. Deploy check (`verify-deploy.yml`): healthz 200, no 5xx, migrations 0 pending.
+
+## 11. Deployment preparation (rollout steps 0–2)
+
+Only steps 0–2 are prepared here. Steps 3–6 (switching writes to v2, migrate, closing v1) each need the owner's
+separate approval.
+
+**Migration 093 is additive and compatible with the release before W6.** It adds a `cred_id` column (filled by its
+own default) to the 8 live credential tables, the tables `credential_revocations` and `credential_migration`, and a
+trigger that only refuses re-using a *revoked* `cred_id` and records deletions. It changes, moves or deletes no
+existing column or value; no credential column is touched. Proof: the release before W6 (`70b1275`) was tested on a
+schema that includes 093 (see "Compatibility test" below).
+
+**Nothing is migrated by the deployment.** `npm run migrate` applies 093 only. Nothing calls the credential migration on
+start-up or on a schedule; it runs only when a Super Admin runs it (password needed), and while
+`SKYFLY_CREDENTIAL_WRITE=v1` is set, migrate is refused and changes nothing (tested).
+
+**Render configuration of the `skyfly` service before the merge (owner, in the Render dashboard):**
+
+| Setting | Required value | Why |
+|---|---|---|
+| `SKYFLY_ENCRYPTION_KEY` | unchanged (already set) | the same key reads every stored v1 value and derives the v2 keys |
+| `SKYFLY_CREDENTIAL_WRITE` | **`v1`** (new setting) | new saves stay in the old format, so the previous release can always be redeployed; migrate is refused |
+| `SKYFLY_LEGACY_CREDENTIALS` | **not set** (default: on) | v1 values must keep being read |
+| `SKYFLY_ENCRYPTION_KEYS_PREVIOUS` | **not set** | no key rotation in this rollout |
+| Pre-deploy command | `npm run migrate` (unchanged) | applies 093 |
+
+The deploy check (`verify-deploy.yml`) reports whether each of these names is set (never a value). Platform admin →
+Credentials shows "New credentials are written as: v1" once W6 is live.
+
+**Offline copy of `SKYFLY_ENCRYPTION_KEY` (owner):** before the merge, the owner copies the value from Render into a
+password manager or other secure offline store under their own control, labelled with the date. Never into chat, email,
+GitHub, documentation or screenshots. Without this key no stored credential and no v2 value can be decrypted (businesses
+would have to enter them all again), and a restore from backup can't read them. After deployment, the owner notes next
+to the copy the "Current key ID" shown on Platform admin → Credentials: a later restore can check that the copy is the
+right key without revealing it.
+
+**The first production operation is read-only:** Platform admin → Credentials → Dry run, then Verify (no password,
+nothing written; each run is in the audit log with counts only). The dry run reports, for every credential place
+including `meta_oauth_grants` (Meta OAuth grants) and `backup_before_012.pixel_settings` (the pre-012 backup copies):
+the number of values, their formats, their ownership (existing business, no existing business, platform), what migrate
+would do, how many are shared between businesses, and each record that would be quarantined (credential, row,
+business, format, reason). No value, ciphertext or key is shown.
+
+**Compatibility test (13 Dec):** the full test suite of the release before W6 (`70b1275`), run on a schema with 093
+applied: 1031 of 1033 passed. The 2 that failed are the schema-inventory checks ("every data table is in the backup",
+"every table is classified"), and both only report the two new tables `credential_migration` and
+`credential_revocations` as unknown to the old release. No behaviour of the old release changed. Consequence if the
+previous release is ever redeployed: its backups leave out those two tables (in steps 0–2 they hold no credential
+data; the stored credentials themselves stay in their own tables and are backed up as before).
+
+**Rehearsal of the new dry run (13 Dec, local synthetic copy):** 73 values including a Meta OAuth grant and three
+pre-012 backup copies (one owned, one whose business no longer exists, one under another business holding the
+orphan's same ciphertext): dry run 69 to upgrade and 4 to quarantine (3 shared copies, 1 without a business); the
+categories, ownership and plan added up; migrate refused while writing v1; then the full rehearsal (crash, resume,
+verify, exact rollback, migrate again) passed with every table's row count unchanged.

@@ -76,7 +76,9 @@ if (process.env.RENDER_API_KEY) {
           // AI Media Buyer: ChatGPT performance analyst (OpenAI) and Cloudy (Anthropic).
           'OPENAI_API_KEY', 'OPENAI_MODEL', 'ANTHROPIC_API_KEY', 'CLAUDE_ANALYSIS_MODEL',
           // Facebook Login (Meta OAuth) for connecting ad accounts: Skyfly's own Meta app.
-          'META_APP_ID', 'META_APP_SECRET'];
+          'META_APP_ID', 'META_APP_SECRET',
+          // Credential encryption (W6, docs/credential-encryption.md): rollout switches and key rotation (names only).
+          'SKYFLY_CREDENTIAL_WRITE', 'SKYFLY_LEGACY_CREDENTIALS', 'SKYFLY_ENCRYPTION_KEYS_PREVIOUS'];
         report(null, 'Render: optional settings on the service itself (names only)', opt.map((k) => `${k}: ${names.has(k) ? 'set' : 'not set'}`).join('; '));
         try {
           const sf = (await render(`/services/${svc.id}/secret-files?limit=50`)).map((f) => f.secretFile ?? f);

@@ -650,7 +650,7 @@ export function adminRoutes({ pool, config, load = null }) {
     const result = mode === 'rollback' ? await rollbackCredentials(pool, config)
       : mode === 'finalize' ? await finalizeCredentials(pool, config)
         : await runCredentialMigration(pool, config, { mode, reviewedBy: req.session.userId });
-    await audit(pool, req, { action: 'credentials.migration_run', details: { mode, counts: result.counts ?? null, reasons: result.reasons ?? null, blockers: result.blockers ?? null } });
+    await audit(pool, req, { action: 'credentials.migration_run', details: { mode, counts: result.counts ?? null, reasons: result.reasons ?? null, blockers: result.blockers ?? null, ownership: result.ownership ?? null, quarantine: result.quarantine?.map((q) => ({ spec: q.spec, row: q.row_key, business: q.business_id, reason: q.reason })) ?? null } });
     return credentialPage(req, res, { result });
   }));
   router.post('/admin/credentials/release/:id', asyncHandler(async (req, res) => {

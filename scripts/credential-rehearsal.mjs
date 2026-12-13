@@ -49,7 +49,8 @@ try {
   }
 
   // 1. Production's stored formats (counts only), and copies of one stored value under different businesses.
-  const formats = {}; const owners = new Map(); const rowsOf = new Map();
+  const formats = {}; const owners = new Map(); const rowsOf = new Map(); const orphans = [];
+  const liveBusinesses = new Set((await pool.query('SELECT id FROM businesses')).rows.map((b) => String(b.id)));
   for (const [name, s] of Object.entries(CREDENTIALS)) {
     if (!(await present(s.table))) continue;
     const { rows } = await pool.query(`SELECT business_id, ${s.column} AS v FROM ${s.table} WHERE ${s.column} IS NOT NULL`);
@@ -58,6 +59,7 @@ try {
       const h = createHash('sha256').update(String(r.v)).digest('hex');
       if (!owners.has(h)) owners.set(h, new Set()); owners.get(h).add(String(r.business_id));
       rowsOf.set(h, (rowsOf.get(h) ?? 0) + 1);
+      if (!liveBusinesses.has(String(r.business_id))) orphans.push(h);
     }
     out[`stored_${name}`] = rows.length;
   }
@@ -86,8 +88,11 @@ try {
   if (g?.v) { await pool.query("UPDATE platform_settings SET value = jsonb_set(value, '{enc}', to_jsonb($1::text)) WHERE key = 'google_service_account'", [replace(g.v)]); replaced += 1; }
   out.stand_ins = replaced;
   check(replaced > 0, 'the copy holds no stored credentials: nothing was rehearsed');
-  // Rows holding a value that also appears under another business: the migration must quarantine exactly these.
-  const shared = [...owners.entries()].filter(([, set]) => set.size > 1).reduce((a, [h]) => a + rowsOf.get(h), 0);
+  // Rows holding a value that also appears under another business, and rows whose business no longer exists: the
+  // migration must quarantine exactly these.
+  const sharedHashes = new Set([...owners.entries()].filter(([, set]) => set.size > 1).map(([h]) => h));
+  const shared = [...sharedHashes].reduce((a, h) => a + rowsOf.get(h), 0) + orphans.filter((h) => !sharedHashes.has(h)).length;
+  out.rows_without_existing_business = orphans.length;
   out.rows_expected_in_quarantine = shared;
 
   const snapshot = async () => {
@@ -107,7 +112,20 @@ try {
   const inv0 = await inventory(pool, config);
   const dry = await run(pool, config, { mode: 'dry-run' });
   out.dry_run = dry.counts;
+  // The same detail the production dry run shows (identifiers and reason codes only).
+  out.dry_run_detail = {
+    ownership: dry.ownership, formats: dry.formats, reasons: dry.reasons,
+    places: dry.places.filter((p) => p.total).map((p) => ({ name: p.name, total: p.total, formats: p.formats, ownership: p.ownership, actions: p.actions, shared: p.shared })),
+    places_empty: dry.places.filter((p) => p.present && !p.total).map((p) => p.name),
+    places_not_present: dry.places.filter((p) => !p.present).map((p) => p.name),
+    quarantine: dry.quarantine.map((q) => ({ spec: q.spec, row: q.row_key, business: q.business_id, reason: q.reason })),
+  };
+  check(dry.places.reduce((a, p) => a + p.total, 0) === dry.counts.values, 'the dry run categories do not add up');
   check((await inventory(pool, config)).totals.v1 === inv0.totals.v1, 'dry run changed something');
+  // Rollout step 1 (new values still written as v1): migrate is refused and changes nothing.
+  const step1 = await run(pool, { ...config, credentials: { ...config.credentials, write: 'v1' } }, { mode: 'migrate' });
+  out.migrate_while_writing_v1 = step1.blockers ?? 'NOT REFUSED';
+  check(step1.done === false && (await snapshot()) === standInSnapshot, 'migrate was not refused while writing v1');
 
   // 4. A crash part-way (the 2nd credential fails), then 3 runs at once to finish.
   let n = 0;
@@ -119,7 +137,7 @@ try {
   out.after_migrate = inv1.totals;
   check(inv1.totals.v1 + inv1.totals.plain === inv1.quarantined.filter((q) => q.status === 'quarantined').length, 'values left unmigrated that are not quarantined');
   check(inv1.quarantined.filter((q) => q.status === 'failed').length === 0, 'failed records left after resuming');
-  check(inv1.quarantined.length === shared, `quarantined ${inv1.quarantined.length}, expected ${shared} (stored values shared between businesses)`);
+  check(inv1.quarantined.length === shared, `quarantined ${inv1.quarantined.length}, expected ${shared} (stored values shared between businesses, or without an existing business)`);
   const twice = (await pool.query("SELECT count(*)::int AS n FROM credential_migration WHERE status = 'migrated' AND attempts > 2")).rows[0].n;
   check(twice === 0, 'a credential was processed more than once after the crash');
   const verify = await run(pool, config, { mode: 'verify' });

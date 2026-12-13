@@ -73,13 +73,21 @@ async function analyse(db, config) {
   for (const src of sources()) {
     for (const row of await rowsOf(db, src)) {
       const stored = String(src.read(row));
-      const item = { src, rowKey: String(row[src.pk]), owner: ownerOf(src, row), stored, format: formatOf(stored), action: null, reason: null };
+      const ownership = src.platform ? 'platform' : live.has(String(row.business_id)) ? 'owned' : 'no_business';
+      const item = { src, rowKey: String(row[src.pk]), owner: ownerOf(src, row), ownership, stored, format: formatOf(stored), action: null, reason: null };
       items.push(item);
       if (isCurrent(config, stored)) {
         try { open(config, src, row, stored); item.action = 'current'; } catch (err) { item.action = 'quarantine'; item.reason = err instanceof CredentialError ? `v2_${err.code}` : 'v2_rejected'; }
         continue;
       }
-      if (!src.platform && !live.has(String(row.business_id))) { item.action = 'quarantine'; item.reason = 'no_business'; continue; }
+      if (ownership === 'no_business') {
+        // Quarantined; still counted in the duplicate checks, so a live business holding the same value is not
+        // migrated without review either.
+        item.action = 'quarantine'; item.reason = 'no_business';
+        note(byCipher, createHash('sha256').update(stored).digest('hex'), row.business_id);
+        try { const p = open(config, src, row, stored); if (p) note(bySecret, createHmac('sha256', runKey).update(p).digest('hex'), row.business_id); } catch { /* unreadable: the ciphertext check still applies */ }
+        continue;
+      }
       let plaintext;
       try {
         plaintext = item.format === 'plain' ? stored.slice(6) : open(config, src, row, stored);
@@ -173,6 +181,32 @@ async function hasOldValue(db, spec, rowKey) {
 
 const tally = (list, key) => list.reduce((acc, x) => { acc[x[key]] = (acc[x[key]] ?? 0) + 1; return acc; }, {});
 
+// The dry run's detail, for the person deciding whether to migrate: per credential place, how many values, in
+// which format, whose they are (owned by a business that exists, by no existing business, or platform), and what
+// the migration would do; plus each record it would quarantine. Identifiers and reason codes only, never a value.
+async function describe(db, items) {
+  const places = [];
+  for (const src of sources()) {
+    const mine = items.filter((i) => i.src.name === src.name);
+    places.push({
+      name: src.name, table: src.table, column: src.spec.column, present: await exists(db, src.table),
+      retired: Boolean(src.spec.retired), platform: src.platform, total: mine.length,
+      formats: tally(mine, 'format'), ownership: tally(mine, 'ownership'), actions: tally(mine, 'action'),
+      shared: mine.filter((i) => SHARED.has(i.reason)).length,
+    });
+  }
+  const quarantine = items.filter((i) => i.action === 'quarantine')
+    .map((i) => ({ spec: i.src.name, table: i.src.table, row_key: i.rowKey, business_id: i.src.platform || i.owner == null ? null : String(i.owner), ownership: i.ownership, format: i.format, reason: i.reason }));
+  return { places, quarantine };
+}
+
+// Migrate is refused while new credentials are still written in the old format (SKYFLY_CREDENTIAL_WRITE=v1, the
+// first rollout step): that step exists so that the release before W6 can still read everything, and a migration
+// would defeat it. Switching to v2 writing is a separate, deliberate step (docs/credential-encryption.md, "Rollout").
+export function migrateBlockers(config) {
+  return writeFormat(config) === 'v1' ? ['write_format_v1'] : [];
+}
+
 // Counts only: per credential place, how many values are in each format, and the migration's records.
 export async function inventory(pool, config) {
   const places = [];
@@ -209,6 +243,7 @@ export async function inventory(pool, config) {
 // uncertain ones. verify: decrypt every current value in its own context (read-only).
 export async function run(pool, config, { mode = 'dry-run', reviewedBy = null, hooks = null } = {}) {
   if (!config?.encryptionKey && !Buffer.isBuffer(config)) throw new CredentialError('no_key');
+  if (mode === 'migrate' && migrateBlockers(config).length) return { mode, done: false, blockers: migrateBlockers(config) };
   if (mode === 'verify') {
     const items = await analyse(pool, config);
     const current = items.filter((i) => i.action === 'current').length;
@@ -216,10 +251,12 @@ export async function run(pool, config, { mode = 'dry-run', reviewedBy = null, h
     return { mode, counts: { values: items.length, verified: current, failed: badCurrent, not_current: items.length - current - badCurrent } };
   }
   const items = await analyse(pool, config);
-  const plan = { values: items.length, current: 0, upgrade: 0, quarantine: 0, ...{} };
+  const plan = { values: items.length, current: 0, upgrade: 0, quarantine: 0 };
   for (const i of items) plan[i.action] += 1;
   const reasons = tally(items.filter((i) => i.action !== 'current'), 'reason');
-  if (mode === 'dry-run') return { mode, counts: plan, reasons };
+  if (mode === 'dry-run') {
+    return { mode, counts: plan, reasons, ownership: tally(items, 'ownership'), formats: tally(items, 'format'), ...(await describe(pool, items)), migrate_blockers: migrateBlockers(config) };
+  }
   if (mode !== 'migrate') throw new Error(`Unknown mode ${mode}`);
   const outcome = { migrated: 0, current: 0, quarantined: 0, failed: 0, busy: 0, changed: 0, gone: 0 };
   for (const item of items) {
