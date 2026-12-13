@@ -334,3 +334,11 @@ pre-012 backup copies (one owned, one whose business no longer exists, one under
 orphan's same ciphertext): dry run 69 to upgrade and 4 to quarantine (3 shared copies, 1 without a business); the
 categories, ownership and plan added up; migrate refused while writing v1; then the full rehearsal (crash, resume,
 verify, exact rollback, migrate again) passed with every table's row count unchanged.
+
+**Rehearsal on the latest production backup with the new dry run (13 Dec, restore-test run 49077145534, backup run
+49000490024 of 12 Dec 16:55 UTC):** 89 tables, 4,315 rows; 3 stored credentials, all v1. Dry run: `sheet_api_url` 2
+(owned by an existing business, would upgrade), `google_service_account` 1 (platform, would upgrade); every other place
+present and empty, including `backup_before_012.pixel_settings`; `meta_oauth_grants` empty in the backup (30-minute
+grants); 0 shared, 0 without a business, 0 would be quarantined. Migrate while writing v1: refused. Crash, concurrent
+resume, verify 3/3, exact rollback 3/3, migrate again, finalize: passed; row counts unchanged. Production can differ
+from this backup by what was saved since; the production dry run is the authoritative count.
