@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { setup, resetDatabase, csrfToken, signUp, ORIGIN } from './helpers.js';
 import { seedLarose } from '../src/scripts/seed-larose.js';
-import { decrypt } from '../src/lib/secrets.js';
+import { CREDENTIALS, openCredential } from '../src/lib/credentials.js';
 
 // Fake Meta Graph API and TikTok Events API that record what Skyfly sends.
 const calls = [];
@@ -112,7 +112,11 @@ describe('pixel settings', () => {
     for (const r of rows) {
       assert.ok(!JSON.stringify(r).includes(META_TOKEN) && !JSON.stringify(r).includes(TIKTOK_TOKEN), 'no plaintext token in DB');
     }
-    assert.equal(decrypt(encryptionKey, rows[0].access_token_enc), META_TOKEN);
+    // Sealed for this business, this platform and this tracking ID's own credential record only.
+    assert.ok(rows[0].access_token_enc.startsWith('v2.'));
+    assert.equal(openCredential({ encryptionKey }, CREDENTIALS.tracking_access_token, rows[0]), META_TOKEN);
+    assert.equal(openCredential({ encryptionKey }, CREDENTIALS.tracking_access_token, rows[1]), TIKTOK_TOKEN);
+    assert.throws(() => openCredential({ encryptionKey }, CREDENTIALS.tracking_access_token, { ...rows[1], access_token_enc: rows[0].access_token_enc }), /can't be used/);
     ids.meta = await idOf('meta', '123456789012345');
     ids.tiktok = await idOf('tiktok', 'C4ABCDEFGH1234567890');
     for (const path of ['', `/${ids.meta}/edit`, `/${ids.meta}/verify`, `/${ids.meta}/remove`]) {
@@ -123,8 +127,9 @@ describe('pixel settings', () => {
 
     // Saving again with a blank token keeps the stored one.
     await edit(ids.meta, { name: 'Main Meta', enabled: 'on', pixel_id: '123456789012345', events: ['PageView', 'Lead'], server_purchase: 'on', test_event_code: 'TEST123' }).expect(302);
-    const { rows: [meta] } = await pool.query("SELECT access_token_enc, events FROM tracking_pixels WHERE platform = 'meta'");
-    assert.equal(decrypt(encryptionKey, meta.access_token_enc), META_TOKEN);
+    const { rows: [meta] } = await pool.query("SELECT business_id, platform, cred_id, access_token_enc, events FROM tracking_pixels WHERE platform = 'meta'");
+    assert.equal(meta.cred_id, rows[0].cred_id, 'a kept token keeps its credential record');
+    assert.equal(openCredential({ encryptionKey }, CREDENTIALS.tracking_access_token, meta), META_TOKEN);
     assert.deepEqual(meta.events, ['PageView', 'Lead']);
     const audit = await pool.query("SELECT details FROM audit_log WHERE action LIKE 'tracking.%'");
     assert.ok(!JSON.stringify(audit.rows).includes(META_TOKEN), 'tokens never in the audit log');

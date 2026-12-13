@@ -2,6 +2,7 @@
 // so a misconfigured deploy never starts half-working.
 import { readdirSync, readFileSync } from 'node:fs';
 import { parseKey } from './lib/secrets.js';
+import { setCredentialDefaults } from './lib/credentials.js';
 import { readServiceAccount } from './services/googleSheetsApi.js';
 
 function required(name) {
@@ -14,6 +15,19 @@ function required(name) {
 
 function list(name) {
   return (process.env[name] || '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+}
+
+// SKYFLY_ENCRYPTION_KEYS_PREVIOUS: older keys (comma-separated, base64), only to read values during a key rotation.
+// SKYFLY_LEGACY_CREDENTIALS=off: refuse unbound v1 values (set once the migration is verified; also refused after
+//   LEGACY_READ_DEADLINE whatever this says).
+// SKYFLY_CREDENTIAL_WRITE=v1: write the old format; only for the first rollout step (rollback safety).
+export function credentialOptions(env = process.env) {
+  const previousKeys = String(env.SKYFLY_ENCRYPTION_KEYS_PREVIOUS ?? '').split(',').map((v) => v.trim()).filter(Boolean).map((v) => {
+    try { return parseKey(v); } catch { throw new Error('SKYFLY_ENCRYPTION_KEYS_PREVIOUS must list 32-byte base64 keys, separated by commas'); }
+  });
+  const legacy = String(env.SKYFLY_LEGACY_CREDENTIALS ?? 'on').trim().toLowerCase();
+  const write = String(env.SKYFLY_CREDENTIAL_WRITE ?? 'v2').trim().toLowerCase();
+  return { previousKeys, legacyRead: !['off', 'no', 'false', '0'].includes(legacy), write: write === 'v1' ? 'v1' : 'v2' };
 }
 
 export function loadConfig() {
@@ -41,6 +55,7 @@ export function loadConfig() {
     throw new Error('PAGES_BASE_URL must use a different hostname from PUBLIC_BASE_URL');
   }
 
+  setCredentialDefaults(credentialOptions());
   return {
     env,
     isProduction,
@@ -98,6 +113,9 @@ export function loadConfig() {
     renderHost: process.env.RENDER_EXTERNAL_HOSTNAME || null,
     // Encrypts pixel access tokens at rest. Without it, server-side Purchase events are unavailable.
     encryptionKey: parseKey(process.env.SKYFLY_ENCRYPTION_KEY),
+    // Business-bound credential encryption (W6, docs/credential-encryption.md). Values are read here and also
+    // registered as the defaults of src/lib/credentials.js by loadConfig below.
+    credentials: credentialOptions(),
     // Skyfly's own Meta Pixel ("Skyfly" dataset). Used only on pages of the Skyfly-owned businesses
     // listed here (by slug) that have no Meta pixel of their own; customer businesses never get it.
     // The pixel ID is public. The Conversions API token and test code are optional secrets.

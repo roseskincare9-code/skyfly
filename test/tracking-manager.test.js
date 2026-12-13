@@ -8,7 +8,7 @@ import request from 'supertest';
 import { setup, resetDatabase, csrfToken, signUp, ORIGIN, openClientSignup, addTrackingPixel } from './helpers.js';
 import { seedLarose, LAROSE_META_PIXEL_ID, LAROSE_PIXEL_NEW_ID, LAROSE_AD_ACCOUNT_PIXELS, LAROSE_SKINCARE_PIXEL } from '../src/scripts/seed-larose.js';
 import { parsePixelCode } from '../src/services/pixelCode.js';
-import { decrypt } from '../src/lib/secrets.js';
+import { CREDENTIALS, openCredential } from '../src/lib/credentials.js';
 import { clearOriginCache } from '../src/lib/origins.js';
 
 const META_CODE = (id) => `<!-- Meta Pixel Code -->
@@ -242,7 +242,7 @@ describe('adding many tracking IDs on each platform', () => {
     const res = await add({ platform: 'meta', name: 'Server pixel', pixel_id: '3000000000000003', all_pages: 'on', server_purchase: 'on', access_token: TOKEN, test_event_code: 'TEST999' });
     assert.equal(res.status, 302, res.text.slice(0, 300));
     const p = await row('meta', '3000000000000003');
-    assert.equal(decrypt(encryptionKey, p.access_token_enc), TOKEN);
+    assert.equal(openCredential({ encryptionKey }, CREDENTIALS.tracking_access_token, p), TOKEN); // bound to this business and tracking ID
     for (const path of ['?platform=meta', `/${p.id}/edit`, `/${p.id}/verify`, `/${p.id}/remove`]) {
       assert.ok(!(await owner.get(url(path)).expect(200)).text.includes(TOKEN), path);
     }
@@ -250,7 +250,9 @@ describe('adding many tracking IDs on each platform', () => {
     const audit = await pool.query("SELECT details FROM audit_log WHERE action LIKE 'tracking.%'");
     assert.ok(!JSON.stringify(audit.rows).includes(TOKEN));
     assert.equal((await post(`/${p.id}`, { name: 'Server pixel', pixel_id: '3000000000000003', enabled: 'on', all_pages: 'on', events: ['PageView', 'Purchase'], server_purchase: 'on', test_event_code: 'TEST999' }, { from: `/${p.id}/edit` })).status, 302);
-    assert.equal(decrypt(encryptionKey, (await row('meta', '3000000000000003')).access_token_enc), TOKEN);
+    const kept = await row('meta', '3000000000000003');
+    assert.equal(kept.cred_id, p.cred_id, 'a kept token keeps its credential record');
+    assert.equal(openCredential({ encryptionKey }, CREDENTIALS.tracking_access_token, kept), TOKEN);
   });
 });
 

@@ -12,6 +12,11 @@ const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP
 const NAME = String(process.env.SECRET_NAME ?? '');
 const VALUE = String(process.env.SECRET_VALUE ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Non-secret rollout switches with one fixed value each, set by this code (never from a form or a secret).
+// SKYFLY_CREDENTIAL_WRITE=v1: W6 rollout step 0 (docs/credential-encryption.md §6 and §11).
+const FIXED = { SKYFLY_CREDENTIAL_WRITE: 'v1' };
+// Must stay absent while the fixed switch is set (W6: v1 reading on, no key rotation).
+const MUST_STAY_UNSET = { SKYFLY_CREDENTIAL_WRITE: ['SKYFLY_LEGACY_CREDENTIALS', 'SKYFLY_ENCRYPTION_KEYS_PREVIOUS'] };
 
 async function render(path, { method = 'GET', body } = {}) {
   const res = await fetch(`${API}${path}`, {
@@ -36,6 +41,7 @@ async function providerCheck(name, value) {
 }
 
 if (!process.env.RENDER_API_KEY) throw new Error('RENDER_API_KEY is not set (repository secret)');
+if (FIXED[NAME] !== undefined) { await setFixed(NAME, FIXED[NAME]); process.exit(0); }
 if (!ALLOWED.includes(NAME)) throw new Error(`Not an allowed name: ${NAME || '(empty)'}`);
 if (!VALUE) {
   console.log(`MISSING: there is no GitHub Actions secret named ${NAME} (Settings → Secrets and variables → Actions → New repository secret; the name must be exactly ${NAME}). Nothing was changed.`);
@@ -91,3 +97,57 @@ for (let i = 0; i < 90 && !['live', 'build_failed', 'update_failed', 'canceled',
 }
 console.log(`Deploy ${id}: ${status || 'still running after 15 minutes'}`);
 if (status !== 'live') process.exit(1);
+
+// Sets one fixed, non-secret switch on the Skyfly service and redeploys the commit that is already live (so no new
+// code goes out with it). Proves that nothing else changed: every other variable's value is compared before and after
+// by a SHA-256 fingerprint computed in memory (the Render API returns values with the list; none is ever printed,
+// written or returned), and the names that must stay absent are checked.
+async function setFixed(name, value) {
+  const { createHash } = await import('node:crypto');
+  const svc = await render(`/services/${SERVICE_ID}`);
+  if ((svc.name ?? svc.service?.name) !== 'skyfly') throw new Error('The target service is not the Skyfly service. Nothing was changed.');
+  const list = async () => {
+    const out = new Map();
+    let cursor = '';
+    for (let page = 0; page < 10; page += 1) {
+      const rows = await render(`/services/${SERVICE_ID}/env-vars?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      for (const r of rows) { const e = r.envVar ?? r; out.set(e.key, { fp: createHash('sha256').update(String(e.value ?? '')).digest('hex'), isTarget: e.key === name, plain: e.key === name ? String(e.value ?? '') : null }); }
+      if (rows.length < 100) break;
+      cursor = rows[rows.length - 1].cursor; if (!cursor) break;
+    }
+    return out;
+  };
+  const deploys = (await render(`/services/${SERVICE_ID}/deploys?limit=5`)).map((d) => d.deploy ?? d);
+  const live = deploys.find((d) => d.status === 'live');
+  if (!live?.commit?.id) throw new Error('No live deploy with a commit was found. Nothing was changed.');
+  const before = await list();
+  const mustBeUnset = MUST_STAY_UNSET[name] ?? [];
+  const presentBad = mustBeUnset.filter((k) => before.has(k));
+  if (presentBad.length) { console.log(`REFUSED: ${presentBad.join(', ')} is set on the service; it must be absent for this step. Nothing was changed.`); process.exit(1); }
+  console.log(`Service: skyfly (${SERVICE_ID}); live commit ${live.commit.id.slice(0, 7)}; variables before: ${before.size}; SKYFLY_ENCRYPTION_KEY ${before.has('SKYFLY_ENCRYPTION_KEY') ? 'set' : 'NOT SET'}.`);
+  if (before.get(name)?.plain === value) { console.log(`${name} is already ${value}: nothing to change, no redeploy.`); return; }
+  if (before.has(name)) console.log(`${name} exists with another value; it is set to ${value}.`);
+  await render(`/services/${SERVICE_ID}/env-vars/${name}`, { method: 'PUT', body: { value } });
+  const after = await list();
+  const others = [...before.keys()].filter((k) => k !== name);
+  const lost = others.filter((k) => !after.has(k));
+  const changed = others.filter((k) => after.has(k) && after.get(k).fp !== before.get(k).fp);
+  const added = [...after.keys()].filter((k) => !before.has(k) && k !== name);
+  const ok = after.get(name)?.plain === value && !lost.length && !changed.length && !added.length && mustBeUnset.every((k) => !after.has(k));
+  console.log(`After: ${name} = ${after.get(name)?.plain === value ? value : 'NOT SET AS EXPECTED'}; variables after: ${after.size}; other variables removed: ${lost.length ? lost.join(', ') : 'none'}; other variables whose value changed: ${changed.length ? changed.join(', ') : 'none'}; other variables added: ${added.length ? added.join(', ') : 'none'}.`);
+  console.log(`SKYFLY_ENCRYPTION_KEY value unchanged: ${after.has('SKYFLY_ENCRYPTION_KEY') && after.get('SKYFLY_ENCRYPTION_KEY').fp === before.get('SKYFLY_ENCRYPTION_KEY')?.fp ? 'yes' : 'NO'}; ${mustBeUnset.map((k) => `${k}: ${after.has(k) ? 'SET' : 'not set'}`).join('; ')}.`);
+  if (!ok) { console.log('STOP: the result is not exactly as expected. No redeploy.'); process.exit(1); }
+  // Redeploy the commit that is already live: the setting takes effect, no new code is deployed.
+  const deploy = await render(`/services/${SERVICE_ID}/deploys`, { method: 'POST', body: { clearCache: 'do_not_clear', commitId: live.commit.id } });
+  const id = (deploy.deploy ?? deploy).id;
+  console.log(`Redeploying the live commit ${live.commit.id.slice(0, 7)} (deploy ${id})…`);
+  let status = '';
+  for (let i = 0; i < 90 && !['live', 'build_failed', 'update_failed', 'canceled', 'deactivated', 'pre_deploy_failed'].includes(status); i += 1) {
+    await sleep(10000);
+    const d = await render(`/services/${SERVICE_ID}/deploys/${id}`);
+    status = (d.deploy ?? d).status;
+  }
+  const d = await render(`/services/${SERVICE_ID}/deploys/${id}`);
+  console.log(`Deploy ${id}: ${status || 'still running after 15 minutes'} (commit ${((d.deploy ?? d).commit?.id ?? '?').slice(0, 7)})`);
+  if (status !== 'live') process.exit(1);
+}

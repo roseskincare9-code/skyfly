@@ -1,6 +1,7 @@
 // Google Sheets, managed in one place per business: spreadsheet connections, the default
 // sheet new landing pages use, per-page overrides, copy status and retries, CSV downloads,
 // and recovery of orders that reached only the sheet.
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
@@ -157,15 +158,17 @@ export function googleSheetsRoutes({ pool, config, onOrderSaved = () => {} }) {
     const f = readForm(req.body, { requireUrl: false });
     if (f.errors.length) return render(req, res, { error: f.errors.join(' '), status: 400 });
     try {
-      // The URL is only replaced when a new one is entered (it is never shown again).
+      // The URL is only replaced when a new one is entered (it is never shown again); a new URL is a new
+      // credential record (the previous one is revoked).
+      const credId = f.apiUrl ? randomUUID() : conn.cred_id;
       await pool.query(
         `UPDATE sheet_connections SET name = $2, sheet_tab = $3, spreadsheet_url = $4, updated_at = now(),
                 api_url_enc = coalesce($5, api_url_enc), api_url_hash = coalesce($6, api_url_hash), api_hint = coalesce($7, api_hint),
                 auto_setup_at = CASE WHEN $5::text IS NULL THEN auto_setup_at END,
-                provider = coalesce($9, provider)
+                provider = coalesce($9, provider), cred_id = $10
           WHERE id = $1 AND business_id = $8`,
-        [conn.id, f.name, f.tab, f.spreadsheetUrl, f.apiUrl ? sealUrl(key, f.apiUrl) : null, f.apiUrl ? urlHash(f.apiUrl) : null, f.apiUrl ? urlHint(f.apiUrl) : null, req.business.id,
-          f.apiUrl ? providerOf(f.apiUrl) : null]);
+        [conn.id, f.name, f.tab, f.spreadsheetUrl, f.apiUrl ? sealUrl(key, { business_id: req.business.id, cred_id: credId }, f.apiUrl) : null, f.apiUrl ? urlHash(f.apiUrl) : null, f.apiUrl ? urlHint(f.apiUrl) : null, req.business.id,
+          f.apiUrl ? providerOf(f.apiUrl) : null, credId]);
     } catch (err) {
       if (err.code === '23505') return render(req, res, { error: 'This spreadsheet (and tab) is already connected.', status: 409 });
       throw err;

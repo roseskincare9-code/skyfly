@@ -76,8 +76,21 @@ if (process.env.RENDER_API_KEY) {
           // AI Media Buyer: ChatGPT performance analyst (OpenAI) and Cloudy (Anthropic).
           'OPENAI_API_KEY', 'OPENAI_MODEL', 'ANTHROPIC_API_KEY', 'CLAUDE_ANALYSIS_MODEL',
           // Facebook Login (Meta OAuth) for connecting ad accounts: Skyfly's own Meta app.
-          'META_APP_ID', 'META_APP_SECRET'];
+          'META_APP_ID', 'META_APP_SECRET',
+          // Credential encryption (W6, docs/credential-encryption.md): rollout switches and key rotation (names only).
+          'SKYFLY_CREDENTIAL_WRITE', 'SKYFLY_LEGACY_CREDENTIALS', 'SKYFLY_ENCRYPTION_KEYS_PREVIOUS'];
         report(null, 'Render: optional settings on the service itself (names only)', opt.map((k) => `${k}: ${names.has(k) ? 'set' : 'not set'}`).join('; '));
+        // W6 rollout switch: where a setting named like it exists (names only, on each Skyfly service), so a typo or a
+        // setting saved on the wrong service is seen.
+        try {
+          const all = (await render(`/services?ownerId=${encodeURIComponent(svc.ownerId)}&limit=100`)).map((x) => x.service ?? x).filter((x) => /skyfly/i.test(x.name));
+          const found = [];
+          for (const x of all) {
+            const keys = (await render(`/services/${x.id}/env-vars?limit=100`)).map((e) => (e.envVar ?? e).key);
+            found.push(`${x.name}: ${keys.length} settings; named like CREDENTIAL: ${keys.filter((k) => /cred/i.test(k)).map((k) => JSON.stringify(k)).join(', ') || 'none'}`);
+          }
+          report(null, 'Render: W6 switch lookup (names only)', found.join(' | '));
+        } catch (err) { report(null, 'Render: W6 switch lookup', err.message); }
         try {
           const sf = (await render(`/services/${svc.id}/secret-files?limit=50`)).map((f) => f.secretFile ?? f);
           report(null, 'Render: secret files on the service itself (names only)', sf.map((f) => f.name).join(', ') || 'none');

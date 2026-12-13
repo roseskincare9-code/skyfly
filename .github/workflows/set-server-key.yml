@@ -2,6 +2,8 @@
 # The owner saves the key in GitHub first (Settings → Secrets and variables → Actions → New repository
 # secret): GitHub never shows a secret again and masks it in every log. The value is never printed.
 # Only the Skyfly Render service is changed, only that one variable, and only after the provider accepts it.
+# SKYFLY_CREDENTIAL_WRITE is not a secret: it is set to the fixed value v1 by scripts/set-render-secret.mjs (W6
+# rollout step 0), with every other variable checked unchanged, and the live commit redeployed.
 name: Set a Skyfly server key (from a GitHub secret)
 on:
   workflow_dispatch:
@@ -9,7 +11,7 @@ on:
       name:
         description: Which key (a GitHub Actions secret with exactly this name must exist)
         type: choice
-        options: [OPENAI_API_KEY, ANTHROPIC_API_KEY, META_APP_ID, META_APP_SECRET, META_LOGIN_CONFIG_ID, RESEND_API_KEY, CLOUDFLARE_API_TOKEN, PAYSTACK_SECRET_KEY]
+        options: [OPENAI_API_KEY, ANTHROPIC_API_KEY, META_APP_ID, META_APP_SECRET, META_LOGIN_CONFIG_ID, RESEND_API_KEY, CLOUDFLARE_API_TOKEN, PAYSTACK_SECRET_KEY, SKYFLY_CREDENTIAL_WRITE]
       confirm:
         description: Type "set" to apply
         required: true

@@ -6,8 +6,8 @@
 // never added twice.
 import { logSheetEvidence } from './sheetEvidence.js';
 import { singleRunner, JOB_LOCKS } from '../lib/singleRunner.js';
-import { createHash } from 'node:crypto';
-import { encrypt, decrypt } from '../lib/secrets.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
 import { SHEET_COLUMNS, REQUIRED_COLUMNS, SKYFLY_TAB } from './sheetColumns.js';
 export { SKYFLY_TAB };
 import { STATUS_LABELS } from '../lib/statuses.js';
@@ -89,12 +89,19 @@ async function sheetSearch(conn, text) {
 
 export const isEmptySheetError = (err) => /Spreadsheet is empty|Fill first row/i.test(String(err?.message || err));
 
-// ---- Stored connection URLs: encrypted with SKYFLY_ENCRYPTION_KEY (plain only where no key is configured, e.g. tests).
-export function sealUrl(key, url) { return key ? encrypt(key, url) : `plain:${url}`; }
-export function openUrl(key, stored) {
-  if (String(stored).startsWith('plain:')) return stored.slice(6);
+// ---- Stored connection URLs: sealed for the connection's business and credential record (src/lib/credentials.js).
+// Plain ("plain:") only where no key is configured outside production (local tests); never written in production.
+// row: { business_id, cred_id } of the connection the URL is stored in.
+export function sealUrl(key, row, url) {
+  if (key) return sealCredential(key, CREDENTIALS.sheet_api_url, row, url);
+  if (process.env.NODE_ENV === 'production') throw new SheetError('Saving a sheet URL needs SKYFLY_ENCRYPTION_KEY on the server.');
+  return `plain:${url}`;
+}
+export function openUrl(key, conn, businessId = conn?.business_id) {
+  const stored = String(conn?.api_url_enc ?? '');
+  if (stored.startsWith('plain:')) return stored.slice(6);
   if (!key) throw new SheetError('The saved SheetDB URL is encrypted but the server has no encryption key.');
-  try { return decrypt(key, stored); } catch { throw new SheetError('The saved SheetDB URL can no longer be read (the server key changed). Enter the URL again.'); }
+  try { return openCredential(key, CREDENTIALS.sheet_api_url, conn, { businessId }); } catch { throw new SheetError('The saved SheetDB URL can no longer be read. Enter the URL again.'); }
 }
 export const urlHash = (url) => createHash('sha256').update(url).digest('hex');
 export const urlHint = (url) => url.split('?')[0].slice(-4); // never part of an Apps Script key
@@ -111,16 +118,17 @@ export async function loadConnection(pool, key, businessId, connectionId) {
   if (!/^\d+$/.test(String(connectionId ?? ''))) return null;
   const { rows: [conn] } = await pool.query('SELECT * FROM sheet_connections WHERE id = $1 AND business_id = $2', [connectionId, businessId]);
   if (!conn) return null;
-  try { conn.url = openUrl(key, conn.api_url_enc); } catch (err) { conn.url = null; conn.urlError = err.message; }
+  try { conn.url = openUrl(key, conn, businessId); } catch (err) { conn.url = null; conn.urlError = err.message; }
   return conn;
 }
 
 export async function addConnection(db, key, businessId, { name, apiUrl, tab = null, spreadsheetUrl = null, makeDefault = false }) {
+  const credId = randomUUID();
   const { rows: [conn] } = await db.query(
-    `INSERT INTO sheet_connections (business_id, name, api_url_enc, api_url_hash, api_hint, sheet_tab, spreadsheet_url, provider)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-    [businessId, name, sealUrl(key, apiUrl), urlHash(apiUrl), urlHint(apiUrl), tab || null, spreadsheetUrl || null,
-      providerOf(apiUrl)]);
+    `INSERT INTO sheet_connections (business_id, name, api_url_enc, api_url_hash, api_hint, sheet_tab, spreadsheet_url, provider, cred_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [businessId, name, sealUrl(key, { business_id: businessId, cred_id: credId }, apiUrl), urlHash(apiUrl), urlHint(apiUrl), tab || null, spreadsheetUrl || null,
+      providerOf(apiUrl), credId]);
   await db.query(
     'UPDATE businesses SET default_sheet_connection_id = $1 WHERE id = $2 AND ($3 OR default_sheet_connection_id IS NULL)',
     [conn.id, businessId, makeDefault]);

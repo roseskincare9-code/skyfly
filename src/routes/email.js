@@ -4,7 +4,8 @@ import { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
 import { toCsv } from '../lib/csv.js';
-import { encrypt } from '../lib/secrets.js';
+import { randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential } from '../lib/credentials.js';
 import { PROVIDERS, PLACEHOLDERS, unknownPlaceholders, renderEmail } from '../services/emailProviders.js';
 import { PRESETS, createPreset, prepareJourneys } from '../services/journeys.js';
 import { ANCHORS, SAMPLE_VALUES, orderValues, retryMessages, sendTestEmail, cancelIneligible } from '../services/emailAutomation.js';
@@ -73,15 +74,20 @@ export function emailRoutes({ pool, config }) {
     const existing = await getSettings(req.business.id);
     const providerChanged = existing && existing.provider !== provider;
     if (!apiKey && (!existing?.api_key_enc || providerChanged)) return res.redirect(`${res.locals.base}/email?tab=setup&error=${encodeURIComponent('Enter the provider API key.')}`);
+    // A new key is a new credential record (new cred_id), sealed for this business (the signed-in business,
+    // never a value from the form), this provider and this record.
+    const credId = randomUUID();
+    const apiKeyEnc = apiKey ? sealCredential(config, CREDENTIALS.email_api_key, { business_id: req.business.id, provider, cred_id: credId }, apiKey) : null;
     await pool.query(
-      `INSERT INTO email_settings (business_id, provider, api_key_enc, api_key_hint, from_email, from_name, reply_to, postal_address, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+      `INSERT INTO email_settings (business_id, provider, api_key_enc, api_key_hint, from_email, from_name, reply_to, postal_address, updated_at, cred_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)
        ON CONFLICT (business_id) DO UPDATE SET provider = EXCLUDED.provider,
+         cred_id = CASE WHEN EXCLUDED.api_key_enc IS NOT NULL THEN EXCLUDED.cred_id ELSE email_settings.cred_id END,
          api_key_enc = coalesce(EXCLUDED.api_key_enc, email_settings.api_key_enc), api_key_hint = coalesce(EXCLUDED.api_key_hint, email_settings.api_key_hint),
          from_email = EXCLUDED.from_email, from_name = EXCLUDED.from_name, reply_to = EXCLUDED.reply_to, postal_address = EXCLUDED.postal_address,
          verified_at = CASE WHEN EXCLUDED.api_key_enc IS NOT NULL OR email_settings.from_email <> EXCLUDED.from_email THEN NULL ELSE email_settings.verified_at END,
          updated_at = now()`,
-      [req.business.id, provider, apiKey ? encrypt(key, apiKey) : null, apiKey ? `…${apiKey.slice(-4)}` : null, fromEmail, fromName, replyTo, postal]);
+      [req.business.id, provider, apiKeyEnc, apiKey ? `…${apiKey.slice(-4)}` : null, fromEmail, fromName, replyTo, postal, credId]);
     await audit(pool, req, { action: 'email.settings_updated', businessId: req.business.id, details: { provider, fromEmail, keyChanged: Boolean(apiKey) } });
     res.redirect(`${res.locals.base}/email?tab=setup&done=settings`);
   }));

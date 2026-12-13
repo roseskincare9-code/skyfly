@@ -4,7 +4,8 @@
 // only server-side for that business, and never shown again. Reads are free. Writes: approved builds create
 // campaigns, ad sets and ads only as PAUSED (buildAccess); activation only through an authorised launch; the
 // action layer only pauses or sets a daily budget after approval (withAccount).
-import { encrypt, decrypt } from '../lib/secrets.js';
+import { randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
 
 export class MetaError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -48,23 +49,24 @@ export async function connectAccount(pool, config, { businessId, userId, token, 
   const pixels = await graph(config, token, `act_${act}/adspixels`, { params: { fields: 'id,name', limit: '25' } }).then((r) => r.data ?? []).catch(() => []);
   const page = (pageId && pages.find((p) => p.id === String(pageId))) || pages[0] || null;
   const pixel = pixels[0] || null;
-  const enc = encrypt(config.encryptionKey, token);
+  const credId = randomUUID(); // a new credential record each time a token is saved (the old one is revoked)
+  const enc = sealCredential(config, CREDENTIALS.meta_ad_token, { business_id: businessId, cred_id: credId }, token);
   // Adds the account (or refreshes it if already connected). The first account becomes the selected one.
   await pool.query(
     `INSERT INTO ad_connections (business_id, ad_account_id, ad_account_name, currency, account_status, page_id, page_name, pixel_id, pixel_name,
-                                 token_enc, token_hint, status, verified_at, last_error, connected_by, updated_at, selected)
+                                 token_enc, token_hint, status, verified_at, last_error, connected_by, updated_at, selected, cred_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'verified', now(), NULL, $12, now(),
-             NOT EXISTS (SELECT 1 FROM ad_connections WHERE business_id = $1 AND selected))
+             NOT EXISTS (SELECT 1 FROM ad_connections WHERE business_id = $1 AND selected), $13)
      ON CONFLICT (business_id, ad_account_id) DO UPDATE SET ad_account_name = EXCLUDED.ad_account_name, currency = EXCLUDED.currency,
        account_status = EXCLUDED.account_status,
        -- A Page / pixel the business chose is kept on reconnection (re-checked at every build).
        page_id = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.page_id ELSE ad_connections.page_id END,
        page_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.page_name ELSE ad_connections.page_name END,
        pixel_id = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_id ELSE ad_connections.pixel_id END,
-       pixel_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_name ELSE ad_connections.pixel_name END, token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, status = 'verified', verified_at = now(),
+       pixel_name = CASE WHEN ad_connections.identity_chosen_at IS NULL THEN EXCLUDED.pixel_name ELSE ad_connections.pixel_name END, cred_id = EXCLUDED.cred_id, token_enc = EXCLUDED.token_enc, token_hint = EXCLUDED.token_hint, status = 'verified', verified_at = now(),
        last_error = NULL, connected_by = EXCLUDED.connected_by, updated_at = now()`,
     [businessId, act, account.name ?? null, account.currency ?? null, account.account_status ?? null, page?.id ?? null, page?.name ?? null,
-      pixel?.id ?? null, pixel?.name ?? null, enc, `…${token.slice(-4)}`, userId]);
+      pixel?.id ?? null, pixel?.name ?? null, enc, `…${token.slice(-4)}`, userId, credId]);
   return { account: { id: act, name: account.name, currency: account.currency, status: account.account_status }, page, pixel, pages, pixels };
 }
 
@@ -114,8 +116,9 @@ export async function connectionFor(pool, businessId, adAccountId = null) {
     : await pool.query('SELECT * FROM ad_connections WHERE business_id = $1 ORDER BY selected DESC, created_at LIMIT 1', [businessId]);
   return c ?? null;
 }
-const tokenOf = (config, c) => {
-  try { if (config.encryptionKey) return decrypt(config.encryptionKey, c.token_enc); } catch { /* unreadable */ }
+// businessId: the business of the request (server-side): the token opens only if this connection is that business's.
+const tokenOf = (config, c, businessId) => {
+  try { return openCredential(config, CREDENTIALS.meta_ad_token, c, { businessId }); } catch { /* unreadable, or not this business's record */ }
   throw new MetaError('The stored Meta token cannot be read (the server key changed or is missing): reconnect the ad account.', 409);
 };
 
@@ -144,7 +147,7 @@ export async function performance(pool, config, businessId, period = 'last_7d', 
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c || c.status !== 'verified') return { connected: false };
   let token;
-  try { token = tokenOf(config, c); } catch (err) { return { connected: true, error: err.message }; }
+  try { token = tokenOf(config, c, businessId); } catch (err) { return { connected: true, error: err.message }; }
   const fields = 'campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks,ctr,cpc,cpm,frequency,actions,action_values';
   try {
     const [campaigns, campaignStats, adsets, ads, total] = await Promise.all([
@@ -175,7 +178,7 @@ export async function createPausedCampaign(pool, config, businessId, draft, adAc
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError(`This draft was prepared for ad account act_${clean(adAccountId)}, which is no longer connected to this business. Nothing was created.`, 409);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first. Nothing was created.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const objective = ['OUTCOME_SALES', 'OUTCOME_LEADS', 'OUTCOME_TRAFFIC', 'OUTCOME_AWARENESS', 'OUTCOME_ENGAGEMENT'].includes(draft.objective) ? draft.objective : 'OUTCOME_SALES';
   const made = await graph(config, token, `act_${c.ad_account_id}/campaigns`, {
     method: 'POST', body: { name: `[Skyfly draft] ${String(draft.name ?? 'Campaign').slice(0, 180)}`, objective, status: 'PAUSED', special_ad_categories: [], is_adset_budget_sharing_enabled: false },
@@ -252,7 +255,7 @@ export async function analysisData(pool, config, businessId, adAccountId, { peri
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   const acct = await graph(config, token, act, { params: { fields: 'name,currency,timezone_name,account_status' } });
   const w = windows({ period, since, until }, acct.timezone_name);
@@ -304,7 +307,7 @@ export async function spendByAd(pool, config, businessId, adAccountId, { since, 
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   const [acct, ins] = await Promise.all([
     graph(config, token, act, { params: { fields: 'name,currency' } }),
@@ -322,7 +325,7 @@ export async function spendByAd(pool, config, businessId, adAccountId, { since, 
 export async function searchInterests(pool, config, businessId, keywords) {
   const c = await connectionFor(pool, businessId);
   if (!c || c.status !== 'verified') return null;
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const out = [];
   for (const q of [...new Set(keywords.map((k) => String(k).trim()).filter((k) => k.length >= 2))].slice(0, 12)) {
     const r = await graph(config, token, 'search', { params: { type: 'adinterest', q: q.slice(0, 80), limit: '3', locale: 'en_US' } }).catch(() => null);
@@ -338,7 +341,7 @@ export async function audienceAccess(pool, config, businessId, adAccountId = nul
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c || c.status !== 'verified') return null;
   if (c.token_expires_at && new Date(c.token_expires_at) <= new Date()) return null;
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   let cats = null;
   const size = (x) => ({ lower: x.audience_size_lower_bound ?? null, upper: x.audience_size_upper_bound ?? null });
@@ -382,7 +385,7 @@ export async function listCampaigns(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c || c.status !== 'verified') return [];
   try {
-    const r = await graph(config, tokenOf(config, c), `act_${c.ad_account_id}/campaigns`, { params: { fields: 'id,name,effective_status', limit: '200' } });
+    const r = await graph(config, tokenOf(config, c, businessId), `act_${c.ad_account_id}/campaigns`, { params: { fields: 'id,name,effective_status', limit: '200' } });
     return (r.data ?? []).map((k) => ({ id: k.id, name: k.name, status: k.effective_status }));
   } catch { return []; }
 }
@@ -394,7 +397,7 @@ export async function withAccount(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   return {
     connection: c, act: `act_${c.ad_account_id}`,
     get: (path, params = {}) => graph(config, token, path, { params }),
@@ -414,7 +417,7 @@ export async function connectionHealth(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   let token;
-  try { token = tokenOf(config, c); } catch (err) { return { ok: false, error: err.message }; }
+  try { token = tokenOf(config, c, businessId); } catch (err) { return { ok: false, error: err.message }; }
   const out = { checked_at: new Date().toISOString(), ok: true };
   try {
     const perms = await graph(config, token, 'me/permissions', { params: { limit: '100' } }).catch(() => null);
@@ -468,7 +471,7 @@ export async function buildAccess(pool, config, businessId, adAccountId) {
   const c = await connectionFor(pool, businessId, adAccountId);
   if (!c) throw new MetaError('That ad account is not connected to this business.', 404);
   if (c.status !== 'verified') throw new MetaError(`Ad account act_${c.ad_account_id} needs to be reconnected first.`, 409);
-  const token = tokenOf(config, c);
+  const token = tokenOf(config, c, businessId);
   const act = `act_${c.ad_account_id}`;
   return {
     connection: c, act,

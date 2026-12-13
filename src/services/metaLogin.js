@@ -9,8 +9,8 @@
 //   connect:  only accounts Meta listed in that grant, for that business and that user, are connected; each one
 //             is re-verified with Meta exactly like a pasted token. The grant is then deleted.
 // Tokens are never logged, returned to the browser or stored unencrypted.
-import { createHash, randomBytes } from 'node:crypto';
-import { encrypt, decrypt } from '../lib/secrets.js';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
 import { MetaError, connectAccount } from './metaAds.js';
 
 // The minimum Skyfly needs: read results (ads_read), build paused drafts / launch / pause / set budgets
@@ -135,10 +135,11 @@ export async function discoverAccounts(config, token) {
 
 async function storeGrant(pool, config, { businessId, userId, token, tokenExpiresAt, meName, granted, declined, accounts, truncated }) {
   await pool.query('DELETE FROM meta_oauth_grants WHERE (business_id = $1 AND user_id = $2) OR expires_at < now()', [businessId, userId]);
+  const credId = randomUUID();
   const { rows: [g] } = await pool.query(
-    `INSERT INTO meta_oauth_grants (business_id, user_id, token_enc, token_expires_at, meta_user_name, granted, declined, accounts, truncated, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(mins => $10)) RETURNING id`,
-    [businessId, userId, encrypt(config.encryptionKey, token), tokenExpiresAt, meName, granted, declined, JSON.stringify(accounts), Boolean(truncated), GRANT_MINUTES]);
+    `INSERT INTO meta_oauth_grants (business_id, user_id, token_enc, token_expires_at, meta_user_name, granted, declined, accounts, truncated, expires_at, cred_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(mins => $10), $11) RETURNING id`,
+    [businessId, userId, sealCredential(config, CREDENTIALS.meta_oauth_token, { business_id: businessId, cred_id: credId }, token), tokenExpiresAt, meName, granted, declined, JSON.stringify(accounts), Boolean(truncated), GRANT_MINUTES, credId]);
   return g.id;
 }
 
@@ -148,10 +149,10 @@ async function storeGrant(pool, config, { businessId, userId, token, tokenExpire
 export async function refreshDiscovery(pool, config, { businessId, userId }) {
   if (!config.encryptionKey) throw new MetaError('Tokens cannot be read until SKYFLY_ENCRYPTION_KEY is set on the server.', 409);
   const { rows: [c] } = await pool.query(
-    `SELECT token_enc, token_expires_at FROM ad_connections WHERE business_id = $1 AND connected_via = 'facebook_login' AND status = 'verified'
+    `SELECT business_id, cred_id, token_enc, token_expires_at FROM ad_connections WHERE business_id = $1 AND connected_via = 'facebook_login' AND status = 'verified'
         AND (token_expires_at IS NULL OR token_expires_at > now()) ORDER BY updated_at DESC LIMIT 1`, [businessId]);
   if (!c) throw new MetaError('No working Facebook Login connection to refresh from. Click "Connect with Facebook" to sign in again.', 409);
-  const token = decrypt(config.encryptionKey, c.token_enc);
+  const token = openCredential(config, CREDENTIALS.meta_ad_token, c, { businessId });
   const perms = (await call(config, 'me/permissions', { access_token: token }).catch((err) => { if (/code 190/.test(err.message)) throw new MetaError('Meta no longer accepts the saved sign-in (it expired or was removed). Click "Connect with Facebook" to sign in again.', 401); return { data: [] }; })).data ?? [];
   const me = await call(config, 'me', { fields: 'name', access_token: token }).catch(() => ({}));
   const { accounts, truncated } = await discoverAccounts(config, token);
@@ -176,7 +177,7 @@ export async function connectFromGrant(pool, config, { businessId, userId, grant
   const wanted = [...new Set((Array.isArray(accountIds) ? accountIds : [accountIds]).map((a) => String(a ?? '').replace(/^act_/, '')).filter(Boolean))];
   if (!wanted.length) throw new MetaError('Tick at least one ad account to connect.');
   if (wanted.some((a) => !listed.has(a))) throw new MetaError('That ad account was not in the list Meta returned for your Facebook sign-in.', 400);
-  const token = decrypt(config.encryptionKey, g.token_enc);
+  const token = openCredential(config, CREDENTIALS.meta_oauth_token, g, { businessId });
   const results = [];
   for (const id of wanted) {
     // Disabled or closed in Meta: reported, not connected (Meta delivers nothing there). Checked without calling Meta.

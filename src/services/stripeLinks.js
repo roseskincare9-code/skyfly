@@ -12,8 +12,8 @@
 // Each event is applied once (repeated deliveries change nothing); an order already Paid stays as it is.
 // Marking Paid runs the usual after-payment step (server-side Purchase to the page's pixels, deduplicated
 // per order and pixel). Nothing is ever charged, refunded or changed at Stripe.
-import { randomBytes } from 'node:crypto';
-import { encrypt, decrypt } from '../lib/secrets.js';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
 import { audit } from '../lib/audit.js';
 import { verifyStripeSignature, firstDelivery, noteOutcome } from './payments.js';
 
@@ -48,9 +48,10 @@ export async function saveLinkSecret(pool, config, req, businessId, secret) {
   const s = String(secret ?? '').trim();
   if (!SECRET_RE.test(s)) throw new LinkSetupError('Paste the endpoint\'s signing secret from Stripe: it starts with whsec_.');
   if (!config.encryptionKey) throw new LinkSetupError('Skyfly cannot store secrets yet (SKYFLY_ENCRYPTION_KEY is not set on the server).');
+  const credId = randomUUID(); // a new credential record each time (the old one is revoked)
   const { rowCount } = await pool.query(
-    'UPDATE stripe_link_webhooks SET signing_secret_enc = $2, updated_at = now() WHERE business_id = $1',
-    [businessId, encrypt(config.encryptionKey, s)]);
+    'UPDATE stripe_link_webhooks SET signing_secret_enc = $2, cred_id = $3, updated_at = now() WHERE business_id = $1',
+    [businessId, sealCredential(config, CREDENTIALS.stripe_link_signing_secret, { business_id: businessId, cred_id: credId }, s), credId]);
   if (!rowCount) throw new LinkSetupError('Create the webhook address first.');
   await audit(pool, req, { action: 'payments.stripe_links_secret_saved', businessId });
 }
@@ -73,7 +74,7 @@ export async function handleLinkWebhook(pool, config, { token, rawBody, signatur
   if (!ep) return { status: 404, body: { ok: false, error: 'UNKNOWN_ENDPOINT' } };
   if (!ep.signing_secret_enc || !config.encryptionKey) return { status: 503, body: { ok: false, error: 'NOT_SET_UP' } };
   let secret;
-  try { secret = decrypt(config.encryptionKey, ep.signing_secret_enc); } catch { return { status: 503, body: { ok: false, error: 'NOT_SET_UP' } }; }
+  try { secret = openCredential(config, CREDENTIALS.stripe_link_signing_secret, ep); /* bound to the endpoint's own business */ } catch { return { status: 503, body: { ok: false, error: 'NOT_SET_UP' } }; }
   const event = verifyStripeSignature(secret, rawBody, signature, now);
   if (!event || typeof event.id !== 'string' || typeof event.type !== 'string') return { status: 400, body: { ok: false, error: 'BAD_SIGNATURE' } };
 

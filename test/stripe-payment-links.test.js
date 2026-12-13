@@ -11,6 +11,7 @@ import { setup, resetDatabase, csrfToken } from './helpers.js';
 import { installPackagedPage } from '../src/services/packagedPages.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { encrypt } from '../src/lib/secrets.js';
+import { CREDENTIALS, openCredential } from '../src/lib/credentials.js';
 
 const metaCalls = [];
 const mock = createServer((req, res) => {
@@ -90,8 +91,11 @@ before(async () => {
 after(() => { mock.close(); return pool.end(); });
 
 test('the secret is stored encrypted; the endpoint address is shown to the owner only', async () => {
-  const { rows: [e] } = await pool.query('SELECT token, signing_secret_enc FROM stripe_link_webhooks WHERE business_id = $1', [larose.id]);
-  assert.ok(e.signing_secret_enc.startsWith('v1.') && !e.signing_secret_enc.includes('whsec_'));
+  const { rows: [e] } = await pool.query('SELECT business_id, cred_id, token, signing_secret_enc FROM stripe_link_webhooks WHERE business_id = $1', [larose.id]);
+  assert.ok(e.signing_secret_enc.startsWith('v2.') && !e.signing_secret_enc.includes('whsec_'));
+  // Sealed for this business and this endpoint's credential record only.
+  assert.match(openCredential({ encryptionKey }, CREDENTIALS.stripe_link_signing_secret, e), /^whsec_/);
+  assert.throws(() => openCredential({ encryptionKey }, CREDENTIALS.stripe_link_signing_secret, { ...e, business_id: Number(e.business_id) + 1 }), /can't be used/);
   assert.equal(url, `/webhooks/stripe/payment-links/${e.token}`);
   const _csrf = await csrfToken(owner, `/businesses/${larose.id}/payments`);
   const bad = await owner.post(`/businesses/${larose.id}/payments/stripe-links/secret`).type('form').send({ _csrf, signing_secret: 'sk_live_nope' });

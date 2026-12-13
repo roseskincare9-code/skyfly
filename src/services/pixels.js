@@ -4,7 +4,7 @@
 // server sends Purchase (Meta Conversions API, TikTok Events API) once per order and ID, when the
 // order is saved or marked Paid (per ID); test orders go only to Test events.
 import { createHash } from 'node:crypto';
-import { decrypt, encrypt } from '../lib/secrets.js';
+import { CREDENTIALS, openCredential } from '../lib/credentials.js';
 
 export const PLATFORMS = ['meta', 'tiktok', 'x'];
 export const PLATFORM_LABELS = { meta: 'Meta (Facebook & Instagram)', tiktok: 'TikTok', x: 'X (Twitter)' };
@@ -40,10 +40,11 @@ export async function platformPixel(pool, config, businessId) {
   if (!p?.id || !PIXEL_ID_RULES.meta.re.test(p.id) || !p.businesses?.length) return null;
   const { rows: [b] } = await pool.query('SELECT slug FROM businesses WHERE id = $1', [businessId]);
   if (!b || !p.businesses.includes(b.slug)) return null;
-  const tokenEnc = p.accessToken && config.encryptionKey ? encrypt(config.encryptionKey, p.accessToken) : null;
+  // Its token stays in the server config (it is never stored or encrypted per business): deliver() reads it there.
+  const hasToken = Boolean(p.accessToken);
   return {
     id: null, platform: 'meta', provider: 'meta', skyfly: true, name: 'Skyfly pixel', enabled: true, pixel_id: p.id, events: [...EVENTS], settings: {},
-    server_purchase: Boolean(tokenEnc), access_token_enc: tokenEnc, test_event_code: p.testEventCode,
+    server_purchase: hasToken, access_token_enc: hasToken ? 'server-config' : null, test_event_code: p.testEventCode,
   };
 }
 
@@ -193,8 +194,14 @@ export function scrubToken(text, token) {
 }
 
 // Sends one Purchase to one provider. Returns { ok, status, error }.
-async function deliver(config, provider, settings, order, items, eventId, { test = false } = {}) {
-  const token = decrypt(config.encryptionKey, settings.access_token_enc);
+// businessId: the business the event belongs to (the order's, or the signed-in business for a test): the token
+// opens only if it was saved for that business, this platform and this tracking ID's credential record.
+async function deliver(config, provider, settings, order, items, eventId, { test = false, businessId } = {}) {
+  let token;
+  try {
+    token = settings.skyfly ? config.skyflyPixel?.accessToken : openCredential(config, CREDENTIALS.tracking_access_token, settings, { businessId });
+  } catch { token = null; }
+  if (!token) return { ok: false, status: null, error: 'The saved access token can\'t be used. Enter it again.' };
   const result = await send(config, provider, settings, token, order, items, eventId, test);
   return result.error ? { ...result, error: scrubToken(result.error, token) } : result;
 }
@@ -307,7 +314,7 @@ export function trackingStatus(p) {
 }
 
 async function attempt(pool, config, eventRowId, provider, settings, order, items, eventId, { test = false } = {}) {
-  const r = await deliver(config, provider, settings, order, items, eventId, { test });
+  const r = await deliver(config, provider, settings, order, items, eventId, { test, businessId: order.business_id });
   if (r.ok) await markServerVerified(pool, settings.id, { test });
   else await markVerificationFailed(pool, settings.id, r.error ?? `HTTP ${r.status}`);
   await pool.query(
@@ -342,7 +349,7 @@ export async function retryEvent(pool, config, eventRowId, businessId) {
 
 // Sends a clearly-labelled test Purchase using the provider's test event code,
 // so it shows in the platform's "Test events" screen and not in real reporting.
-export async function sendTestEvent(config, provider, settings, businessCurrency) {
+export async function sendTestEvent(config, provider, settings, businessCurrency, businessId) {
   if (!settings?.test_event_code) return { ok: false, error: 'Add a test event code first (from the platform\'s Test events screen).' };
   if (!serverReady(config, { ...settings, enabled: true, server_purchase: true })) return { ok: false, error: 'Save the pixel ID and access token first.' };
   const fake = {
@@ -350,5 +357,5 @@ export async function sendTestEvent(config, provider, settings, businessCurrency
     customer_name: 'Test Customer', currency: businessCurrency, total_minor: 100, source_url: null,
   };
   return deliver(config, provider, settings, fake, [{ product_code: 'test', product_name: 'Test', quantity: 1, unit_price_minor: 100 }],
-    `test_${fake.reference}`, { test: true });
+    `test_${fake.reference}`, { test: true, businessId });
 }
