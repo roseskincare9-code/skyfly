@@ -1,22 +1,10 @@
-# Manually-run, read-only check of the deployed Skyfly service (creates no data).
+# DIAGNOSTIC BRANCH ONLY (claude/diag-access-timeout; never merged): read-only network diagnosis of the
+# getskyfly.com connection timeout. Runs scripts/diag-access.mjs. Changes nothing anywhere.
 name: Verify deployment
 on:
   workflow_dispatch:
     inputs:
       url:
-        description: Skyfly service URL (leave empty to find it via the RENDER_API_KEY secret)
-        required: false
-        default: ''
-      link_env_group:
-        description: Name of an existing Render environment group to link to the skyfly service if it is not linked (empty = only report)
-        required: false
-        default: ''
-      find_order:
-        description: Read-only - an order reference to look for in the request logs (e.g. LR-MTX9YXT)
-        required: false
-        default: ''
-      find_at:
-        description: Approximate time of that order (ISO, e.g. 2026-10-20T02:58:30Z); searched within 5 minutes
         required: false
         default: ''
 permissions:
@@ -24,23 +12,14 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Raw HTTP diagnostics (status line and headers only)
-        if: inputs.url != ''
-        run: |
-          for path in / /healthz; do
-            echo "=== ${{ inputs.url }}$path"
-            curl -sS -o /dev/null -D - -m 150 -w 'time_total=%{time_total}s http_code=%{http_code} ip=%{remote_ip}\n' "${{ inputs.url }}$path" || echo "curl exit $?"
-          done
-          echo "=== DNS"; getent hosts "$(echo '${{ inputs.url }}' | sed -E 's#https?://([^/]+).*#\1#')" || true
-      - run: node scripts/verify-deploy.mjs "${{ inputs.url }}"
+      - run: sudo apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
+      - run: node scripts/diag-access.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          LINK_ENV_GROUP: ${{ inputs.link_env_group }}
-          FIND_ORDER: ${{ inputs.find_order }}
-          FIND_AT: ${{ inputs.find_at }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
