@@ -3,6 +3,7 @@
 // affects the order), sent by the email worker, retried on temporary errors, never twice for
 // the same order (one email_messages row per order, unique key "order:<id>"). "Sent" means the
 // email provider confirmed it accepted the email, nothing more.
+import { redactSensitive } from '../lib/logSafety.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { CREDENTIALS, openCredential } from '../lib/credentials.js';
 import { formatMoney } from '../lib/money.js';
@@ -206,6 +207,6 @@ export async function notificationReadiness(pool, config) {
     const sender = b.has_key && b.from_email && config.encryptionKey
       ? `${b.provider} (business's own; test email ${b.sender_verified_at ? `accepted ${new Date(b.sender_verified_at).toISOString()}` : 'never sent'})`
       : config.notifyEmail ? `Skyfly sender (${config.notifyEmail.provider})` : 'none set up';
-    return `Order notifications: ${b.slug} — address ${short(b.notify_email)}, ${b.notify_verified_at ? 'verified' : 'NOT verified'}, ${b.notify_enabled ? 'on' : 'off'}; sender: ${sender}; latest order email: ${b.last ? b.last.replace(/[^\s()@]+@[^\s()]+/g, short) : 'none yet'}`;
+    return `Order notifications: ${b.slug} — address ${short(b.notify_email)}, ${b.notify_verified_at ? 'verified' : 'NOT verified'}, ${b.notify_enabled ? 'on' : 'off'}; sender: ${sender}; latest order email: ${b.last ? redactSensitive(b.last) : 'none yet'}`;
   });
 }

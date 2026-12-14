@@ -5,6 +5,7 @@
 // visible status, retries with back-off, and a search before every write so a row is
 // never added twice.
 import { logSheetEvidence } from './sheetEvidence.js';
+import { redactSensitive, safeError } from '../lib/logSafety.js';
 import { singleRunner, JOB_LOCKS } from '../lib/singleRunner.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { CREDENTIALS, sealCredential, openCredential } from '../lib/credentials.js';
@@ -211,8 +212,9 @@ export async function checkConnection(pool, conn) {
     'UPDATE sheet_connections SET check_status = $2, check_detail = $3, sheet_columns = $4, checked_at = now() WHERE id = $1',
     [conn.id, status, detail, columns ? JSON.stringify(columns) : null]);
   Object.assign(conn, { check_status: status, check_detail: detail, sheet_columns: columns });
-  // Outcome only (tab names and counts, no order or customer data), so live checks can be confirmed from the logs.
-  if (isGoogleApi(conn)) console.log(`Google Sheets: connection ${conn.id} check — ${status}: ${String(detail).slice(0, 400)}`);
+  // Outcome only (tab names and counts, no order or customer data), so live checks can be confirmed from the
+  // logs. The detail can quote Google's error text, so it is redacted.
+  if (isGoogleApi(conn)) console.log(`Google Sheets: connection ${conn.id} check — ${status}: ${redactSensitive(detail).slice(0, 400)}`);
   return { status, detail, columns };
 }
 
@@ -294,7 +296,7 @@ export async function reconcileWaiting(pool, conn) {
   const { rows: [b] } = await pool.query('SELECT default_sheet_connection_id AS d FROM businesses WHERE id = $1', [conn.business_id]);
   const isDefault = String(b?.d) === String(conn.id);
   const tests = (await pool.query('SELECT count(*)::int AS n FROM orders WHERE id = ANY($1::bigint[]) AND is_test', [rows.map((r) => r.id)])).rows[0].n;
-  console.log(`Google Sheets: reconciliation (read-only) for connection ${conn.id} — spreadsheet "${title ?? '?'}" (ID ${sid.slice(0, 6)}…), ${isDefault ? 'IS' : 'is not'} the business default — ${rows.length} waiting (${tests} test orders): ${present.length} already in the spreadsheet, ${missing.length} missing`);
+  console.log(`Google Sheets: reconciliation (read-only) for connection ${conn.id} — spreadsheet ID ${sid.slice(0, 6)}…, ${isDefault ? 'IS' : 'is not'} the business default — ${rows.length} waiting (${tests} test orders): ${present.length} already in the spreadsheet, ${missing.length} missing`);
   return { waiting: rows.length, present, missing, tests, title, isDefault, checkedAt: new Date().toISOString() };
 }
 
@@ -361,8 +363,8 @@ export async function syncOrder(pool, orderId, { key = null } = {}) {
     // Google Sheets API: looks for the order in every tab, then adds it to Skyfly's tab.
     if (isGoogleApi(conn)) {
       const result = await appendOrder(sheetIdOf(conn), conn.sheet_tab || SKYFLY_TAB, sheetRow(o, items, o.page_name), { ref: o.reference, skyflyId: o.idempotency_key });
-      // Reference and outcome only (no customer details), so copies can be reconciled from the logs.
-      console.log(`Google Sheets: ${o.reference} ${result === 'created' ? 'copied' : 'already present, not added again'} (connection ${conn.id}, tab "${conn.sheet_tab || SKYFLY_TAB}")`);
+      // Skyfly's internal order ID and the outcome only: no order reference, amount, product or customer details.
+      console.log(`Google Sheets: order #${orderId} ${result === 'created' ? 'copied' : 'already present, not added again'} (connection ${conn.id}, tab "${conn.sheet_tab || SKYFLY_TAB}")`);
       return;
     }
     // Apps Script checks for the order and adds it in one locked step.
@@ -463,9 +465,9 @@ export async function compareHeldGoogleConnections(pool, key) {
     try {
       const conn = await loadConnection(pool, key, r.business_id, r.id);
       await reconcileWaiting(pool, conn);
-      // Order-by-order evidence (ID, phone, time, name), masked; read-only like the comparison above.
-      await logSheetEvidence(pool, conn, sheetIdOf(conn)).catch((err) => console.log(`Sheet evidence for connection ${r.id} failed: ${err.message}`));
-    } catch (err) { console.log(`Google Sheets: reconciliation for connection ${r.id} failed: ${err.message}`); }
+      // Evidence counts (matched by ID, phone, time, name; no order or customer details); read-only like the comparison above.
+      await logSheetEvidence(pool, conn, sheetIdOf(conn)).catch((err) => console.log(`Sheet evidence for connection ${r.id} failed: ${safeError(err)}`));
+    } catch (err) { console.log(`Google Sheets: reconciliation for connection ${r.id} failed: ${safeError(err)}`); }
   }
   return rows.length;
 }
@@ -493,7 +495,7 @@ export function startSheetWorker(pool, { key = null, intervalMs = 60000, log = c
       status.lastOkAt = status.lastRunAt;
       status.lastError = null;
     } catch (err) {
-      status.lastError = String(err.message).slice(0, 200);
+      status.lastError = safeError(err);
       log.error('Google Sheet sync error:', err.message);
     } finally {
       running = false;

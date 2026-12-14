@@ -196,15 +196,15 @@ try {
   await safe('campaign builds', "SELECT status AS k, count(*)::int AS n FROM ad_builds GROUP BY 1 ORDER BY 1");
   await safe('approved actions', "SELECT operation || ' / ' || outcome AS k, count(*)::int AS n FROM ad_action_log GROUP BY 1 ORDER BY 1");
   await safe('Facebook Login started', "SELECT count(*)::int AS n FROM audit_log WHERE action = 'media_buyer.facebook_login_started'");
-  // Labelled TEST ORDERs only (never real customers): what the business's Orders page lists for them.
-  console.log('\n== Latest TEST ORDERs (as listed in each business\'s Orders page)');
-  for (const r of await one(`SELECT o.reference, b.slug AS business, lp.slug AS page, o.status, o.total_minor, o.currency, o.sheet_sync_status, o.created_at,
-                                    (SELECT string_agg(i.product_name || ' x' || i.quantity || CASE WHEN i.is_upsell THEN ' (add-on)' ELSE '' END, ', ' ORDER BY i.id)
-                                       FROM order_items i WHERE i.order_id = o.id) AS items,
+  // Labelled TEST ORDERs: Skyfly's internal IDs, statuses and counts only. This run log is public, so no
+  // order reference, amount, product or customer details are printed.
+  console.log('\n== Latest TEST ORDERs (internal IDs, statuses and counts only)');
+  for (const r of await one(`SELECT o.id, b.slug AS business, o.status, o.sheet_sync_status, o.created_at,
+                                    (SELECT count(*)::int FROM order_items i WHERE i.order_id = o.id) AS lines,
                                     (SELECT count(*)::int FROM orders d WHERE d.business_id = o.business_id AND d.idempotency_key = o.idempotency_key) AS copies
-                               FROM orders o JOIN businesses b ON b.id = o.business_id LEFT JOIN landing_pages lp ON lp.id = o.landing_page_id
+                               FROM orders o JOIN businesses b ON b.id = o.business_id
                               WHERE o.is_test ORDER BY o.id DESC LIMIT 6`)) {
-    line(`order: ${r.reference}`, `business ${r.business}; page ${r.page ?? '-'}; ${r.items}; total ${(r.total_minor / 100).toLocaleString('en-NG')} ${r.currency}; status ${r.status}; sheet ${r.sheet_sync_status}; orders for this submission: ${r.copies}; ${r.created_at.toISOString()}`);
+    line(`order #${r.id}`, `business ${r.business}; ${r.lines} item line(s); status ${r.status}; sheet ${r.sheet_sync_status}; orders for this submission: ${r.copies}; ${r.created_at.toISOString()}`);
   }
   await client.query('ROLLBACK');
 } finally {

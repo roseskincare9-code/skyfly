@@ -773,6 +773,28 @@ revoked records refused by the database). Design, threat model, rollout and proc
 - The `packages` end-to-end screenshot comparison passes in CI (pinned browser). It fails only with this cloud session's substituted browser build. Not a defect.
 - Older open pull requests #83, #76 and #2 were left untouched.
 
+## Privacy remediation: order data in public run logs (14 Dec 2026)
+
+The repository is public, so GitHub Actions run logs are public. Deployment checks printed lines from the
+production application logs, and some of those lines held order references, amounts and product names.
+
+**Exposed runs deleted (owner-approved, 14 Dec).** A scan of 888 run logs found 176 affected runs (20 with order
+references, amounts and product names; 156 with order references). No phone numbers or email addresses were
+found in them. All 176 were checked against the scan and deleted; 0 failed. Every run, its log, jobs, job logs,
+check runs and artifacts now return 404 through the authenticated API, and the run and job pages return 404
+anonymously (checked from a GitHub runner, run 49329948006, with a control page still at 200). The run IDs and
+counts are kept in a private record outside the repository; it holds no order information. Source code and Git
+history were not changed.
+
+**Permanent fix (PR, not merged, not deployed).**
+
+| Step | State |
+|---|---|
+| Built | Application logs: the sheet evidence report, Sheets copy lines, test-order summary and tenancy report log counts, statuses, internal IDs and timestamps only; error text is reduced to a fixed category or redacted. A process-wide filter (`src/lib/logSafety.js`) redacts order references, amounts, emails and phone numbers from every server and worker log line. Deployment check (`scripts/verify-deploy.mjs`): reports counts, HTTP status codes and timestamps from the Render logs, never a log line; the order-search input was removed. Sheet report, probe-sheet and database status workflows: counts only. The 34 workflows that touch production run Node with the same redaction filter (`::add-mask::` commands pass unchanged). |
+| Tested | `test/log-privacy.test.js`: real orders through the start-up path, and both scripts against a stand-in Render API full of order data; fails on the previous code with "order reference found". Full suite: see the PR. |
+| Merged / deployed | **No**: waiting for the owner's approval. |
+| Known limits | Render's own log store still holds the older lines until they age out; the checks no longer print them. Live end-to-end tests print their own TEST ORDERs' product names from the public catalogue; references and amounts are redacted. Business names, page addresses and masked account emails remain in the tenancy map in Render's logs (not printed publicly). |
+
 ## Next
 
 Per the connector roadmap (docs/connectors.md): WhatsApp → Facebook Pages / Instagram → Shopify → Google Drive →

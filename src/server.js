@@ -1,3 +1,4 @@
+import { installLogRedaction } from './lib/logSafety.js';
 import { platformSettings } from './services/tenancy.js';
 import { logTenancyMap } from './services/tenancyReport.js';
 import { signupBlockers } from './routes/auth.js';
@@ -15,6 +16,9 @@ import { startSheetWorker, recheckGoogleConnections, compareHeldGoogleConnection
 import { startEmailWorker } from './services/emailAutomation.js';
 import { googleStatus, useServiceAccount, googleSelfCheck } from './services/googleSheetsApi.js';
 import { storedGoogleKey } from './services/googleKey.js';
+
+// Application logs never carry order references, amounts or customer details (src/lib/logSafety.js).
+installLogRedaction();
 
 const config = loadConfig();
 const pool = createPool(config.databaseUrl, config.databaseSsl, { max: config.dbPoolMax, statementTimeoutMs: config.dbStatementTimeoutMs });

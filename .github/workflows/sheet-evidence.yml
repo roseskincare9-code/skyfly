@@ -1,5 +1,6 @@
-# Read-only: prints the latest order-by-order reconciliation of waiting orders against the business's
-# Google spreadsheet (written by the app at start-up; customer details masked). Reads Render logs only.
+# Read-only: prints the latest reconciliation of waiting orders against the business's Google spreadsheet
+# (written by the app at start-up) as COUNTS ONLY. The output is public: lines not in a counts-only format
+# (scripts/lib/logSummary.mjs safeLine) are counted, never printed. Reads Render logs only.
 name: Sheet reconciliation report (read-only)
 on:
   workflow_dispatch:
@@ -23,6 +24,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
+      - name: Redact order data from this run's output
+        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: node scripts/sheet-evidence.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

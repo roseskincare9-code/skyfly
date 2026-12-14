@@ -2,9 +2,13 @@
 // (DATABASE_URL, DATABASE_SSL); it processes the video queue (analyse uploaded videos, render advertising
 // variations) with the bundled FFmpeg, one job at a time, so the web service stays fast. No outside service
 // is called: the videos never leave Skyfly's own servers and database.
+import { installLogRedaction } from './lib/logSafety.js';
 import { createPool } from './db.js';
 import { startVideoWorker } from './services/videoJobs.js';
 import { ffmpegPath } from './video/ffmpeg.js';
+
+// Application logs never carry order references, amounts or customer details (src/lib/logSafety.js).
+installLogRedaction();
 
 const url = process.env.DATABASE_URL;
 if (!url) { console.error('Missing required environment variable: DATABASE_URL'); process.exit(1); }
