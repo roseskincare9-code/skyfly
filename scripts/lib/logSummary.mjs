@@ -32,7 +32,10 @@ export function summariseRequests(logs) {
 
 // Application logs: counts of the start-up and job reports by kind, and error lines (count and time).
 const KINDS = [
-  ['errors', (m) => /error|failed/i.test(m)],
+  // Errors outside the start-up reports (whose lines can say "copy failed" about an order's sheet copy).
+  ['errors', (m) => /error|failed|exception|unhandled|crash/i.test(m) && !/^(Sheet evidence|Tenancy map|Orders check|Order notifications:)/.test(m)],
+  ['crashes', (m) => /uncaught|unhandled (promise )?rejection|fatal|out of memory|ELIFECYCLE|exited with/i.test(m)],
+  ['startups', (m) => /^Skyfly listening on port/.test(m)],
   ['googleSheetsChecks', (m) => /^Google Sheets: connection \d+ check/.test(m)],
   ['googleSheetsCopies', (m) => /^Google Sheets: order #\d+ /.test(m) || /^Google Sheets: \S+ (copied|already present)/.test(m)],
   ['googleSheetsReconciliations', (m) => /^Google Sheets: reconciliation/.test(m)],
@@ -60,7 +63,7 @@ export function formatRequests(s) {
 }
 export function formatApp(s) {
   const k = (name, key) => `${name} ${at(s[key].n, s[key].latest)}`;
-  return [`${s.total} app lines read${s.latest ? `, latest ${s.latest}` : ''}`, k('error lines', 'errors'),
+  return [`${s.total} app lines read${s.latest ? `, latest ${s.latest}` : ''}`, k('error lines (outside start-up reports)', 'errors'), k('crash lines', 'crashes'), k('start-ups', 'startups'),
     k('Google Sheets checks', 'googleSheetsChecks'), k('Google Sheets copies', 'googleSheetsCopies'), k('Google Sheets reconciliations', 'googleSheetsReconciliations'),
     k('sheet evidence lines', 'sheetEvidence'), k('import test site lines', 'importTestSite'), k('packaged page lines', 'packagedPages'),
     k('order notification lines', 'orderNotifications'), k('test order check lines', 'testOrderChecks'), k('tenancy map lines', 'tenancyMap')].join('; ');

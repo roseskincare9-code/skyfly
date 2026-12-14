@@ -262,7 +262,7 @@ describe('deployment checks (public GitHub Actions output)', () => {
     noLeaks(out, 'verify-deploy');
     assert.match(out, /GET \/healthz \(app up, database connected\) — HTTP 200 status ok/);
     assert.match(out, /Render logs: requests \(latest 100, counts only\) — 3 requests read; status 2xx: 2, 5xx: 1; server errors \(5xx\) 1 \(latest 2026-12-14T09:01:00\.000Z\); "Set up Larose" requests 1 \(status 500: 1\)/);
-    assert.match(out, /Render logs: application \(latest 100 lines, counts only\) — 10 app lines read, latest 2026-12-14T09:09:00\.000Z; error lines 3 /);
+    assert.match(out, /Render logs: application \(latest 100 lines, counts only\) — 10 app lines read, latest 2026-12-14T09:09:00\.000Z; error lines \(outside start-up reports\) 2 /);
     assert.match(out, /Google Sheets copies 1 /);
     assert.match(out, /packaged owner pages \(start-up, last 24 h, count only\) — 1/);
   });
