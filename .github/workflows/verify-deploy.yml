@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
-      - run: node scripts/diag-access3.mjs
+      - run: node scripts/diag-access4.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
