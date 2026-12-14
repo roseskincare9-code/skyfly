@@ -41,9 +41,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Which backup
         id: pick
@@ -60,7 +57,7 @@ jobs:
           run-id: ${{ steps.pick.outputs.run_id }}
           github-token: ${{ github.token }}
       - name: Read the backup key from Render (masked; never printed; only needed when no passphrase secret is set)
-        run: node scripts/render-backup-key.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/render-backup-key.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Decrypt
@@ -72,13 +69,13 @@ jobs:
           PASS: ${{ secrets.BACKUP_PASSPHRASE || secrets.SKYFLY_OWNER_PASSWORD || env.SKYFLY_BACKUP_KEY }}
       - name: Restore into the empty throwaway database and compare every table
         run: |
-          node scripts/restore-backup.mjs backup.json
-          node -e "const b=JSON.parse(require('fs').readFileSync('backup.json','utf8'));const t=Object.values(b.tables);require('fs').writeFileSync('backup-facts.json',JSON.stringify({size_bytes:require('fs').statSync('skyfly-backup.json.enc').size,sha256:process.argv[1],tables:t.length,total_rows:t.reduce((n,x)=>n+x.rows.length,0)}))" "$(sha256sum skyfly-backup.json.enc | cut -d' ' -f1)"
+          node --import ./scripts/lib/redact-output.mjs scripts/restore-backup.mjs backup.json
+          node --import ./scripts/lib/redact-output.mjs -e "const b=JSON.parse(require('fs').readFileSync('backup.json','utf8'));const t=Object.values(b.tables);require('fs').writeFileSync('backup-facts.json',JSON.stringify({size_bytes:require('fs').statSync('skyfly-backup.json.enc').size,sha256:process.argv[1],tables:t.length,total_rows:t.reduce((n,x)=>n+x.rows.length,0)}))" "$(sha256sum skyfly-backup.json.enc | cut -d' ' -f1)"
         env:
           DATABASE_URL: postgres://restore:restore@localhost:5432/restore_test
       - name: Rehearse the W6 credential migration on the restored copy (never production; counts only)
         if: inputs.credential_rehearsal == 'yes'
-        run: node scripts/credential-rehearsal.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/credential-rehearsal.mjs
         env:
           DATABASE_URL: postgres://restore:restore@localhost:5432/restore_test
       - name: Remove the plain file
@@ -86,7 +83,7 @@ jobs:
         run: shred -u backup.json 2>/dev/null || true
       - name: Report the result to Skyfly
         if: always() && inputs.report != 'no'
-        run: node scripts/report-backup.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/report-backup.mjs
         env:
           SKYFLY_URL: https://skyfly-gybf.onrender.com
           KIND: restore_test

@@ -28,18 +28,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Read the backup key from Render (masked; never printed)
-        run: node scripts/render-backup-key.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/render-backup-key.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Download and check the backup
         run: |
           set +e
-          node scripts/backup-live.mjs backup.json; code=$?
+          node --import ./scripts/lib/redact-output.mjs scripts/backup-live.mjs backup.json; code=$?
           # No backup made: fail visibly, never a green run without a backup file.
           if [ $code = 2 ]; then echo "::error::No backup was made: set SKYFLY_BACKUP_KEY on Render or add the owner sign-in secrets."; exit 1; fi
           exit $code
@@ -48,7 +45,7 @@ jobs:
           SKYFLY_OWNER_EMAIL: ${{ secrets.SKYFLY_OWNER_EMAIL }}
           SKYFLY_OWNER_PASSWORD: ${{ secrets.SKYFLY_OWNER_PASSWORD }}
       - name: Restore into an empty throwaway database (proves the file is complete and usable)
-        run: node scripts/restore-backup.mjs backup.json
+        run: node --import ./scripts/lib/redact-output.mjs scripts/restore-backup.mjs backup.json
         env:
           DATABASE_URL: postgres://restore:restore@localhost:5432/restore_check
       - name: Encrypt (the plain file never leaves this machine)
@@ -62,7 +59,7 @@ jobs:
           if [ "$plain" != "$back" ]; then echo "::error::The encrypted backup does not decrypt to the same file"; exit 1; fi
           echo "Round trip OK: the encrypted file decrypts to the identical backup."
           # Facts for the report to Skyfly (sizes and counts only).
-          node -e "const b=JSON.parse(require('fs').readFileSync('backup.json','utf8'));const t=Object.values(b.tables);require('fs').writeFileSync('backup-facts.json',JSON.stringify({size_bytes:require('fs').statSync('skyfly-backup.json.enc').size,sha256:process.argv[1],tables:t.length,total_rows:t.reduce((n,x)=>n+x.rows.length,0)}))" "$(sha256sum skyfly-backup.json.enc | cut -d' ' -f1)"
+          node --import ./scripts/lib/redact-output.mjs -e "const b=JSON.parse(require('fs').readFileSync('backup.json','utf8'));const t=Object.values(b.tables);require('fs').writeFileSync('backup-facts.json',JSON.stringify({size_bytes:require('fs').statSync('skyfly-backup.json.enc').size,sha256:process.argv[1],tables:t.length,total_rows:t.reduce((n,x)=>n+x.rows.length,0)}))" "$(sha256sum skyfly-backup.json.enc | cut -d' ' -f1)"
           shred -u backup.json roundtrip.json
         env:
           # Your BACKUP_PASSPHRASE secret if set; otherwise the backup key itself (Render → skyfly → Environment).
@@ -75,7 +72,7 @@ jobs:
       # The result goes to Skyfly (System status and dashboard; a failure is emailed to Super Admins).
       - name: Report the result to Skyfly
         if: always()
-        run: node scripts/report-backup.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/report-backup.mjs
         env:
           SKYFLY_URL: https://skyfly-gybf.onrender.com
           KIND: backup
