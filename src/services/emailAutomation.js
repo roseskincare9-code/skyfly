@@ -12,6 +12,7 @@ import { logExpiredTestLinks } from './signupTestLinks.js';
 import { remindTrialOwners } from './entitlements.js';
 import { runAdMonitoring } from './analyst.js';
 import { singleRunner, JOB_LOCKS } from '../lib/singleRunner.js';
+import { safeError } from '../lib/logSafety.js';
 import { CREDENTIALS, openCredential } from '../lib/credentials.js';
 import { formatMoney } from '../lib/money.js';
 import { STATUS_LABELS, PAYMENT_LABELS } from '../lib/statuses.js';
@@ -391,7 +392,7 @@ export function startEmailWorker(pool, config, { intervalMs = 60000, log = conso
       status.last = await singleRunner(pool, JOB_LOCKS.email, () => runEmailJobs(pool, config)) ?? status.last;
       status.lastOkAt = status.lastRunAt;
       status.lastError = null;
-    } catch (err) { status.lastError = String(err.message).slice(0, 200); log.error('Email automation error:', err.message); } finally { running = false; }
+    } catch (err) { status.lastError = safeError(err); log.error('Email automation error:', err.message); } finally { running = false; }
   };
   const timer = setInterval(run, intervalMs);
   timer.unref?.();

@@ -1,4 +1,6 @@
 # Manually-run, read-only check of the deployed Skyfly service (creates no data).
+# Its output is public: it reports health, counts, HTTP status codes and timestamps only, never log lines
+# or order data (scripts/lib/logSummary.mjs, test/log-privacy.test.js).
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -9,14 +11,6 @@ on:
         default: ''
       link_env_group:
         description: Name of an existing Render environment group to link to the skyfly service if it is not linked (empty = only report)
-        required: false
-        default: ''
-      find_order:
-        description: Read-only - an order reference to look for in the request logs (e.g. LR-MTX9YXT)
-        required: false
-        default: ''
-      find_at:
-        description: Approximate time of that order (ISO, e.g. 2026-10-20T02:58:30Z); searched within 5 minutes
         required: false
         default: ''
 permissions:
@@ -30,6 +24,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
+      - name: Redact order data from this run's output
+        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - name: Raw HTTP diagnostics (status line and headers only)
         if: inputs.url != ''
         run: |
@@ -42,5 +39,3 @@ jobs:
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           LINK_ENV_GROUP: ${{ inputs.link_env_group }}
-          FIND_ORDER: ${{ inputs.find_order }}
-          FIND_AT: ${{ inputs.find_at }}

@@ -418,19 +418,18 @@ function replay(existing, print) {
 }
 
 // Read-only summary of the latest TEST ORDERs, logged at start-up so a deployment can be checked
-// against the database without signing in: per order, what its business's Orders page lists
-// (business, page, items, total, status, sheet copy) and how many orders that list shows for the
-// reference and for the same submission. Test orders only: no real customer data.
+// against the database without signing in: per order, Skyfly's internal ID, its business, status,
+// sheet copy and how many orders its business's list shows for the reference and for the same
+// submission. No order reference, amount, product or customer details: application logs are printed
+// by deployment checks, whose output is public.
 export async function testOrderSummary(pool, limit = 5) {
   const { rows } = await pool.query(
-    `SELECT o.reference, b.slug AS business, lp.slug AS page, o.status, o.total_minor, o.currency, o.sheet_sync_status, o.created_at,
-            (SELECT string_agg(i.product_name || ' x' || i.quantity || CASE WHEN i.is_upsell THEN ' (add-on)' ELSE '' END, ', ' ORDER BY i.id)
-               FROM order_items i WHERE i.order_id = o.id) AS items,
+    `SELECT o.id, b.slug AS business, o.status, o.sheet_sync_status, o.created_at,
+            (SELECT count(*)::int FROM order_items i WHERE i.order_id = o.id) AS lines,
             (SELECT count(*)::int FROM orders d WHERE d.business_id = o.business_id AND d.reference ILIKE o.reference) AS listed,
             (SELECT count(*)::int FROM orders d WHERE d.business_id = o.business_id AND d.idempotency_key = o.idempotency_key) AS submissions
-       FROM orders o JOIN businesses b ON b.id = o.business_id LEFT JOIN landing_pages lp ON lp.id = o.landing_page_id
+       FROM orders o JOIN businesses b ON b.id = o.business_id
       WHERE o.is_test ORDER BY o.id DESC LIMIT $1`, [limit]);
-  return rows.map((r) => `Orders check (test orders, read-only): ${r.reference} — business ${r.business}, page ${r.page ?? '-'}, ${r.items}, `
-    + `total ${(Number(r.total_minor) / 100).toLocaleString('en-NG')} ${r.currency}, status ${r.status}, sheet copy ${r.sheet_sync_status}, `
+  return rows.map((r) => `Orders check (test orders, read-only): order #${r.id} — business ${r.business}, ${r.lines} item line(s), status ${r.status}, sheet copy ${r.sheet_sync_status}, `
     + `listed ${r.listed}x in ${r.business} Orders, ${r.submissions} order(s) for this submission, saved ${r.created_at.toISOString()}`);
 }

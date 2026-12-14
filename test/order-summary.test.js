@@ -1,4 +1,5 @@
-// The start-up "Orders check" log lines: latest test orders as their business's Orders page lists them.
+// The start-up "Orders check" log lines: latest test orders, by Skyfly's internal ID, with statuses and counts.
+// No order reference, amount, product or customer details (application logs are printed by public checks).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
@@ -19,12 +20,14 @@ before(async () => {
 });
 after(() => pool.end());
 
-test('lists only test orders, with business, items, total and how many orders the business list shows', async () => {
+test('lists only test orders, by internal ID, with business, status and how many orders the business list shows; no order data', async () => {
   const t = await order('TEST ORDER summary check', 'summary-check-000001').expect(201);
   await order('TEST ORDER summary check', 'summary-check-000001').expect(200); // replay: same order
   await order('Real Customer', 'summary-check-000002').expect(201);
   const lines = await testOrderSummary(pool);
   assert.equal(lines.length, 1, lines.join('\n'));
-  assert.match(lines[0], new RegExp(`${t.body.reference} — business larose-nigeria, page larosenigeria, Package 3 – Power Glow x2, total 116,000 NGN, status \\w+, sheet copy \\w+, listed 1x in larose-nigeria Orders, 1 order\\(s\\) for this submission`));
-  assert.doesNotMatch(lines[0], /Real Customer|08031234567|Test Road/);
+  const { rows: [o] } = await pool.query('SELECT id FROM orders WHERE reference = $1', [t.body.reference]);
+  assert.match(lines[0], new RegExp(`^Orders check \\(test orders, read-only\\): order #${o.id} — business larose-nigeria, 1 item line\\(s\\), status \\w+, sheet copy \\w+, listed 1x in larose-nigeria Orders, 1 order\\(s\\) for this submission, saved `));
+  assert.ok(!lines[0].includes(t.body.reference), 'no order reference');
+  assert.doesNotMatch(lines[0], /Power Glow|116,000|NGN|TEST ORDER summary|Real Customer|08031234567|Test Road/);
 });
