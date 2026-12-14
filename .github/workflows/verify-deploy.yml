@@ -30,13 +30,13 @@ jobs:
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Start availability monitor (getskyfly.com/healthz every 2 s during the test)
-        run: (DURATION=480 node scripts/diag/diag-wake.mjs uptime > uptime.txt 2>&1 &)
+        run: (DURATION=600 node scripts/diag/diag-wake.mjs uptime > uptime.txt 2>&1 &)
       - name: Test sign-in on (new random password, hash on Render, one redeploy of the same commit)
         run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs enable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Sign in, dashboard, menu navigation (synthetic test account, test business only)
-        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-login.mjs
+      - name: Sign in, dashboard, orders, customers on desktop and phone (synthetic test business only)
+        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-login2.mjs
       - name: Clear the test sign-in setting
         if: always()
         run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs disable
