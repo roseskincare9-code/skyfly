@@ -23,11 +23,7 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
-      - name: Render events and page timings
-        run: node scripts/diag/diag-events.mjs
+      - name: Outage check (sign-in path, Nigeria probes, Render events, error categories)
+        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-outage.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Global and West African probes, DNS, TLS, IPv4/IPv6
-        run: node scripts/diag/diag-access.mjs
-      - name: Nigerian consumer networks
-        run: node scripts/diag/diag-access2.mjs
