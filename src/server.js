@@ -1,6 +1,7 @@
 import { installLogRedaction } from './lib/logSafety.js';
 import { platformSettings } from './services/tenancy.js';
 import { logTenancyMap } from './services/tenancyReport.js';
+import { logAccountHealth } from './services/accountHealth.js';
 import { signupBlockers } from './routes/auth.js';
 import { installPackagedPages } from './services/packagedPages.js';
 import { startLaunchChecks } from './services/launchChecks.js';
@@ -90,6 +91,9 @@ const server = app.listen(config.port, () => {
   }).catch(() => {});
   ensureScaleForgeHub(pool).catch((err) => console.error('ScaleForge Business Hub setup failed:', err.message))
     .then(() => logTenancyMap(pool)).catch((err) => console.error('Tenancy map failed:', err.message));
+  // Sign-in health of the accounts that run businesses (read-only, masked): at start-up and every hour.
+  logAccountHealth(pool).catch((err) => console.error('Account health report failed:', err.message));
+  setInterval(() => logAccountHealth(pool).catch((err) => console.error('Account health report failed:', err.message)), 3600e3).unref();
   ensureLaroseForOwner(pool, config).catch((err) => console.error('Automatic Larose setup failed:', err.message))
     .then(() => ensureDemoSite(pool, config)).then(() => (config.demoSite ? ensureDemoUpsell(pool) : null)).catch((err) => console.error('Demo site setup failed:', err.message))
     .then(() => ensureLaroseHostedPage(pool, config)).catch((err) => console.error('Larose hosted page setup failed:', err.message))

@@ -33,7 +33,7 @@ export function summariseRequests(logs) {
 // Application logs: counts of the start-up and job reports by kind, and error lines (count and time).
 const KINDS = [
   // Errors outside the start-up reports (whose lines can say "copy failed" about an order's sheet copy).
-  ['errors', (m) => /error|failed|exception|unhandled|crash/i.test(m) && !/^(Sheet evidence|Tenancy map|Orders check|Order notifications:)/.test(m)],
+  ['errors', (m) => /error|failed|exception|unhandled|crash/i.test(m) && !/^(Sheet evidence|Tenancy map|Account health|Orders check|Order notifications:)/.test(m)],
   ['crashes', (m) => /uncaught|unhandled (promise )?rejection|fatal|out of memory|ELIFECYCLE|exited with/i.test(m)],
   ['startups', (m) => /^Skyfly listening on port/.test(m)],
   ['googleSheetsChecks', (m) => /^Google Sheets: connection \d+ check/.test(m)],
