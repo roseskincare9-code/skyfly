@@ -19,7 +19,10 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
-      - run: node scripts/diag-access.mjs
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Public (anonymous) check of the deleted run's pages; status codes only
+        run: |
+          R=roseskincare9-code/skyfly
+          for u in https://github.com/$R/actions/runs/49323356641 https://github.com/$R/actions/runs/49323356641/job/151772431097 https://github.com/$R/commit/ca94ce9/checks https://api.github.com/repos/$R/actions/runs/49323356641 https://api.github.com/repos/$R/actions/runs/49323356641/logs https://github.com/$R/actions/runs/49325581602; do
+            echo "$(date -u +%FT%TZ) $(curl -s -o /dev/null -m 30 -w '%{http_code}' "$u") $u"
+          done
+          echo "checks page mentions the deleted run: $(curl -s -m 30 https://github.com/$R/commit/ca94ce9/checks | grep -c 49323356641)"
