@@ -1,5 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Sleep/wake evidence, then one controlled sign-in
-# with the restricted synthetic live-test account (test business only), then the test sign-in is cleared.
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Encrypted read-out of the app's account health report.
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -16,44 +15,14 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-      - run: npx playwright-core install --with-deps chromium
-      - name: Sleep/wake evidence (read-only)
-        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-wake.mjs wake
+      - name: Account health report (encrypted read-out; counts only in the clear)
+        run: node scripts/diag/diag-accounts.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Start availability monitor (getskyfly.com/healthz every 2 s during the test)
-        run: (DURATION=600 node scripts/diag/diag-wake.mjs uptime > uptime.txt 2>&1 &)
-      - name: Test sign-in on (new random password, hash on Render, one redeploy of the same commit)
-        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs enable
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Sign in, dashboard, orders, customers on desktop and phone (synthetic test business only)
-        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-login2.mjs
-      - name: Clear the test sign-in setting
-        if: always()
-        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs disable
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Confirm the setting is cleared; availability during the test
-        if: always()
-        run: |
-          node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-wake.mjs checkvar
-          for i in $(seq 1 60); do grep -q UPTIME uptime.txt 2>/dev/null && break; sleep 10; done
-          cat uptime.txt
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: diag-evidence
-          path: diag-evidence
-          retention-days: 7
