@@ -1,4 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Read-only OpenAI model check (owner-approved).
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Live Director check without the Larose staff step.
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -24,8 +24,20 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: Set OPENAI_MODEL on the skyfly web service, restart once, verify (owner-approved)
-        run: node scripts/diag/diag-setmodel.mjs
+      - run: npx playwright-core install --with-deps chromium
+      - name: Redact order data from this run's output
+        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
+      - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
+        run: node scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Cloudy Command Center (Director, one short read-only AI instruction) and MCP, synthetic test businesses only
+        run: node scripts/diag/live-director-nolarose.e2e.js
+        env:
+          SKYFLY_URL: https://getskyfly.com
+      - name: Disable the live-test sign-in again
+        if: always()
+        run: node scripts/e2e-login.mjs disable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots
