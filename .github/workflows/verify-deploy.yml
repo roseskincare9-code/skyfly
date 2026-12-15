@@ -26,7 +26,7 @@ jobs:
       - run: npm ci
       - run: true
       - name: Video worker usage (read-only)
-        run: node scripts/diag/diag-video.mjs
+        run: TARGET=srv-db8dgdhsrm7s73e959qg node scripts/diag/diag-video.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots

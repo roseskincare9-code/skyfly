@@ -1,6 +1,6 @@
 // Diagnostic branch only, READ-ONLY: is the skyfly-video worker doing work? Heartbeat counters (via /healthz),
 // CPU and memory history from Render metrics, start-ups and deploys. Prints no business data. Changes nothing.
-const API = 'https://api.render.com/v1'; const W = 'srv-dcasm3ivcj2c73b4onag'; const WEB = 'srv-db8dgdhsrm7s73e959qg';
+const API = 'https://api.render.com/v1'; const W = process.env.TARGET || 'srv-dcasm3ivcj2c73b4onag'; const WEB = 'srv-db8dgdhsrm7s73e959qg';
 const rn = async (p) => { const r = await fetch(API + p, { headers: { Authorization: `Bearer ${process.env.RENDER_API_KEY}`, Accept: 'application/json' } }); return { status: r.status, body: await r.json().catch(() => null) }; };
 const h = await (await fetch('https://getskyfly.com/healthz')).json();
 console.log(`video worker heartbeat (from /healthz): ${JSON.stringify(h.videoWorker)}`);
