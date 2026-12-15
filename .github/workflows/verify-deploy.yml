@@ -17,7 +17,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,8 +25,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: Video worker usage (read-only)
-        run: TARGET=srv-db8dgdhsrm7s73e959qg node scripts/diag/diag-video.mjs
+      - name: Wait for the owner's plan change, then verify (read-only)
+        run: node scripts/diag/diag-watchplan.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots
