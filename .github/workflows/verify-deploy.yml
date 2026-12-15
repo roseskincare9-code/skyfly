@@ -25,20 +25,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright-core install --with-deps webkit chromium
-      - name: Domain, certificates, Render history, Nigerian networks (read-only)
-        run: |
-          sudo apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
-          node scripts/diag/diag-domain.mjs
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Connection-check page at its public address
-        if: always()
-        run: |
-          U=https://raw.githack.com/roseskincare9-code/skyfly/connection-check/index.html
-          curl -s -D /tmp/h -o /tmp/b -m 30 $U; grep -iE '^(HTTP|content-type|content-security|x-frame|access-control)' /tmp/h
-          echo "bytes $(wc -c </tmp/b); same as branch file: $(git fetch -q origin connection-check && git show origin/connection-check:index.html | cmp -s - /tmp/b && echo yes || echo NO); has foot element: $(grep -c 'id=\"foot\"' /tmp/b)"
-          node scripts/diag/diag-checkpage.mjs $U || node -e "const {webkit}=require('playwright-core');(async()=>{const b=await webkit.launch();const p=await b.newPage();const r=await p.goto(process.argv[1]);console.log('status',r.status(),'url',p.url());console.log((await p.content()).slice(0,600));await b.close()})()" $U
-          curl -s -o /dev/null -w "github.io -> %{http_code}\n" https://roseskincare9-code.github.io/skyfly/
+      - name: Check-page addresses and Nigerian consumer networks
+        run: node scripts/diag/diag-hosts.mjs
       - name: Account health report and request trace (encrypted read-out)
         if: always()
         run: node scripts/diag/diag-accounts.mjs
