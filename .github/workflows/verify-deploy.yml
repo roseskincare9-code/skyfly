@@ -22,11 +22,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: sudo apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
-      - name: Access path in front of the app (Render metrics, domains, DNS, TLS, redirects)
-        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-path.mjs
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Account health report (encrypted read-out; counts only in the clear)
         run: node scripts/diag/diag-accounts.mjs
         env:
