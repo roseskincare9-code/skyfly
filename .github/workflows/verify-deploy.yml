@@ -25,10 +25,17 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright-core install --with-deps webkit chromium
-      - name: Connection-check page from its public addresses
+      - name: Domain, certificates, Render history, Nigerian networks (read-only)
         run: |
-          for u in https://roseskincare9-code.github.io/skyfly/ https://raw.githack.com/roseskincare9-code/skyfly/connection-check/index.html; do curl -s -o /dev/null -w "$u -> %{http_code} %{content_type}\n" -m 30 "$u"; done
-          node scripts/diag/diag-checkpage.mjs https://raw.githack.com/roseskincare9-code/skyfly/connection-check/index.html
+          sudo apt-get install -y -qq dnsutils >/dev/null 2>&1 || true
+          node scripts/diag/diag-domain.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Connection-check page at its public address
+        if: always()
+        run: |
+          curl -s -D - -m 30 https://raw.githack.com/roseskincare9-code/skyfly/connection-check/index.html | head -c 700; echo
+          curl -s -o /dev/null -w "github.io -> %{http_code}\n" https://roseskincare9-code.github.io/skyfly/
       - name: Account health report and request trace (encrypted read-out)
         if: always()
         run: node scripts/diag/diag-accounts.mjs
