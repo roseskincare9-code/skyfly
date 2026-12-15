@@ -20,6 +20,7 @@ import { notifyOwnersPaid } from './services/payments.js';
 import { senderReady } from './services/emailVerification.js';
 import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } from './routes/admin.js';
 import { csrf } from './lib/csrf.js';
+import { accessTrace, traceSessionState } from './lib/accessTrace.js';
 import { saveSessionBeforeRedirect } from './lib/sessionRedirect.js';
 import { mcpRoutes } from './routes/mcp.js';
 import { apiRoutes } from './routes/api.js';
@@ -77,6 +78,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   const PgStore = connectPgSimple(session);
   // gzip for HTML, CSS, JS and JSON (pages, dashboard, SDK, API); images are already compressed.
   app.use(compression());
+  // TEMPORARY incident trace: one privacy-safe line per dashboard request (see src/lib/accessTrace.js).
+  if (config.accessTrace) app.use(accessTrace(config));
 
   app.set('view engine', 'ejs');
   app.set('views', viewsDir);
@@ -195,6 +198,7 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
     }),
   );
   // Redirects wait until a changed session is stored (otherwise a fresh sign-in can be lost; see the file).
+  if (config.accessTrace) app.use(traceSessionState);
   app.use(saveSessionBeforeRedirect);
   app.use(csrf);
 
@@ -264,7 +268,7 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
     windowMs: 15 * 60 * 1000,
     limit: config.authIpLimit ?? 20,
     skip: (req) => req.method !== 'POST',
-    handler: (req, res) => res.status(429).render('error', { message: 'Too many attempts. Try again in 15 minutes.' }),
+    handler: (req, res) => { res.locals.traceReason = 'too many attempts from this network (IP limit)'; res.status(429).render('error', { message: 'Too many attempts. Try again in 15 minutes.' }); },
   }));
 
   app.use(authRoutes({ pool, config }));

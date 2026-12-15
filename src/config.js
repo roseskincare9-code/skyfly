@@ -85,6 +85,8 @@ export function loadConfig() {
     mobileApi: process.env.MOBILE_API_ENABLED === 'yes',
     // Per-account limits for sign-in, registration and password reset (src/lib/authThrottle.js).
     authThrottle: true,
+    // TEMPORARY incident trace (src/lib/accessTrace.js): on in production unless ACCESS_TRACE=off.
+    accessTrace: isProduction && process.env.ACCESS_TRACE !== 'off',
     // Sign-in / registration / reset POSTs per IP address per 15 minutes (default 20). Raise it with AUTH_IP_LIMIT
     // if many real customers share one address (mobile networks often do); per-account limits still apply.
     ...(Number(process.env.AUTH_IP_LIMIT) > 0 ? { authIpLimit: Math.min(Number(process.env.AUTH_IP_LIMIT), 1000) } : {}),

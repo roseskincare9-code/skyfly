@@ -9,6 +9,7 @@ function valid(req) {
 }
 
 function reject(res) {
+  res.locals.csrfRejected = true;
   return res.status(403).render('error', { message: 'Your session expired. Go back, refresh the page and try again.' });
 }
 
