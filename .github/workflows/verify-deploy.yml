@@ -25,8 +25,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: Workspace items and plans (read-only)
-        run: node scripts/diag/diag-billing.mjs
+      - name: Video worker usage (read-only)
+        run: node scripts/diag/diag-video.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots
