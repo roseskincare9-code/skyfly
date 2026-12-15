@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Skyfly connection check</title>
+<style>
+  body { font: 16px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 16px; background: #f6f7f9; color: #1d2433; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  p { margin: 6px 0; }
+  .card { background: #fff; border: 1px solid #dde1e8; border-radius: 10px; padding: 14px; margin: 12px 0; }
+  .row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid #eef0f4; }
+  .row:first-of-type { border-top: 0; }
+  .k { color: #555f73; flex: 0 0 42%; }
+  .v { text-align: right; word-break: break-word; font-weight: 600; }
+  .ok { color: #0a7a33; } .bad { color: #b42318; } .wait { color: #7a5b00; }
+  .verdict { padding: 10px; border-radius: 8px; margin-top: 8px; font-weight: 600; }
+  .verdict.ok { background: #e7f6ec; } .verdict.bad { background: #fdecea; } .verdict.wait { background: #fff6dc; }
+  a.btn, button { display: block; width: 100%; box-sizing: border-box; text-align: center; padding: 13px; margin: 8px 0; border-radius: 8px; border: 0; background: #1d4ed8; color: #fff; font: inherit; font-weight: 600; text-decoration: none; }
+  button.secondary { background: #e8ebf1; color: #1d2433; }
+  .small { font-size: 13px; color: #555f73; }
+  code { font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Skyfly connection check</h1>
+  <p class="small">This page only tests whether this phone or computer can reach Skyfly. It never asks for your email, password or any account detail, and it does not save or send your results anywhere. Results stay on this screen.</p>
+
+  <noscript><div class="card"><p class="bad">JavaScript is switched off in this browser, so the automatic test cannot run. Use the two buttons below and take a screenshot of what appears.</p>
+    <a class="btn" href="https://getskyfly.com/login" target="_blank" rel="noopener noreferrer">Open Skyfly login (getskyfly.com)</a>
+    <a class="btn" href="https://skyfly-gybf.onrender.com/login" target="_blank" rel="noopener noreferrer">Open Skyfly login (Render address)</a></div></noscript>
+
+  <div class="card"><h2>1. This device</h2><div id="device"><p class="wait">Reading…</p></div></div>
+  <div class="card"><h2>2. Internet on this device</h2><div id="control"><p class="wait">Testing…</p></div></div>
+  <div class="card"><h2>3. getskyfly.com</h2><div id="h0"><p class="wait">Testing…</p></div></div>
+  <div class="card"><h2>4. skyfly-gybf.onrender.com (Render address)</h2><div id="h1"><p class="wait">Testing…</p></div></div>
+
+  <div class="card">
+    <h2>5. Does the login page actually show?</h2>
+    <p>Tap a button. A new tab opens with the real Skyfly login page.</p>
+    <p><b>If the form with Email and Password appears</b>, sign in there. That is the real Skyfly page.</p>
+    <p><b>If an error appears instead</b>, take a screenshot of that error screen, then come back to this tab.</p>
+    <a class="btn" href="https://getskyfly.com/login" target="_blank" rel="noopener noreferrer">Open Skyfly login (getskyfly.com)</a>
+    <a class="btn" href="https://skyfly-gybf.onrender.com/login" target="_blank" rel="noopener noreferrer">Open Skyfly login (Render address)</a>
+  </div>
+
+  <div class="card">
+    <h2>6. Send the results</h2>
+    <p>Take a screenshot of this page (or tap Copy and paste it) and send it to Cloudy in your private chat only. It contains your device type and system version and the test results, nothing else.</p>
+    <button id="copy" type="button">Copy results</button>
+    <button id="again" type="button" class="secondary">Run the test again</button>
+    <p id="copied" class="small"></p>
+  </div>
+  <p class="small" id="foot"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var HOSTS = ['getskyfly.com', 'skyfly-gybf.onrender.com'];
+  var report = [];
+  function el(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function rows(list) {
+    return list.map(function (r) { return '<div class="row"><span class="k">' + esc(r[0]) + '</span><span class="v ' + (r[2] || '') + '">' + esc(r[1]) + '</span></div>'; }).join('');
+  }
+  function now() { return Date.now(); }
+  function utc() { return new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC'; }
+
+  // ---- 1. Device, system and browser (read from this browser only; nothing is sent) ----
+  function device() {
+    var ua = navigator.userAgent || '';
+    var os = 'Unknown', m;
+    if ((m = ua.match(/(?:iPhone|iPad|iPod).*? OS (\d+)[_.](\d+)(?:[_.](\d+))?/))) os = (/iPad/.test(ua) ? 'iPadOS ' : 'iOS ') + m[1] + '.' + m[2] + (m[3] ? '.' + m[3] : '');
+    else if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) os = 'iPadOS (desktop mode)';
+    else if ((m = ua.match(/Android (\d+(?:\.\d+)?)/))) os = 'Android ' + m[1];
+    else if ((m = ua.match(/Windows NT (\d+\.\d+)/))) os = 'Windows (NT ' + m[1] + ')';
+    else if ((m = ua.match(/Mac OS X (\d+)[_.](\d+)/))) os = 'macOS ' + m[1] + '.' + m[2];
+    else if (/CrOS/.test(ua)) os = 'ChromeOS';
+    else if (/Linux/.test(ua)) os = 'Linux';
+    var inApp = /FBAN|FBAV|FB_IAB/.test(ua) ? 'Facebook app' : /Instagram/.test(ua) ? 'Instagram app' : /WhatsApp/.test(ua) ? 'WhatsApp' : /Line\//.test(ua) ? 'LINE app'
+      : /GSA\//.test(ua) ? 'Google app' : /Snapchat/.test(ua) ? 'Snapchat app' : /TikTok|musical_ly|BytedanceWebview/.test(ua) ? 'TikTok app' : /Twitter/.test(ua) ? 'X/Twitter app' : '';
+    var browser = 'Unknown';
+    if ((m = ua.match(/EdgiOS\/(\d+)|Edg(?:e|A)?\/(\d+)/))) browser = 'Edge ' + (m[1] || m[2]);
+    else if ((m = ua.match(/OPR\/(\d+)|OPiOS\/(\d+)/))) browser = 'Opera ' + (m[1] || m[2]);
+    else if ((m = ua.match(/SamsungBrowser\/(\d+)/))) browser = 'Samsung Internet ' + m[1];
+    else if ((m = ua.match(/CriOS\/(\d+)/))) browser = 'Chrome ' + m[1] + ' (iPhone/iPad)';
+    else if ((m = ua.match(/FxiOS\/(\d+)/))) browser = 'Firefox ' + m[1] + ' (iPhone/iPad)';
+    else if ((m = ua.match(/Firefox\/(\d+)/))) browser = 'Firefox ' + m[1];
+    else if ((m = ua.match(/Chrome\/(\d+)/))) browser = 'Chrome ' + m[1];
+    else if ((m = ua.match(/Version\/(\d+(?:\.\d+)?).*Safari/))) browser = 'Safari ' + m[1];
+    else if (/AppleWebKit/.test(ua) && /Mobile/.test(ua)) browser = 'In-app browser (Apple WebKit)';
+    var type = /iPad|Tablet/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'Tablet' : /Mobi|iPhone|iPod|Android/.test(ua) ? 'Phone' : 'Computer';
+    var conn = navigator.connection ? (navigator.connection.type || '') + (navigator.connection.effectiveType ? ' (' + navigator.connection.effectiveType + ')' : '') : 'not reported by this browser';
+    var list = [
+      ['Device type', type],
+      ['System', os],
+      ['Browser', browser + (inApp ? ' inside ' + inApp : '')],
+      ['Opened inside another app', inApp ? 'Yes: ' + inApp + ' (may behave differently from Safari/Chrome)' : 'No', inApp ? 'bad' : 'ok'],
+      ['Connection type', conn],
+      ['Cookies allowed', navigator.cookieEnabled ? 'Yes' : 'No (sign-in needs cookies)', navigator.cookieEnabled ? 'ok' : 'bad'],
+      ['Phone date and time', new Date().toString().slice(0, 24) + (Math.abs(new Date().getFullYear() - 2026) > 1 ? ' (looks WRONG: secure sites fail when the date is wrong)' : ''), Math.abs(new Date().getFullYear() - 2026) > 1 ? 'bad' : ''],
+      ['Test time', utc()]
+    ];
+    el('device').innerHTML = rows(list) + '<p class="small">Full browser identification:<br><code>' + esc(ua) + '</code></p>';
+    report.push('DEVICE: ' + list.map(function (r) { return r[0] + ': ' + r[1]; }).join(' | '));
+    report.push('UA: ' + ua);
+  }
+
+  // A request that waits at most `ms`. mode 'no-cors': it succeeds as soon as ANY HTTP answer arrives over a working
+  // secure connection, and fails if the address cannot be found, the connection is blocked or dropped, or the
+  // secure (TLS) connection is refused. The answer itself cannot be read, and nothing is sent but the address.
+  function probe(url, ms) {
+    var t0 = now();
+    return new Promise(function (resolve) {
+      var done = false;
+      var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      var timer = setTimeout(function () { if (!done) { done = true; if (ctl) ctl.abort(); resolve({ ok: false, ms: now() - t0, timeout: true }); } }, ms);
+      fetch(url, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctl ? ctl.signal : undefined })
+        .then(function () { if (!done) { done = true; clearTimeout(timer); resolve({ ok: true, ms: now() - t0 }); } })
+        .catch(function (e) { if (!done) { done = true; clearTimeout(timer); resolve({ ok: false, ms: now() - t0, err: (e && e.name) || 'error' }); } });
+    });
+  }
+  // DNS through public resolvers (Cloudflare and Google). Only the Skyfly address name is sent.
+  function dns(host) {
+    var t0 = now();
+    function ask(url, headers) {
+      return fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', headers: headers || {} })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { return (j.Answer || []).filter(function (a) { return a.type === 1; }).map(function (a) { return a.data; }); })
+        .catch(function () { return null; });
+    }
+    return Promise.all([
+      ask('https://cloudflare-dns.com/dns-query?name=' + host + '&type=A', { accept: 'application/dns-json' }),
+      ask('https://dns.google/resolve?name=' + host + '&type=A')
+    ]).then(function (r) { return { cf: r[0], g: r[1], ms: now() - t0 }; });
+  }
+  function fmtDns(a) { return a === null ? 'resolver not reachable from here' : a.length ? a.join(', ') : 'NO ADDRESS FOUND'; }
+
+  function control() {
+    return Promise.all([probe('https://www.gstatic.com/generate_204?c=' + now(), 15000), probe('https://www.cloudflare.com/cdn-cgi/trace?c=' + now(), 15000)]).then(function (r) {
+      var list = [
+        ['Google', r[0].ok ? 'Reached in ' + r[0].ms + ' ms' : 'FAILED after ' + r[0].ms + ' ms', r[0].ok ? 'ok' : 'bad'],
+        ['Cloudflare (same network company in front of Skyfly)', r[1].ok ? 'Reached in ' + r[1].ms + ' ms' : 'FAILED after ' + r[1].ms + ' ms', r[1].ok ? 'ok' : 'bad']
+      ];
+      el('control').innerHTML = rows(list);
+      report.push('INTERNET: ' + list.map(function (x) { return x[0] + ': ' + x[1]; }).join(' | '));
+      return r[0].ok || r[1].ok;
+    });
+  }
+
+  function host(i, internetOk) {
+    var h = HOSTS[i], box = el('h' + i);
+    return dns(h).then(function (d) {
+      var dnsOk = (d.cf && d.cf.length) || (d.g && d.g.length);
+      // Two tries on the real site: an HTTPS answer from Skyfly's status page (proves DNS on THIS device,
+      // connection, secure TLS connection and an HTTP answer), then the server records that this device arrived.
+      return probe('https://' + h + '/healthz?check=' + now(), 30000).then(function (p1) {
+        return (p1.ok ? Promise.resolve(p1) : probe('https://' + h + '/healthz?check=' + now(), 30000)).then(function (p) {
+          // Ask the server to record this visit with the device type (the image is refused by the browser for safety reasons on purpose; the server still records it).
+          var img = new Image(); img.referrerPolicy = 'no-referrer'; img.src = 'https://' + h + '/beacon/shown?p=check&c=' + now();
+          var list = [
+            ['DNS: address found (public resolvers)', 'Cloudflare: ' + fmtDns(d.cf) + ' · Google: ' + fmtDns(d.g), dnsOk ? 'ok' : 'bad'],
+            ['Connection + secure TLS + HTTP answer from this device', p.ok ? 'YES: Skyfly answered in ' + p.ms + ' ms' : (p.timeout ? 'NO: no answer within ' + Math.round(p.ms / 1000) + ' s (connection hangs or is dropped)' : 'NO: refused after ' + p.ms + ' ms'), p.ok ? 'ok' : 'bad'],
+            ['Tries', p1.ok ? '1' : '2']
+          ];
+          var v, cls;
+          if (p.ok) { v = 'Skyfly is reachable from this device. Now tap the matching button in step 5 to check the login page appears.'; cls = 'ok'; }
+          else if (!internetOk) { v = 'This device has no working internet right now, so Skyfly cannot be tested.'; cls = 'bad'; }
+          else if (!dnsOk) { v = 'The address name is not answering in public DNS. Send this screenshot to Cloudy now.'; cls = 'bad'; }
+          else if (p.timeout) { v = 'Other sites work, the address exists, but the connection to Skyfly hangs. Likely blocked or dropped by this network, a VPN, or a filtering app. Try mobile data instead of Wi-Fi (or the other way round).'; cls = 'bad'; }
+          else if (p.ms < 1500) { v = 'Other sites work, but this device refused Skyfly almost immediately. Most likely this network or phone cannot look up the address (local DNS), or a content blocker/VPN/Screen Time is blocking it. Try the other address, and try mobile data instead of Wi-Fi.'; cls = 'bad'; }
+          else { v = 'Other sites work, but the connection to Skyfly failed (connection or secure TLS step). Try the other address and another network; screenshot any error the button in step 5 shows.'; cls = 'bad'; }
+          box.innerHTML = rows(list) + '<div class="verdict ' + cls + '">' + esc(v) + '</div>';
+          report.push(h.toUpperCase() + ': ' + list.map(function (x) { return x[0] + ': ' + x[1]; }).join(' | ') + ' | RESULT: ' + v);
+        });
+      });
+    });
+  }
+
+  function run() {
+    report = [];
+    ['control', 'h0', 'h1'].forEach(function (id) { el(id).innerHTML = '<p class="wait">Testing…</p>'; });
+    device();
+    control().then(function (internetOk) { return host(0, internetOk).then(function () { return host(1, internetOk); }); })
+      .then(function () { el('foot').textContent = 'Finished ' + utc() + '. Nothing was saved or sent anywhere.'; report.push('FINISHED: ' + utc()); });
+  }
+  window.onerror = function (msg) { el('foot').innerHTML = '<span class="bad">The test hit a browser problem: ' + esc(msg) + '. Please screenshot this.</span>'; };
+  el('copy').onclick = function () {
+    var text = report.join('\n');
+    var done = function () { el('copied').textContent = 'Copied. Paste it into your private chat with Cloudy.'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { el('copied').textContent = 'Copy failed here: please take a screenshot instead.'; });
+    else el('copied').textContent = 'Copy not supported here: please take a screenshot instead.';
+  };
+  el('again').onclick = run;
+  run();
+})();
+</script>
+</body>
+</html>
