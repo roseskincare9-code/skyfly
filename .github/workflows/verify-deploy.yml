@@ -24,8 +24,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: OpenAI model availability and compatibility (read-only, owner-approved)
-        run: node scripts/diag/diag-openai.mjs
+      - name: Set OPENAI_MODEL on the skyfly web service, restart once, verify (owner-approved)
+        run: node scripts/diag/diag-setmodel.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots
