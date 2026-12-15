@@ -11,8 +11,8 @@ the design, the migration, and the operating procedure for the fix.
 | Implemented | Yes (PR #165, branch `claude/w6-bound-encryption`) |
 | Locally tested | Yes: unit, integration and mutation tests (below), full suite; compatibility of 093 with the release before W6 (§11) |
 | Migration rehearsed | Yes: synthetic data, and a restored copy of the latest production backup with stand-in secrets (restore-test run 48998586379, passed). See "Rehearsal" |
-| Merged | **No**: needs the owner's approval |
-| Deployed | **No** |
+| Merged | Yes: `615b70b` (13 Dec) |
+| Deployed | Yes, phase 1 (rollout step 1: reads v1 and v2, writes v1, migrate refused); live 13 Dec, deploy check run 49161011906 |
 | Production credentials migrated | **No**: needs the owner's approval (production plan below) |
 | Production security independently verified | **No** |
 
