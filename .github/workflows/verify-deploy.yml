@@ -24,6 +24,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright-core install --with-deps webkit chromium
+      - name: Both addresses from the runner and from independent probes (full responses, timings)
+        run: node scripts/diag/diag-definitive.mjs
       - name: Home page and Log In in Safari (WebKit) and Chrome, signed out
         run: node scripts/diag/diag-render.mjs
       - name: Account health report and request trace (encrypted read-out)
