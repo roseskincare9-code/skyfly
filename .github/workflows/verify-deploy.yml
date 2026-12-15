@@ -1,4 +1,5 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Real-browser rendering (Safari/WebKit, Chrome), then encrypted read-out.
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Sleep/wake evidence, then one controlled sign-in
+# with the restricted synthetic live-test account (test business only), then the test sign-in is cleared.
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -12,12 +13,11 @@ on:
         required: false
         default: ''
 permissions:
-  pages: write
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,13 +25,37 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright-core install --with-deps webkit chromium
-      - name: App start-ups and sleeps (last 8 days)
-        run: node scripts/diag/diag-starts.mjs
+      - name: The four access links (status, final address, form on page)
+        run: |
+          for u in https://getskyfly.com/ https://getskyfly.com/login https://getskyfly.com/admin/login https://skyfly-gybf.onrender.com/login https://www.getskyfly.com/login; do
+            curl -s -L -o /tmp/b -w "$u -> HTTP %{http_code} | final %{url_effective} | %{size_download} B | %{time_total}s" -m 60 "$u"
+            echo " | password field: $(grep -c 'type=\"password\"' /tmp/b) | sign-in form: $(grep -cE 'action=\"/(admin/)?login\"' /tmp/b) | error text: $(grep -ciE 'something went wrong|internal server error|bad gateway' /tmp/b)"
+          done
+      - name: Home and Log In in Safari (WebKit) and Chrome, signed out
+        run: node scripts/diag/diag-render.mjs
+      - name: Sleep/wake evidence (read-only)
+        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-wake.mjs wake
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      - name: Account health report and request trace (encrypted read-out)
+      - name: Start availability monitor (getskyfly.com/healthz every 2 s during the test)
+        run: (DURATION=600 node scripts/diag/diag-wake.mjs uptime > uptime.txt 2>&1 &)
+      - name: Test sign-in on (new random password, hash on Render, one redeploy of the same commit)
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs enable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Sign in, dashboard, orders, customers on desktop and phone (synthetic test business only)
+        run: node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-login2.mjs
+      - name: Clear the test sign-in setting
         if: always()
-        run: node scripts/diag/diag-accounts.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs disable
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Confirm the setting is cleared; availability during the test
+        if: always()
+        run: |
+          node --import ./scripts/lib/redact-output.mjs scripts/diag/diag-wake.mjs checkvar
+          for i in $(seq 1 60); do grep -q UPTIME uptime.txt 2>/dev/null && break; sleep 10; done
+          cat uptime.txt
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots
