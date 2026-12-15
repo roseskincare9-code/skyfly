@@ -54,6 +54,6 @@ test('CSP reports are recorded as directive and kind only', async () => {
   assert.equal(r.status, 204);
   await new Promise((res) => setTimeout(res, 20));
   const line = lines.find((l) => l.includes('CSP VIOLATION'));
-  assert.equal(line, 'Access trace: CSP VIOLATION on login | directive script-src-elem | blocked another site | mobile Safari');
+  assert.equal(line, 'Access trace: CSP VIOLATION on login | directive script-src-elem | blocked another site | mobile Safari 17');
   assert.ok(!lines.join('\n').match(/secret@|evil\.example|token=/));
 });

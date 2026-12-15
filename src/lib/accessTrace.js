@@ -33,7 +33,12 @@ export function deviceCategory(ua) {
   const u = String(ua || '');
   const kind = /Mobi|Android|iPhone|iPad/i.test(u) ? 'mobile' : 'desktop';
   const browser = /Edg\//.test(u) ? 'Edge' : /OPR\/|Opera/.test(u) ? 'Opera' : /SamsungBrowser/.test(u) ? 'Samsung' : /FBAN|FBAV|Instagram|WhatsApp/.test(u) ? 'in-app' : /Chrome\//.test(u) ? 'Chrome' : /Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : u ? 'other' : 'none';
-  return `${kind} ${browser}`;
+  // Versions only (e.g. "iOS 15.7, Safari 15"), to spot old systems and automatic link-preview fetchers.
+  const ios = u.match(/(?:iPhone|iPad|CPU) OS (\d+)[_.](\d+)/); const android = u.match(/Android (\d+)/); const mac = /Macintosh/.test(u);
+  const os = ios ? `iOS ${ios[1]}.${ios[2]}` : android ? `Android ${android[1]}` : mac ? 'macOS' : /Windows/.test(u) ? 'Windows' : '';
+  const ver = (u.match(browser === 'Safari' ? /Version\/(\d+)/ : browser === 'Chrome' ? /(?:Chrome|CriOS)\/(\d+)/ : /$^/) || [])[1];
+  const bot = /bot|crawl|spider|preview|facebookexternalhit|Slack|Telegram|Discord|Twitterbot|WhatsApp\/|curl|python|node-fetch|Go-http/i.test(u) ? ' (automatic fetcher)' : '';
+  return `${kind} ${browser}${ver ? ` ${ver}` : ''}${os ? ` on ${os}` : ''}${bot}`;
 }
 
 const redirectCategory = (loc) => {

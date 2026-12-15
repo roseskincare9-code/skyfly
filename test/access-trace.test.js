@@ -28,14 +28,15 @@ test('route and device categories', () => {
   assert.equal(routeCategory('/businesses/2/orders'), 'business:orders');
   assert.equal(routeCategory('/businesses/2/orders/15'), 'business:orders:item');
   assert.equal(routeCategory('/admin/login'), 'admin-login');
-  assert.equal(deviceCategory('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605 Version/17 Mobile/15E Safari/604'), 'mobile Safari');
-  assert.equal(deviceCategory('Mozilla/5.0 (Windows NT 10.0) Chrome/131 Safari/537'), 'desktop Chrome');
+  assert.equal(deviceCategory('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605 Version/17 Mobile/15E Safari/604'), 'mobile Safari 17 on iOS 17.0');
+  assert.equal(deviceCategory('Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1 facebookexternalhit/1.1'), 'mobile Safari 15 on iOS 15.7 (automatic fetcher)');
+  assert.equal(deviceCategory('Mozilla/5.0 (Windows NT 10.0) Chrome/131 Safari/537'), 'desktop Chrome 131 on Windows');
 });
 
 test('sign-in page, CSRF refusal, real sign-in, signed-in dashboard', async () => {
   const a = request.agent(app);
   await a.get('/login').set('User-Agent', 'Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile Safari/537');
-  assert.match(await last(), /^Access trace: GET login on \S+ → 200 in \d+ ms \| cookie no \| session none \| redirect - \| mobile Chrome$/);
+  assert.match(await last(), /^Access trace: GET login on \S+ → 200 in \d+ ms \| cookie no \| session none \| redirect - \| mobile Chrome 131 on Android 14$/);
   await a.post('/login').type('form').send({ _csrf: 'stale-token-from-an-old-page', email: EMAIL, password: PASS });
   assert.match(await last(), /POST login .*→ 403 .*\| cookie yes \| session not signed in \(valid visitor session\) .*\| CSRF refused/);
   const _csrf = await csrfToken(a, '/login');
@@ -76,7 +77,7 @@ test('home and sign-in pages report that they were displayed', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.headers['content-type'], 'image/gif');
   assert.match(r.headers['cache-control'], /no-store/);
-  assert.match(await last(), /^Access trace: GET PAGE SHOWN: login on \S+ → 200 .*\| mobile Safari$/);
+  assert.match(await last(), /^Access trace: GET PAGE SHOWN: login on \S+ → 200 .*\| mobile Safari 17$/);
   await request(app).get('/beacon/shown?p=<script>');
   assert.match(await last(), /GET PAGE SHOWN on /);
 });
