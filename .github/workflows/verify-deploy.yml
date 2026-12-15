@@ -1,5 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Sleep/wake evidence, then one controlled sign-in
-# with the restricted synthetic live-test account (test business only), then the test sign-in is cleared.
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Read-only OpenAI model check (owner-approved).
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -25,8 +24,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: Account health report and request trace (encrypted read-out)
-        run: node scripts/diag/diag-accounts.mjs
+      - name: OpenAI model availability and compatibility (read-only, owner-approved)
+        run: node scripts/diag/diag-openai.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots
