@@ -30,12 +30,30 @@
   .start .fine { font-size: 14px; color: var(--muted); }
   @media (max-width: 420px) { .start .card .btn { align-self: stretch; text-align: center; } }
   .home footer { margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--border); display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+  .home-signin { max-width: 440px; margin: 16px 0 0; padding: 20px; }
+  .home-signin h2 { font-size: 20px; margin: 0 0 4px; }
+  .home-signin label { margin-top: 10px; }
+  .home-signin button[type=submit] { width: 100%; margin-top: 16px; padding: 12px; }
+  .home-signin .links { margin: 12px 0 0; font-size: 14px; display: flex; gap: 14px; flex-wrap: wrap; }
 </style>
 <div class="home" data-home>
   <header class="home-top">
     <a class="auth-brand" href="/" style="margin:0"><span class="logo-mark"><%- include('partials/icon', { name: 'spark', size: 22 }) %></span><span>Skyfly<small>by ScaleForge Business Hub</small></span></a>
     <nav aria-label="Account"><a class="btn secondary" href="/pricing">Pricing</a><a class="btn secondary" href="/login" data-home-login>Log In</a><a class="btn" href="/signup" data-home-nav-signup>Sign Up</a></nav>
   </header>
+
+  <%# Sign-in straight from the home page: plain HTML form, no scripts, the same POST /login as the sign-in page. %>
+  <form class="card home-signin" method="post" action="/login" data-home-signin aria-labelledby="home-signin-title">
+    <h2 id="home-signin-title">Log in to your business</h2>
+    <%- include("partials/csrf") %>
+    <label for="home-email">Email address</label>
+    <input id="home-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
+    <label for="home-password">Password</label>
+    <input id="home-password" name="password" type="password" autocomplete="current-password" required>
+    <input type="hidden" name="remember" value="1">
+    <button type="submit" data-home-signin-submit>Log In</button>
+    <p class="links"><a href="/forgot-password">Forgot Password?</a></p>
+  </form>
 
   <div class="hero">
     <h1>Turn your ads into orders, in one place.</h1>
