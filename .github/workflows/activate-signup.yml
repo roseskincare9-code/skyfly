@@ -21,9 +21,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       # Whether the two keys exist (yes / no only; values are never printed). Only these two named secrets
       # are read: a step that serialises ALL secrets (toJSON(secrets)) makes GitHub hold every run for
       # approval ("action_required", no job ever starts), which kept this workflow from running at all.
@@ -39,7 +36,7 @@ jobs:
             else echo "MISS  $1: not a repository secret (Settings > Secrets and variables > Actions; the name is exact and case-sensitive)"; fi; }
           check CLOUDFLARE_API_TOKEN "$HAS_CF_SECRET" "$HAS_CF_VAR"
           check RESEND_API_KEY "$HAS_RS_SECRET" "$HAS_RS_VAR"
-      - run: node scripts/activate-signup.mjs
+      - run: node --import ./scripts/lib/redact-output.mjs scripts/activate-signup.mjs
         env:
           # A secret is preferred; a key mistakenly saved as a Variable is accepted (with the warning above).
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || vars.CLOUDFLARE_API_TOKEN }}

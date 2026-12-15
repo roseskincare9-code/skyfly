@@ -32,9 +32,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - name: Two tiny test videos for the playback check (generated, a few KB)
@@ -46,44 +43,44 @@ jobs:
         id: signup
         continue-on-error: true
         run: |
-          node scripts/resend-key-env.mjs
-          node test/e2e/live-signup-verify.e2e.js
+          node --import ./scripts/lib/redact-output.mjs scripts/resend-key-env.mjs
+          node --import ./scripts/lib/redact-output.mjs test/e2e/live-signup-verify.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
-        run: node scripts/e2e-login.mjs enable
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs enable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: 2. Owners' sign-in, isolation, workspace switching, invitations (test businesses only)
         id: tenancy
         continue-on-error: true
-        run: node test/e2e/live-tenancy.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-tenancy.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: 3. Three separate non-admin accounts, each confined to its own business (GET and POST)
         id: iso3
         continue-on-error: true
-        run: node test/e2e/live-iso3.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-iso3.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: 4. Cloudy (AI Media Buyer) on a fresh test business, with its own business context and isolation
         id: cloudy
         continue-on-error: true
-        run: node test/e2e/live-cloudy.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-cloudy.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: 5. Video playback — byte ranges (Safari/iPhone), inline player loads and seeks, isolation, clean-up
         id: media
         continue-on-error: true
-        run: node test/e2e/live-media.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-media.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
           MP4: ${{ runner.temp }}/check.mp4
           WEBM: ${{ runner.temp }}/check.webm
       - name: Disable the live-test sign-in again
         if: always()
-        run: node scripts/e2e-login.mjs disable
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs disable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Summary

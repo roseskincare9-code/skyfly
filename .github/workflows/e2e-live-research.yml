@@ -28,54 +28,51 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - name: Sign-in for the live-test accounts (new password; hash on the server; redeploy)
-        run: node scripts/e2e-login.mjs enable
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs enable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: One research run on the demo test business
         if: inputs.check == 'research'
-        run: node test/e2e/live-research.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-research.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
           QUESTION: ${{ inputs.question }}
           MARKETS: ${{ inputs.markets }}
       - name: One audience plan on the demo test business (+ isolation)
         if: inputs.check == 'audiences'
-        run: node test/e2e/live-audiences.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-audiences.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: One Claudia strategy on the demo test business (+ isolation)
         if: inputs.check == 'strategy'
-        run: node test/e2e/live-strategy.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-strategy.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Lifecycle journeys (drafts), segments, reporting, subscription and roles (no AI, nothing sent)
         if: inputs.check == 'lifecycle'
-        run: node test/e2e/live-lifecycle.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-lifecycle.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Cloudy Command Center (one short read-only instruction) and MCP server (temporary key, read tools only; nothing executed or sent)
         if: inputs.check == 'director'
-        run: node test/e2e/live-director.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-director.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Live connectors check (WordPress / WooCommerce and Telegram; nothing saved or sent)
         if: inputs.check == 'connectors'
-        run: node test/e2e/live-connectors.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-connectors.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Production settings snapshot (names only, set / not set; no values)
         if: always() && inputs.check == 'lifecycle'
-        run: node scripts/launch-config.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/launch-config.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Disable the live-test sign-in again
         if: always()
-        run: node scripts/e2e-login.mjs disable
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs disable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

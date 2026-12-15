@@ -20,16 +20,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - name: Wake the Skyfly service (free plan sleeps when idle)
         run: |
           curl -s -m 90 -o /dev/null -w 'wake: HTTP %{http_code}\n' https://skyfly-gybf.onrender.com/healthz || true
       - run: >-
-          node scripts/perf.mjs
+          node --import ./scripts/lib/redact-output.mjs scripts/perf.mjs
           "Skyfly demo page (hosted)|https://skyfly-gybf.onrender.com/p/skyfly-demo/|.sky-opt >> nth=1"
           "Larose page (GitHub Pages)|https://roseskincare9-code.github.io/Larosenigeria/|text=Order Power Glow"
           "Skyfly dashboard sign-in|https://skyfly-gybf.onrender.com/login|#email"

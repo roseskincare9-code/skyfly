@@ -24,9 +24,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - name: Raw HTTP diagnostics (status line and headers only)
         if: inputs.url != ''
         run: |
@@ -35,7 +32,7 @@ jobs:
             curl -sS -o /dev/null -D - -m 150 -w 'time_total=%{time_total}s http_code=%{http_code} ip=%{remote_ip}\n' "${{ inputs.url }}$path" || echo "curl exit $?"
           done
           echo "=== DNS"; getent hosts "$(echo '${{ inputs.url }}' | sed -E 's#https?://([^/]+).*#\1#')" || true
-      - run: node scripts/verify-deploy.mjs "${{ inputs.url }}"
+      - run: node --import ./scripts/lib/redact-output.mjs scripts/verify-deploy.mjs "${{ inputs.url }}"
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           LINK_ENV_GROUP: ${{ inputs.link_env_group }}

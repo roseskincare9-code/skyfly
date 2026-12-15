@@ -17,5 +17,5 @@ test('no workflow reads every secret or variable at once', () => {
 test('the onboarding readiness check always disables the live-test sign-in it enabled', () => {
   const y = readFileSync(new URL('e2e-live-onboarding.yml', DIR), 'utf8');
   assert.match(y, /e2e-login\.mjs enable/);
-  assert.match(y, /if: always\(\)\s*\n\s*run: node scripts\/e2e-login\.mjs disable/);
+  assert.match(y, /if: always\(\)\s*\n\s*run: node --import \.\/scripts\/lib\/redact-output\.mjs scripts\/e2e-login\.mjs disable/);
 });
