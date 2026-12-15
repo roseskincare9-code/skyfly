@@ -4,7 +4,7 @@
 // where a redirect pointed (category only), CSRF / rate-limit refusals, and requests the browser abandoned.
 // Never logged: cookie or token values, IP addresses, emails, form fields, query strings, page contents.
 // Remove after the incident (or keep as monitoring by the owner's decision).
-const SKIP = /^\/(static|sdk|healthz|favicon\.ico|robots\.txt|api\/public|p\/|_preview|o\/|webhooks?|payments?\/webhook|telegram|mcp|backup)(\/|$)/;
+const SKIP = /^\/(static|sdk|healthz|favicon\.ico|robots\.txt|api\/public|p\/|_preview|o\/|webhooks?|payments?\/webhook|telegram|mcp|backup|csp-report)(\/|$)/;
 
 export function routeCategory(path) {
   const p = String(path || '/');
@@ -87,4 +87,20 @@ const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA
 export function shownBeacon(req, res) {
   res.set('Cache-Control', 'no-store');
   res.type('gif').send(GIF);
+}
+
+// What the browser's security policy blocked (from its CSP report): the page category, the directive, and the
+// kind of thing blocked (inline code, another site, …), never the address or any sample of it.
+export function cspReport(req, res) {
+  const items = [].concat(req.body ?? []).map((x) => x?.['csp-report'] ?? x?.body ?? x).filter((x) => x && typeof x === 'object').slice(0, 5);
+  for (const r of items) {
+    const blocked = String(r['blocked-uri'] ?? r.blockedURL ?? '');
+    const kind = /^(inline|eval|data|blob|wasm-eval)$/.test(blocked) ? blocked : blocked.startsWith('data:') ? 'data' : !blocked ? 'unknown'
+      : (() => { try { return new URL(blocked).hostname === req.hostname ? 'this site' : 'another site'; } catch { return 'unknown'; } })();
+    let page = 'unknown';
+    try { page = routeCategory(new URL(String(r['document-uri'] ?? r.documentURL ?? '')).pathname); } catch { /* unknown */ }
+    const directive = String(r['effective-directive'] ?? r.effectiveDirective ?? r['violated-directive'] ?? '').split(' ')[0].replace(/[^a-z-]/g, '').slice(0, 40) || 'unknown';
+    console.log(`Access trace: CSP VIOLATION on ${page} | directive ${directive} | blocked ${kind} | ${deviceCategory(req.headers['user-agent'])}`);
+  }
+  res.status(204).end();
 }

@@ -20,7 +20,7 @@ import { notifyOwnersPaid } from './services/payments.js';
 import { senderReady } from './services/emailVerification.js';
 import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } from './routes/admin.js';
 import { csrf } from './lib/csrf.js';
-import { accessTrace, traceSessionState, shownBeacon } from './lib/accessTrace.js';
+import { accessTrace, traceSessionState, shownBeacon, cspReport } from './lib/accessTrace.js';
 import { saveSessionBeforeRedirect } from './lib/sessionRedirect.js';
 import { mcpRoutes } from './routes/mcp.js';
 import { apiRoutes } from './routes/api.js';
@@ -138,6 +138,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
     }
   });
 
+  // TEMPORARY incident signal: the browser reports what the security policy (CSP) blocked; directive and kind only.
+  app.post('/csp-report', express.json({ type: ['application/csp-report', 'application/json', 'application/reports+json'], limit: '16kb' }), cspReport);
   // www.<dashboard domain> (e.g. www.getskyfly.com) goes to the main address.
   if (config.dashboardHost) {
     app.use((req, res, next) => (req.hostname === `www.${config.dashboardHost}` ? res.redirect(301, `${config.publicBaseUrl}${req.originalUrl}`) : next()));
@@ -153,7 +155,7 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   // "upgrade-insecure-requests" stays on in production (HTTPS only); a local plain-http server drops it, because
   // Safari's engine applies it even to localhost and then fails every form post.
   app.use(helmet({
-    contentSecurityPolicy: { directives: { ...(config.isProduction ? {} : { 'upgrade-insecure-requests': null }), 'form-action': ["'self'", 'https://checkout.stripe.com', 'https://connect.stripe.com', 'https://www.paypal.com', 'https://www.sandbox.paypal.com', 'https://checkout.paystack.com', 'https://www.facebook.com'] } },
+    contentSecurityPolicy: { directives: { ...(config.isProduction ? {} : { 'upgrade-insecure-requests': null }), 'report-uri': ['/csp-report'], 'form-action': ["'self'", 'https://checkout.stripe.com', 'https://connect.stripe.com', 'https://www.paypal.com', 'https://www.sandbox.paypal.com', 'https://checkout.paystack.com', 'https://www.facebook.com'] } },
   }));
 
   // Dashboard fonts (versioned file names, so they can be cached for a year).
