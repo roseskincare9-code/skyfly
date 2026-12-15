@@ -16,14 +16,15 @@ if (process.argv[2] === 'check') {
   }
 } else if (process.argv[2] === 'upgrade') {
   if (before.body.serviceDetails?.plan !== 'free') { console.log('Not on the free plan: nothing changed.'); process.exit(0); }
-  const r = await rn(`/services/${ID}`, { method: 'PATCH', body: { serviceDetails: { plan: 'starter' } } });
+  let r = await rn(`/services/${ID}`, { method: 'PATCH', body: { serviceDetails: { plan: 'starter' } } });
+  if (r.status === 400 && /plan/i.test(JSON.stringify(r.body))) { console.log(`'starter' refused: ${JSON.stringify(r.body).slice(0, 200)}; trying the same $7 plan by its new name`); r = await rn(`/services/${ID}`, { method: 'PATCH', body: { serviceDetails: { plan: '0.5c-512mb' } } }); }
   console.log(`upgrade request: HTTP ${r.status} ${r.status >= 300 ? JSON.stringify(r.body).slice(0, 300) : ''}`);
   if (r.status >= 300) process.exit(1);
   for (let i = 0; i < 60; i += 1) {
     await new Promise((x) => setTimeout(x, 10000));
     const s = (await rn(`/services/${ID}`)).body; const d = (await rn(`/services/${ID}/deploys?limit=1`)).body?.[0]?.deploy;
     console.log(`${new Date().toISOString().slice(11, 19)} plan ${s.serviceDetails?.plan} | latest deploy ${d?.status} ${d?.commit?.id?.slice(0, 7) ?? ''} ${d?.trigger ?? ''}`);
-    if (s.serviceDetails?.plan === 'starter' && (!d || !/progress|pending|created/.test(d.status))) break;
+    if (s.serviceDetails?.plan !== 'free' && (!d || !/progress|pending|created/.test(d.status))) break;
   }
   console.log(`service after: ${show((await rn(`/services/${ID}`)).body)}`);
 }
