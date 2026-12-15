@@ -9,6 +9,7 @@ const SKIP = /^\/(static|sdk|healthz|favicon\.ico|robots\.txt|api\/public|p\/|_p
 export function routeCategory(path) {
   const p = String(path || '/');
   if (p === '/') return 'home';
+  if (p === '/beacon/shown') return 'PAGE SHOWN';
   if (p === '/login') return 'login';
   if (p === '/logout') return 'logout';
   if (p === '/admin/login') return 'admin-login';
@@ -44,7 +45,8 @@ export function accessTrace(config, log = console) {
   return (req, res, next) => {
     if (SKIP.test(req.path) || req.method === 'OPTIONS') return next();
     const started = Date.now();
-    const route = routeCategory(req.path); // now: a mounted middleware later sees a shortened path
+    const shown = req.path === '/beacon/shown' && ['home', 'login', 'admin-login'].includes(req.query.p) ? `: ${req.query.p}` : '';
+    const route = routeCategory(req.path) + shown; // now: a mounted middleware later sees a shortened path
     const cookie = /(?:^|;\s*)skyfly\.sid=/.test(req.headers.cookie || '');
     let done = false;
     const line = (outcome) => {
@@ -77,4 +79,12 @@ export function traceSessionState(req, res, next) {
     req.traceSessionLoaded = sid === req.sessionID;
   }
   next();
+}
+
+// "This page reached the browser and was displayed": a 1×1 image at the end of the home and sign-in pages,
+// never cached, so the trace can tell a page that arrived from one that did not.
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+export function shownBeacon(req, res) {
+  res.set('Cache-Control', 'no-store');
+  res.type('gif').send(GIF);
 }

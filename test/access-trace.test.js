@@ -66,3 +66,17 @@ test('nothing private is logged', () => {
   for (const s of [EMAIL, 'trace.owner', PASS, 'stale-token', 'not-a-real-session', 'nobody@', '127.0.0.1', '::ffff']) assert.ok(!text.includes(s), `logged ${s}`);
   assert.ok(lines.length >= 8);
 });
+
+test('home and sign-in pages report that they were displayed', async () => {
+  for (const [path, p] of [['/', 'home'], ['/login', 'login'], ['/admin/login', 'admin-login']]) {
+    const html = (await request(app).get(path)).text;
+    assert.ok(html.includes(`<img src="/beacon/shown?p=${p}"`), `${path} has the display signal`);
+  }
+  const r = await request(app).get('/beacon/shown?p=login').set('User-Agent', 'Mozilla/5.0 (iPhone) Version/17 Mobile Safari/604');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'image/gif');
+  assert.match(r.headers['cache-control'], /no-store/);
+  assert.match(await last(), /^Access trace: GET PAGE SHOWN: login on \S+ → 200 .*\| mobile Safari$/);
+  await request(app).get('/beacon/shown?p=<script>');
+  assert.match(await last(), /GET PAGE SHOWN on /);
+});
