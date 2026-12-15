@@ -1,4 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Encrypted read-out of the app's account health report.
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Real-browser rendering (Safari/WebKit, Chrome), then encrypted read-out.
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -15,14 +15,26 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Account health report (encrypted read-out; counts only in the clear)
+      - run: npm ci
+      - run: npx playwright-core install --with-deps webkit chromium
+      - name: Home page and Log In in Safari (WebKit) and Chrome, signed out
+        run: node scripts/diag/diag-render.mjs
+      - name: Account health report and request trace (encrypted read-out)
+        if: always()
         run: node scripts/diag/diag-accounts.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-evidence
+          path: diag-evidence
+          retention-days: 7
