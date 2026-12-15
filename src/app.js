@@ -20,7 +20,7 @@ import { notifyOwnersPaid } from './services/payments.js';
 import { senderReady } from './services/emailVerification.js';
 import { adminRoutes, adminLoginRoutes, backupKeyRoutes, backupReportRoute } from './routes/admin.js';
 import { csrf } from './lib/csrf.js';
-import { accessTrace, traceSessionState } from './lib/accessTrace.js';
+import { accessTrace, traceSessionState, shownBeacon } from './lib/accessTrace.js';
 import { saveSessionBeforeRedirect } from './lib/sessionRedirect.js';
 import { mcpRoutes } from './routes/mcp.js';
 import { apiRoutes } from './routes/api.js';
@@ -201,6 +201,8 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   if (config.accessTrace) app.use(traceSessionState);
   app.use(saveSessionBeforeRedirect);
   app.use(csrf);
+  // TEMPORARY incident signal: the home and sign-in pages were displayed (see src/lib/accessTrace.js).
+  app.get('/beacon/shown', shownBeacon);
 
   // Signed-in pages (business dashboards, orders and customers, settings, Super Admin) are never stored by the
   // browser or any cache in between: on a shared computer, Back after signing out must not show the previous
