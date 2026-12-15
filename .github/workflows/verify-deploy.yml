@@ -25,16 +25,10 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright-core install --with-deps webkit chromium
-      - name: Turn on GitHub Pages for the connection-check branch (if not already on)
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: Connection-check page from its public addresses
         run: |
-          gh api repos/${{ github.repository }}/pages 2>&1 | head -c 400; echo
-          gh api -X POST repos/${{ github.repository }}/pages -f 'source[branch]=connection-check' -f 'source[path]=/' 2>&1 | head -c 400; echo
-      - name: Connection-check page, served locally, in Safari engine and Chrome
-        run: |
-          mkdir -p /tmp/cc && git fetch -q origin connection-check && git show origin/connection-check:index.html > /tmp/cc/index.html
-          (cd /tmp/cc && python3 -m http.server 8099 >/dev/null 2>&1 &) ; sleep 2
-          node scripts/diag/diag-checkpage.mjs http://localhost:8099/
+          for u in https://roseskincare9-code.github.io/skyfly/ https://raw.githack.com/roseskincare9-code/skyfly/connection-check/index.html; do curl -s -o /dev/null -w "$u -> %{http_code} %{content_type}\n" -m 30 "$u"; done
+          node scripts/diag/diag-checkpage.mjs https://raw.githack.com/roseskincare9-code/skyfly/connection-check/index.html
       - name: Account health report and request trace (encrypted read-out)
         if: always()
         run: node scripts/diag/diag-accounts.mjs
