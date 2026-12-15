@@ -25,8 +25,10 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright-core install --with-deps webkit chromium
-      - name: Check-page addresses and Nigerian consumer networks
-        run: node scripts/diag/diag-hosts.mjs
+      - name: App start-ups and sleeps (last 8 days)
+        run: node scripts/diag/diag-starts.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Account health report and request trace (encrypted read-out)
         if: always()
         run: node scripts/diag/diag-accounts.mjs
