@@ -33,6 +33,20 @@ for (const [name, engine, opts] of runs) {
   });
   console.log(`page: title "${info.title}", ${info.text} characters, stylesheets ${info.styled}, width ${info.width}/${info.vw}, font ${info.font}`);
   console.log(`"Log In" links: ${info.links.join(' || ') || 'NONE'}`);
+  // The home page's own sign-in form (PR #172): visible without scrolling, and it really submits (made-up account).
+  try {
+    const f = p.locator('[data-home-signin]');
+    if (await f.count()) {
+      const box = await f.boundingBox();
+      console.log(`home sign-in form: visible ${await f.isVisible()}, top at ${Math.round(box.y)} px of a ${p.viewportSize().height} px screen${box.y + 120 < p.viewportSize().height ? ' (on the first screen)' : ' (BELOW the first screen)'}`);
+      await p.fill('#home-email', `render-check-${name}@skyfly.invalid`); await p.fill('#home-password', 'not-a-real-password');
+      t = Date.now();
+      const [resp] = await Promise.all([p.waitForNavigation({ timeout: 20000 }), p.click('[data-home-signin-submit]')]);
+      const txt = await p.locator('body').innerText();
+      console.log(`home form submit → HTTP ${resp?.status()} in ${Date.now() - t} ms; answer: ${/Invalid email or password/.test(txt) ? 'normal "Invalid email or password" (form works)' : /session expired/i.test(txt) ? 'CSRF REFUSED' : 'OTHER'}`);
+      await p.goto(`${BASE}/`, { waitUntil: 'load' });
+    } else console.log('home sign-in form: not on the page');
+  } catch (e) { console.log(`home sign-in form FAILED: ${e.message.split('\n')[0]}`); }
   try {
     const link = p.locator('a[href="/login"]:visible').first();
     t = Date.now();
