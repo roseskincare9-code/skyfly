@@ -1,3 +1,4 @@
+import { parseConfig as parseTransferConfig } from './bankTransfer.js';
 import { resolveOptions, optionsLabel } from '../lib/options.js';
 import { createHash } from 'node:crypto';
 import { normalizePhone } from '../lib/phone.js';
@@ -90,10 +91,11 @@ export function validateOrderInput(body) {
   const landingPage = str(body?.landingPage).toLowerCase();
   if (!landingPage) fields.landingPage = 'Missing landing page.';
 
-  // Payment on Delivery (default) or online in USD through the business's Stripe or PayPal.
+  // Payment on Delivery (default), online in USD through the business's Stripe or PayPal, or bank transfer to the
+  // account shown by the page (only on pages that have bank transfer instructions; checked when saving).
   const paymentMethod = body?.paymentMethod === undefined || body?.paymentMethod === null || body?.paymentMethod === '' ? 'cod' : String(body.paymentMethod);
-  if (!['cod', 'stripe', 'paypal'].includes(paymentMethod)) fields.paymentMethod = 'Choose a payment method.';
-  // Online payment needs an email for the receipt.
+  if (!['cod', 'stripe', 'paypal', 'bank_transfer'].includes(paymentMethod)) fields.paymentMethod = 'Choose a payment method.';
+  // Online payment and bank transfer need an email for the receipt.
   if (paymentMethod !== 'cod' && !email && !fields.email) fields.email = 'Enter your email address for the payment receipt.';
   if (Object.keys(fields).length > 0) {
     throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details and try again.', { fields });
@@ -130,7 +132,7 @@ export async function loadLandingPage(client, slug) {
     `SELECT lp.id, lp.business_id, lp.status, lp.url, lp.custom_domain, lp.test_mode, lp.upsell_product_id,
             (lp.published_version_id IS NOT NULL) AS hosted, coalesce(lp.currency, b.currency) AS currency, b.currency AS business_currency,
             b.order_prefix, b.subdomain AS business_subdomain,
-            b.delivery_fee_minor, b.free_delivery_from_minor, b.usd_delivery_fee_minor
+            b.delivery_fee_minor, b.free_delivery_from_minor, b.usd_delivery_fee_minor, lp.bank_transfer
        FROM landing_pages lp JOIN businesses b ON b.id = lp.business_id
       WHERE lp.slug = $1`,
     [slug],
@@ -306,6 +308,14 @@ export async function createOrder(pool, input, auth, config) {
       throw new OrderError(409, 'GATEWAY_UNAVAILABLE', 'This payment option is not available right now. Please choose another one.');
     }
     const items = await loadPricedItems(client, page, input.items, { usd: online });
+    // Bank transfer: only on a page with transfer instructions, and only for the packages it names (add-ons too).
+    if (input.paymentMethod === 'bank_transfer') {
+      const transfer = parseTransferConfig(page.bank_transfer);
+      if (!transfer || (transfer.currency && transfer.currency !== page.currency)
+        || !input.items.every((i) => transfer.products.includes(i.code))) {
+        throw new OrderError(409, 'PAYMENT_METHOD_UNAVAILABLE', 'Bank transfer is not available for this order. Please contact us on WhatsApp.');
+      }
+    }
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
     // Online orders are in USD with the business's own USD delivery fee; Payment on Delivery keeps the
     // business's currency (NGN for Nigerian shops).

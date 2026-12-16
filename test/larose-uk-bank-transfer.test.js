@@ -1,0 +1,277 @@
+// Larose UK page, Package 1 (£75) paid by UK bank transfer (Payoneer GBP receiving account in Citibank's name):
+// the shipped one-time page update, the order saved as AWAITING PAYMENT, the customer's payment instructions page
+// with the exact bank details, the "I HAVE PAID" form (which never marks anything paid), and the review in the
+// dashboard (only an owner or manager confirms money; staff cannot; another business sees nothing).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import request from 'supertest';
+import { setup, resetDatabase, csrfToken } from './helpers.js';
+import { installPackagedPage, applyPackagedUpdates, applyConnect } from '../src/services/packagedPages.js';
+import { hashPassword } from '../src/lib/passwords.js';
+
+const SRC = path.resolve('landing-pages/install/larose-uk');
+const { pool, app } = setup({ allowedOrigins: [] });
+const quiet = { log: () => {}, error: () => {} };
+const cfg = { publicBaseUrl: 'http://skyfly.test' };
+const BANK = [
+  ['Bank', 'Citibank'], ['Beneficiary', 'LAROSE SKINCARE LLC'], ['Transfer type', 'Local transfer'], ['Sort code', '18-50-08'],
+  ['Account number', '57227272'], ['IBAN', 'GB88CITI18500857227272'], ['BIC/SWIFT', 'CITIGB2L'],
+  ['Bank address', 'Canada Square, Canary Wharf, London, E14 5LB, United Kingdom'],
+];
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a40000000049454e44ae426082', 'hex');
+let larose; let other; let pageId; let dir; let base;
+const agents = {};
+
+function packageFor(business) {
+  const d = mkdtempSync(path.join(tmpdir(), 'pkg-uk-bt-'));
+  cpSync(SRC, d, { recursive: true });
+  const m = JSON.parse(readFileSync(path.join(d, 'manifest.json'), 'utf8'));
+  m.business = { ...m.business, id: business.id, slug: business.slug };
+  writeFileSync(path.join(d, 'manifest.json'), JSON.stringify(m));
+  return d;
+}
+async function signIn(email) {
+  const agent = request.agent(app);
+  const _csrf = await csrfToken(agent, '/login');
+  await agent.post('/login').type('form').send({ _csrf, email, password: 'correct-horse-battery' }).expect(302);
+  return agent;
+}
+const order = (key, product, extra = {}) => request(app).post('/api/public/orders').set('Origin', 'null').send({
+  landingPage: 'larose-uk', idempotencyKey: key, paymentMethod: 'bank_transfer',
+  customer: { name: 'TEST ORDER Jane Smith', phone: '+447700900123', email: 'jane@example.co.uk', address: '1 Test Street, London' },
+  items: [{ product, quantity: 1 }], ...extra,
+});
+const pathOf = (url) => new URL(url).pathname + new URL(url).search;
+async function csrfOf(agent, url) {
+  const res = await agent.get(url).expect(200);
+  return res.text.match(/name="_csrf" value="([^"]+)"/)[1];
+}
+
+before(async () => {
+  await resetDatabase(pool);
+  const hash = await hashPassword('correct-horse-battery');
+  const user = async (email, name) => (await pool.query('INSERT INTO users (email, password_hash, name, email_verified_at) VALUES ($1, $2, $3, now()) RETURNING id', [email, hash, name])).rows[0].id;
+  const owner = await user('owner@larose.test', 'Larose Owner');
+  ({ rows: [larose] } = await pool.query("INSERT INTO businesses (owner_id, name, slug, currency, subscription_status) VALUES ($1, 'Larose Natural Skincare Nigeria', 'larose-nigeria', 'NGN', 'internal') RETURNING id, slug", [owner]));
+  await pool.query("INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, 'owner')", [larose.id, owner]);
+  for (const [email, role] of [['manager@larose.test', 'manager'], ['staff@larose.test', 'staff']]) {
+    await pool.query('INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, $3)', [larose.id, await user(email, role), role]);
+  }
+  const o2 = await user('owner@other.test', 'Other');
+  ({ rows: [other] } = await pool.query("INSERT INTO businesses (owner_id, name, slug, currency, subscription_status) VALUES ($1, 'Other Shop', 'other-shop', 'NGN', 'internal') RETURNING id, slug", [o2]));
+  await pool.query("INSERT INTO business_members (business_id, user_id, role) VALUES ($1, $2, 'owner')", [other.id, o2]);
+  dir = packageFor(larose);
+  const r = await installPackagedPage(pool, cfg, dir, { log: quiet });
+  assert.equal(r.status, 'published', JSON.stringify(r));
+  pageId = r.pageId;
+  base = `/businesses/${larose.id}`;
+  for (const k of ['owner@larose.test', 'manager@larose.test', 'staff@larose.test', 'owner@other.test']) agents[k] = await signIn(k);
+});
+after(() => pool.end());
+
+test('the shipped update: exact edits on the page as installed, Package 2 keeps its Stripe link, nothing above the script changes but two lines of wording', () => {
+  const m = JSON.parse(readFileSync(path.join(SRC, 'manifest.json'), 'utf8'));
+  const [u] = m.updates;
+  assert.equal(u.id, '2026-12-16-package-1-bank-transfer');
+  assert.deepEqual(u.bankTransfer.details.map((d) => [d.label, d.value]), BANK);
+  assert.deepEqual(u.bankTransfer.products, ['uk-package-1']);
+  assert.deepEqual(u.bankTransfer.methods.map((x) => [x.name, x.status]), [['GBP local bank transfer', 'available'], ['International bank transfer', 'unconfirmed'], ['International money transfer', 'unconfirmed']]);
+  assert.deepEqual(u.bankTransfer.offers['uk-package-1'], { title: '1KG Halfcast Super Fort Herbal Soap', price: '£75', gift: 'ONE Glow Oil' });
+  const v2 = applyConnect(readFileSync(path.join(SRC, 'index.html'), 'utf8'), m.connect);
+  const v3 = applyConnect(v2, u.edits);
+  assert.ok(!v3.includes('https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02'), 'the Package 1 Stripe link is gone');
+  for (const s of ['https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03', "fbq('init','1357015185691765')", 'https://sheetdb.io/api/v1/m111fq96ve953', 'const WA="447594801289"',
+    '£75', '£120', '1kg Larose Halfcast Super Fort Herbal Soap', 'FREE Fruita Glow Oil', 'Continue to Secure Payment']) assert.ok(v3.includes(s), s);
+  assert.match(v3, /if\(byTransfer\)order\.paymentMethod='bank_transfer'/);
+  assert.match(v3, /window\.location\.href=r\.data\.confirmationUrl/);
+  // No payment link of any other kind (e.g. Payoneer) is added.
+  assert.doesNotMatch(v3, /payoneer/i);
+  // The design is unchanged: apart from the two wording lines, everything before the script is identical.
+  const head = (s) => s.slice(0, s.indexOf('const WA="447594801289"'));
+  const strip = (s) => s.replace(u.edits[0].replace, u.edits[0].find).replace(u.edits[1].replace, u.edits[1].find);
+  assert.equal(strip(head(v3)), head(v2));
+});
+
+test('the update is applied once to the published page, with the bank transfer settings; running again changes nothing', async () => {
+  const { rows: [before1] } = await pool.query('SELECT published_version_id, bank_transfer FROM landing_pages WHERE id = $1', [pageId]);
+  assert.equal(before1.bank_transfer, null);
+  const r = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
+  assert.deepEqual(r.map((x) => x.status), ['applied']);
+  const { rows: [after1] } = await pool.query('SELECT published_version_id, bank_transfer, status FROM landing_pages WHERE id = $1', [pageId]);
+  assert.notEqual(after1.published_version_id, before1.published_version_id);
+  assert.equal(after1.status, 'active');
+  assert.deepEqual(after1.bank_transfer.details.map((d) => [d.label, d.value]), BANK);
+  const again = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
+  assert.deepEqual(again.map((x) => x.status), ['already_applied']);
+  assert.equal((await pool.query('SELECT published_version_id FROM landing_pages WHERE id = $1', [pageId])).rows[0].published_version_id, after1.published_version_id);
+  const page = await request(app).get('/p/larose-uk/').expect(200);
+  assert.match(page.text, /SKY_TRANSFER=\["uk-package-1"\]/);
+  assert.ok(!page.text.includes('bJe14mfCKcSl7xHbsc2cg02'));
+  assert.ok(page.text.includes('28E6oG2PY6tXg4d3ZK2cg03'));
+});
+
+test('an update is never applied over a page the owner has changed since (skipped, nothing changed)', async () => {
+  const d = packageFor(other);
+  const m = JSON.parse(readFileSync(path.join(d, 'manifest.json'), 'utf8'));
+  m.page.slug = 'other-uk'; m.updates[0].edits[0].find = 'text that is not on the page';
+  writeFileSync(path.join(d, 'manifest.json'), JSON.stringify(m));
+  const r = await installPackagedPage(pool, cfg, d, { log: quiet });
+  assert.equal(r.status, 'published');
+  const { rows: [b] } = await pool.query('SELECT published_version_id FROM landing_pages WHERE id = $1', [r.pageId]);
+  const u = await applyPackagedUpdates(pool, cfg, d, { log: quiet });
+  assert.equal(u[0].status, 'skipped');
+  const { rows: [a] } = await pool.query('SELECT published_version_id, bank_transfer FROM landing_pages WHERE id = $1', [r.pageId]);
+  assert.deepEqual([a.published_version_id, a.bank_transfer], [b.published_version_id, null]);
+});
+
+test('Package 1 by bank transfer is saved as AWAITING PAYMENT (unpaid) with a private payment page; Package 2 cannot be paid this way', async () => {
+  const r = await order('uk-bt-0000000000001', 'uk-package-1');
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.deepEqual([r.body.total, r.body.currency, r.body.paymentMethod, r.body.paymentStatus], [75, 'GBP', 'bank_transfer', 'unpaid']);
+  assert.match(r.body.confirmationUrl, /\/o\/[A-Z]+-[A-Z0-9]+\?t=/);
+  const { rows: [o] } = await pool.query('SELECT payment_method, payment_status, total_minor FROM orders WHERE reference = $1', [r.body.reference]);
+  assert.deepEqual([o.payment_method, o.payment_status, Number(o.total_minor)], ['bank_transfer', 'unpaid', 7500]);
+  const p2 = await order('uk-bt-0000000000002', 'uk-package-2');
+  assert.equal(p2.status, 409);
+  assert.equal(p2.body.error, 'PAYMENT_METHOD_UNAVAILABLE');
+  // Package 2 the usual way (Stripe link on the page) is unchanged: saved as before.
+  const s = await order('uk-bt-0000000000003', 'uk-package-2', { paymentMethod: undefined });
+  assert.equal(s.status, 201);
+  assert.equal(s.body.paymentMethod, 'cod');
+});
+
+test('the payment instructions page: exact bank details with a Copy button each, the offer, honest methods, AWAITING PAYMENT; private link only', async () => {
+  const r = await order('uk-bt-0000000000001', 'uk-package-1');
+  const res = await request(app).get(pathOf(r.body.confirmationUrl)).expect(200);
+  assert.equal(res.headers['cache-control'], 'no-store');
+  for (const [label, value] of BANK) {
+    assert.ok(res.text.includes(`data-detail="${label}"`), label);
+    assert.ok(res.text.includes(`>${value.replace(/&/g, '&amp;')}</div>`), value);
+  }
+  assert.equal((res.text.match(/class="copy" data-copy=/g) ?? []).length, BANK.length + 2); // + order number + payment reference
+  assert.match(res.text, /data-status="awaiting">AWAITING PAYMENT/);
+  assert.match(res.text, /data-offer="title">1KG Halfcast Super Fort Herbal Soap/);
+  assert.match(res.text, /data-offer="price">Price: £75/);
+  assert.match(res.text, /data-offer="gift">FREE GIFT: ONE Glow Oil/);
+  assert.match(res.text, /id="bt-amount">£75</);
+  assert.match(res.text, /data-method="available"><strong>GBP local bank transfer/);
+  assert.equal((res.text.match(/data-method="available"/g) ?? []).length, 1);
+  assert.equal((res.text.match(/Not confirmed yet/g) ?? []).length, 2);
+  assert.match(res.text, /I HAVE PAID/);
+  assert.match(res.text, /https:\/\/wa\.me\/447594801289\?text=/);
+  assert.match(res.text, /src="\/static\/copy\.js\?v=2"/);
+  assert.doesNotMatch(res.text, /payoneer\.com|buy\.stripe\.com/i);
+  await request(app).get(`/o/${r.body.reference}?t=wrong-token-0000000000`).expect(404);
+  await request(app).get(`/o/${r.body.reference}`).expect(404);
+});
+
+test('"I HAVE PAID" records the details (reference captured) but the order stays unpaid; bad input and fake files are refused', async () => {
+  const r = await order('uk-bt-0000000000001', 'uk-package-1');
+  const t = new URL(r.body.confirmationUrl).searchParams.get('t');
+  const send = (fields, file) => {
+    const q = request(app).post(`/o/${r.body.reference}/payment`).field('t', fields.t ?? t);
+    for (const [k, v] of Object.entries(fields)) if (k !== 't') q.field(k, v);
+    if (file) q.attach('receipt', file.data, { filename: file.name, contentType: file.type });
+    return q;
+  };
+  const bad = await send({ payer_name: '', order_number: r.body.reference, amount: 'seventy', payment_reference: '' }).expect(400);
+  assert.match(bad.text, /Enter the full name/); assert.match(bad.text, /Enter the amount/); assert.match(bad.text, /Enter the payment reference/);
+  const fake = await send({ payer_name: 'Jane Smith', order_number: r.body.reference, amount: '75', payment_reference: 'LU TEST 1' }, { data: Buffer.from('not an image'), name: 'r.png', type: 'image/png' }).expect(400);
+  assert.match(fake.text, /does not look like an image or PDF/);
+  await send({ t: 'wrong-token-0000000000', payer_name: 'Jane Smith', order_number: r.body.reference, amount: '75', payment_reference: 'X' }).expect(404);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM payment_submissions')).rows[0].n, 0);
+
+  const ok = await send({ payer_name: 'Jane Smith', order_number: r.body.reference.toLowerCase(), amount: '£75.00', payment_reference: 'LAROSE-REF-7781' }, { data: PNG, name: 'receipt.png', type: 'image/png' }).expect(303);
+  assert.match(ok.headers.location, /sent=1/);
+  const { rows: [s] } = await pool.query('SELECT payer_name, order_number, amount_minor, currency, payment_reference, receipt_type, status FROM payment_submissions');
+  assert.deepEqual([s.payer_name, s.order_number, Number(s.amount_minor), s.currency, s.payment_reference, s.receipt_type, s.status],
+    ['Jane Smith', r.body.reference, 7500, 'GBP', 'LAROSE-REF-7781', 'image/png', 'submitted']);
+  const { rows: [o] } = await pool.query('SELECT payment_status FROM orders WHERE reference = $1', [r.body.reference]);
+  assert.equal(o.payment_status, 'unpaid');
+  const page = await request(app).get(ok.headers.location.replace(/#.*$/, '')).expect(200);
+  assert.match(page.text, /data-status="awaiting">AWAITING PAYMENT/);
+  assert.match(page.text, /We have received your payment details/);
+  // No purchase is reported to the ad pixels for an unpaid bank transfer order.
+  const { rows: ev } = await pool.query("SELECT count(*)::int AS n FROM conversion_events e JOIN orders o ON o.id = e.order_id WHERE o.reference = $1 AND e.event_name = 'Purchase'", [r.body.reference]);
+  assert.equal(ev[0].n, 0);
+});
+
+test('dashboard: submissions are visible; staff cannot confirm or set Paid; another business sees nothing', async () => {
+  const r = await order('uk-bt-0000000000001', 'uk-package-1');
+  const { rows: [o] } = await pool.query('SELECT id FROM orders WHERE reference = $1', [r.body.reference]);
+  const { rows: [s] } = await pool.query('SELECT id FROM payment_submissions WHERE order_id = $1', [o.id]);
+  const list = await agents['owner@larose.test'].get(`${base}/orders`).expect(200);
+  assert.match(list.text, /data-transfers-banner/);
+  assert.match(list.text, /1 bank transfer waiting for verification/);
+  assert.match(list.text, /data-transfer-badge/);
+  const filtered = await agents['owner@larose.test'].get(`${base}/orders?transfer=submitted`).expect(200);
+  assert.ok(filtered.text.includes(r.body.reference));
+  const view = await agents['owner@larose.test'].get(`${base}/orders/${o.id}`).expect(200);
+  assert.match(view.text, /data-transfer-status="submitted"/);
+  assert.match(view.text, /LAROSE-REF-7781/);
+  assert.match(view.text, /data-confirm-form/);
+  const receipt = await agents['owner@larose.test'].get(`${base}/orders/${o.id}/transfers/${s.id}/receipt`).expect(200);
+  assert.equal(receipt.headers['content-type'], 'image/png');
+  assert.match(receipt.headers['content-security-policy'], /sandbox/);
+  assert.deepEqual(Buffer.from(receipt.body), PNG);
+
+  const staff = agents['staff@larose.test'];
+  const sv = await staff.get(`${base}/orders/${o.id}`).expect(200);
+  assert.match(sv.text, /data-transfer-status="submitted"/);
+  assert.doesNotMatch(sv.text, /data-confirm-form/);
+  let _csrf = await csrfOf(staff, `${base}/orders/${o.id}`);
+  await staff.post(`${base}/orders/${o.id}/transfers/${s.id}/confirm`).type('form').send({ _csrf, checked: 'yes' }).expect(403);
+  await staff.post(`${base}/orders/${o.id}/status`).type('form').send({ _csrf, kind: 'payment', status: 'paid' }).expect(403);
+
+  const out = agents['owner@other.test'];
+  await out.get(`/businesses/${larose.id}/orders/${o.id}`).expect((x) => assert.ok([403, 404].includes(x.status)));
+  await out.get(`/businesses/${other.id}/orders/${o.id}`).expect(404);
+  await out.get(`/businesses/${other.id}/orders/${o.id}/transfers/${s.id}/receipt`).expect(404);
+  _csrf = await csrfOf(out, `/businesses/${other.id}/orders`);
+  await out.post(`/businesses/${other.id}/orders/${o.id}/transfers/${s.id}/confirm`).type('form').send({ _csrf, checked: 'yes' }).expect(404);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'unpaid');
+});
+
+test('dashboard: reject keeps the order unpaid; confirm needs the "money arrived" tick, then the order is Paid once', async () => {
+  const r = await order('uk-bt-0000000000001', 'uk-package-1');
+  const { rows: [o] } = await pool.query('SELECT id FROM orders WHERE reference = $1', [r.body.reference]);
+  const { rows: [s1] } = await pool.query('SELECT id FROM payment_submissions WHERE order_id = $1', [o.id]);
+  const mgr = agents['manager@larose.test'];
+  let _csrf = await csrfOf(mgr, `${base}/orders/${o.id}`);
+  await mgr.post(`${base}/orders/${o.id}/transfers/${s1.id}/reject`).type('form').send({ _csrf, note: 'not in the account after 2 days' }).expect(302);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'unpaid');
+  assert.equal((await pool.query('SELECT status FROM payment_submissions WHERE id = $1', [s1.id])).rows[0].status, 'rejected');
+  const cust = await request(app).get(pathOf(r.body.confirmationUrl)).expect(200);
+  assert.match(cust.text, /We could not find your transfer/);
+  assert.match(cust.text, /AWAITING PAYMENT/);
+
+  // The customer sends the details again.
+  const t = new URL(r.body.confirmationUrl).searchParams.get('t');
+  await request(app).post(`/o/${r.body.reference}/payment`).field('t', t).field('payer_name', 'Jane Smith').field('order_number', r.body.reference)
+    .field('amount', '75').field('payment_reference', 'LAROSE-REF-7782').expect(303);
+  const { rows: [s2] } = await pool.query("SELECT id FROM payment_submissions WHERE order_id = $1 AND status = 'submitted'", [o.id]);
+  const owner = agents['owner@larose.test'];
+  _csrf = await csrfOf(owner, `${base}/orders/${o.id}`);
+  await owner.post(`${base}/orders/${o.id}/transfers/${s2.id}/confirm`).type('form').send({ _csrf }).expect(400);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'unpaid');
+  await owner.post(`${base}/orders/${o.id}/transfers/${s2.id}/confirm`).type('form').send({ _csrf, checked: 'yes', note: 'seen in Payoneer' }).expect(302);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'paid');
+  await owner.post(`${base}/orders/${o.id}/transfers/${s2.id}/confirm`).type('form').send({ _csrf, checked: 'yes' }).expect(409);
+  const { rows: h } = await pool.query("SELECT from_status, to_status, note FROM order_status_history WHERE order_id = $1 AND kind = 'payment' ORDER BY id", [o.id]);
+  assert.deepEqual(h.map((x) => [x.from_status, x.to_status]), [['unpaid', 'unpaid'], ['unpaid', 'paid']]);
+  assert.match(h[1].note, /Bank transfer confirmed in the account/);
+  const { rows: a } = await pool.query("SELECT action FROM audit_log WHERE business_id = $1 AND action LIKE 'payment.transfer_%' ORDER BY id", [larose.id]);
+  assert.deepEqual(a.map((x) => x.action).filter((x) => x !== 'payment.transfer_receipt_viewed'),
+    ['payment.transfer_submitted', 'payment.transfer_rejected', 'payment.transfer_submitted', 'payment.transfer_confirmed']);
+  const cust2 = await request(app).get(pathOf(r.body.confirmationUrl)).expect(200);
+  assert.match(cust2.text, /data-status="paid">PAID/);
+  assert.doesNotMatch(cust2.text, /id="paid-form"/);
+  assert.doesNotMatch(cust2.text, /AWAITING PAYMENT/);
+  // A paid order takes no more submissions.
+  const more = await request(app).post(`/o/${r.body.reference}/payment`).field('t', t).field('payer_name', 'Jane Smith').field('order_number', r.body.reference)
+    .field('amount', '75').field('payment_reference', 'again');
+  assert.equal(more.status, 409);
+});

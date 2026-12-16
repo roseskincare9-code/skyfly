@@ -50,7 +50,7 @@
       <textarea name="note" maxlength="1000" placeholder="e.g. Confirmed by phone, delivery Friday"></textarea>
       <p style="margin-bottom:0"><button type="submit">Save order status</button></p>
     </form>
-<% if (order.payment_method && order.payment_method !== 'cod') { %>
+<% if (['stripe', 'paypal'].includes(order.payment_method)) { %>
     <div class="card" style="margin:0" data-online-payment>
       <h2>Payment</h2>
       <p><span class="pill <%= order.payment_status === 'paid' ? 'delivered' : ['failed','refunded'].includes(order.payment_status) ? 'cancelled' : 'pending' %>" data-payment-status><%= PAYMENT_LABELS[order.payment_status] %></span> · <%= PAYMENT_METHOD_LABELS[order.payment_method] %></p>
@@ -61,11 +61,18 @@
         <% if (order.payment_status === 'paid' && can('payments')) { %><details data-refund style="display:inline-block"><summary class="btn secondary">Refund…</summary><p class="muted" style="font-size:13px;margin:6px 0">Refund the full amount to the customer through <%= order.payment_method === 'stripe' ? 'Stripe' : 'PayPal' %>? This cannot be undone.</p><form method="post" action="<%= base %>/orders/<%= order.id %>/payment/refund" style="margin:0"><%- include('partials/csrf') %><button class="secondary" type="submit">Yes, refund</button></form></details><% } %>
       </div>
     </div>
+    <% } else if (order.payment_method === 'bank_transfer' && !can('verify_payments')) { %>
+    <div class="card" style="margin:0" data-transfer-payment>
+      <h2>Payment</h2>
+      <p><span class="pill <%= order.payment_status === 'paid' ? 'delivered' : 'pending' %>" data-payment-status><%= order.payment_status === 'unpaid' ? 'Awaiting payment' : PAYMENT_LABELS[order.payment_status] %></span> · Bank transfer</p>
+      <p class="muted" style="font-size:13px">Only the business owner or a manager can confirm that a bank transfer arrived.</p>
+    </div>
     <% } else { %>
     <form class="card" style="margin:0" method="post" action="<%= base %>/orders/<%= order.id %>/status">
       <%- include('partials/csrf') %>
       <input type="hidden" name="kind" value="payment">
       <h2>Payment status</h2>
+      <% if (order.payment_method === 'bank_transfer') { %><p data-payment-status-label><span class="pill <%= order.payment_status === 'paid' ? 'delivered' : 'pending' %>"><%= order.payment_status === 'unpaid' ? 'Awaiting payment' : PAYMENT_LABELS[order.payment_status] %></span> · Bank transfer</p><% } %>
       <select name="status" aria-label="Payment status">
         <% paymentStatuses.forEach((s) => { %><option value="<%= s.value %>" <%= order.payment_status === s.value ? 'selected' : '' %>><%= s.label %></option><% }) %>
       </select>
@@ -76,6 +83,43 @@
     </form>
     <% } %>
   </div>
+  <% if (order.payment_method === 'bank_transfer' || (transfers && transfers.length)) { %>
+  <div class="card" style="margin-top:16px" data-transfers>
+    <h2>Bank transfer: customer payment submissions</h2>
+    <% if (transferNotice) { %><p class="flash" data-transfer-notice><%= transferNotice %></p><% } %>
+    <p class="muted" style="font-size:13px">What the customer told us after pressing "I HAVE PAID". This is <strong>not</strong> proof of payment: confirm only after checking that the money has arrived in the receiving account. The order stays <strong>Awaiting payment</strong> until then.</p>
+    <% if (!transfers.length) { %><p class="muted" data-no-transfers>No payment details submitted yet.</p><% } %>
+    <% transfers.forEach((t) => { %>
+      <div class="card" style="margin:10px 0 0" data-transfer="<%= t.id %>" data-transfer-status="<%= t.status %>">
+        <p style="margin:0 0 6px"><strong>#<%= t.id %></strong> · <%= formatDate(t.created_at) %> ·
+          <span class="pill <%= t.status === 'confirmed' ? 'delivered' : t.status === 'rejected' ? 'cancelled' : 'pending' %>"><%= { submitted: 'Waiting for verification', confirmed: 'Confirmed', rejected: 'Rejected' }[t.status] %></span></p>
+        <table style="font-size:14px">
+          <tr><td class="muted">Name</td><td data-t="name"><%= t.payer_name %></td></tr>
+          <tr><td class="muted">Order number typed</td><td data-t="order"><%= t.order_number %><% if (t.order_number !== order.reference) { %> <span class="pill cancelled">does not match <%= order.reference %></span><% } %></td></tr>
+          <tr><td class="muted">Amount transferred</td><td data-t="amount"><%= formatMoney(t.amount_minor, t.currency) %><% if (Number(t.amount_minor) !== Number(order.total_minor)) { %> <span class="pill cancelled">order total is <%= formatMoney(order.total_minor, order.currency) %></span><% } %></td></tr>
+          <tr><td class="muted">Payment reference</td><td data-t="reference"><%= t.payment_reference %></td></tr>
+          <tr><td class="muted">Receipt</td><td><% if (t.receipt_type) { %><a href="<%= base %>/orders/<%= order.id %>/transfers/<%= t.id %>/receipt" target="_blank" rel="noopener" data-t="receipt">View receipt (<%= Math.max(1, Math.round(t.receipt_size / 1024)) %> KB)</a><% } else { %><span class="muted">none</span><% } %></td></tr>
+          <% if (t.status !== 'submitted') { %><tr><td class="muted">Reviewed</td><td><%= t.reviewed_by_name || 'someone' %>, <%= formatDate(t.reviewed_at) %><%= t.review_note ? ` · ${t.review_note}` : '' %></td></tr><% } %>
+        </table>
+        <% if (t.status === 'submitted' && can('verify_payments')) { %>
+        <div class="row" style="gap:12px;align-items:flex-start;margin-top:10px">
+          <form method="post" action="<%= base %>/orders/<%= order.id %>/transfers/<%= t.id %>/confirm" style="margin:0" data-confirm-form>
+            <%- include('partials/csrf') %>
+            <label style="font-weight:400"><input type="checkbox" name="checked" value="yes" required> I have checked the account and the money has arrived</label>
+            <input type="text" name="note" maxlength="500" placeholder="Note (optional), e.g. seen in Payoneer 16 Dec">
+            <p style="margin:6px 0 0"><button type="submit">Confirm payment received</button></p>
+          </form>
+          <form method="post" action="<%= base %>/orders/<%= order.id %>/transfers/<%= t.id %>/reject" style="margin:0" data-reject-form>
+            <%- include('partials/csrf') %>
+            <input type="text" name="note" maxlength="500" placeholder="Reason (optional), e.g. not received after 2 days">
+            <p style="margin:6px 0 0"><button type="submit" class="secondary">Reject (funds not verified)</button></p>
+          </form>
+        </div>
+        <% } %>
+      </div>
+    <% }) %>
+  </div>
+  <% } %>
   <div style="height:16px"></div>
 
   <form class="card" method="post" action="<%= base %>/orders/<%= order.id %>/test">
