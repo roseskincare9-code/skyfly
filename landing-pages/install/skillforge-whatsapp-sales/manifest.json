@@ -1,0 +1,45 @@
+{
+  "about": "The owner's Skill Forge 'WhatsApp Business & Sales Mastery' training page (made with Claude, Dec 2026), installed into the ScaleForge Business Hub only. Its enrol form saves each enrolment in Skyfly as an unpaid order, then sends the customer to the owner's Paystack payment page (https://paystack.shop/pay/a-aou5gidm), which redirects to the owner's WhatsApp after payment. The owner marks an order Paid once the money shows in Paystack; only then is Purchase sent to the page's pixels (purchaseOn: payment). The three Skill Forge trainings are digital products (no delivery address or fee); only the WhatsApp training is sold on this page.",
+  "business": {
+    "hub": true,
+    "slug": "scaleforge-business-hub",
+    "name": "ScaleForge Business Hub",
+    "currency": "NGN"
+  },
+  "page": {
+    "name": "Skill Forge – WhatsApp Business & Sales Mastery",
+    "slug": "skillforge-whatsapp-sales",
+    "orderDestination": "checkout",
+    "purchaseOn": "payment",
+    "notes": "Skill Forge training page. Customers pay on Paystack (payment link); mark the order Paid when the payment shows in Paystack."
+  },
+  "products": [
+    {
+      "code": "whatsapp-sales-mastery",
+      "name": "WhatsApp Business & Sales Mastery",
+      "price": 7500,
+      "sortOrder": 1,
+      "digital": true,
+      "description": "Skill Forge training: 10 modules, sales scripts and templates, follow-up examples, Status ideas, learning community."
+    },
+    {
+      "code": "ai-content-academy",
+      "name": "AI Content Creation & Monetisation Academy",
+      "price": 7500,
+      "sortOrder": 2,
+      "digital": true,
+      "onPage": false,
+      "description": "Skill Forge training."
+    },
+    {
+      "code": "facebook-instagram-ads-mastery",
+      "name": "Facebook & Instagram Ads Mastery",
+      "price": 15000,
+      "sortOrder": 3,
+      "digital": true,
+      "onPage": false,
+      "description": "Skill Forge training."
+    }
+  ],
+  "connect": []
+}

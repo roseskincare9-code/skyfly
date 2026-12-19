@@ -29,7 +29,7 @@ function readProduct(body) {
   if (rawCompare && compareAt === null) errors.push('Enter a valid "was" price, or leave it empty.');
   if (compareAt !== null && price !== null && compareAt <= price) errors.push('The "was" price must be higher than the price.');
   errors.push(...optionErrors.map((e) => `Options: ${e}`));
-  return { name, code, price, sortOrder, description, compareAt, options, usdPrice, active: body.active === 'on', errors };
+  return { name, code, price, sortOrder, description, compareAt, options, usdPrice, active: body.active === 'on', digital: body.is_digital === 'on', errors };
 }
 
 export function productRoutes({ pool }) {
@@ -51,8 +51,8 @@ export function productRoutes({ pool }) {
     if (p.errors.length) return render(req, res, p.errors.join(' '), 400);
     try {
       await pool.query(
-        'INSERT INTO products (business_id, code, name, price_minor, sort_order, description, compare_at_price_minor, options, usd_price_minor, currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
-        [req.business.id, p.code, p.name, p.price, p.sortOrder, p.description, p.compareAt, JSON.stringify(p.options), p.usdPrice, currencyOf(req.body, req.business.currency) ?? null],
+        'INSERT INTO products (business_id, code, name, price_minor, sort_order, description, compare_at_price_minor, options, usd_price_minor, currency, is_digital) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
+        [req.business.id, p.code, p.name, p.price, p.sortOrder, p.description, p.compareAt, JSON.stringify(p.options), p.usdPrice, currencyOf(req.body, req.business.currency) ?? null, p.digital],
       );
     } catch (err) {
       if (err.code === '23505') return render(req, res, `A product with code "${p.code}" already exists.`, 409);
@@ -67,11 +67,11 @@ export function productRoutes({ pool }) {
     const p = readProduct({ ...req.body, code: 'unchanged' });
     if (p.errors.length) return render(req, res, p.errors.join(' '), 400);
     const { rowCount } = await pool.query(
-      `UPDATE products SET name = $1, price_minor = $2, sort_order = $3, active = $4, description = $7, compare_at_price_minor = $8, options = $9, usd_price_minor = $10,
+      `UPDATE products SET name = $1, price_minor = $2, sort_order = $3, active = $4, description = $7, compare_at_price_minor = $8, options = $9, usd_price_minor = $10, is_digital = $13,
               currency = CASE WHEN $11::boolean AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.product_id = products.id) THEN $12::text ELSE currency END, updated_at = now()
         WHERE id = $5 AND business_id = $6`,
       [p.name, p.price, p.sortOrder, p.active, req.params.productId, req.business.id, p.description, p.compareAt, JSON.stringify(p.options), p.usdPrice,
-        currencyOf(req.body, req.business.currency) !== undefined, currencyOf(req.body, req.business.currency) ?? null],
+        currencyOf(req.body, req.business.currency) !== undefined, currencyOf(req.body, req.business.currency) ?? null, p.digital],
     );
     if (!rowCount) return res.status(404).render('error', { message: 'Product not found.' });
     await audit(pool, req, { action: 'product.updated', businessId: req.business.id, entityType: 'product', entityId: req.params.productId, details: { price: p.price, active: p.active } });

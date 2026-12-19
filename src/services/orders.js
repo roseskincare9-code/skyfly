@@ -6,6 +6,16 @@ import { originsForPage } from '../lib/origins.js';
 import { STATUS_VALUES, PAYMENT_VALUES } from '../lib/statuses.js';
 import { usableGateways, ONLINE_CURRENCY } from './payments.js';
 
+// Stored as the address of an order made only of digital products (the orders table requires one).
+export const DIGITAL_ADDRESS = 'Digital product (no delivery)';
+const ADDRESS_ERROR = () => new OrderError(400, 'VALIDATION', 'Please check the highlighted details and try again.', { fields: { address: 'Enter your full delivery address.' } });
+// Fills in the address of an all-digital order, or refuses a missing one for anything that is delivered.
+function addressFor(customer, items) {
+  if (customer.address) return customer;
+  if (items.length && items.every((i) => i.digital)) return { ...customer, address: DIGITAL_ADDRESS };
+  throw ADDRESS_ERROR();
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MAX_ITEMS = 10;
 const MAX_QUANTITY = 20;
@@ -27,7 +37,9 @@ const optional = (v, max) => {
 
 // Validates untrusted input from a public landing page. Prices are never taken
 // from the client; an optional displayed price is only compared to ours.
-export function validateOrderInput(body) {
+// addressOptional: the order is made only of digital products (see orderIsDigital), so an empty address is
+// allowed here; createOrder checks it again once the products are loaded.
+export function validateOrderInput(body, { addressOptional = false } = {}) {
   const fields = {};
   const customer = body?.customer ?? {};
 
@@ -41,7 +53,7 @@ export function validateOrderInput(body) {
   if (email && (email.length > 200 || !EMAIL_RE.test(email))) fields.email = 'Enter a valid email address or leave it blank.';
 
   const address = str(customer.address);
-  if (address.length < 5 || address.length > 500) fields.address = 'Enter your full delivery address.';
+  if ((address || !addressOptional) && (address.length < 5 || address.length > 500)) fields.address = 'Enter your full delivery address.';
 
   const state = optional(customer.state, 60);
   const notes = optional(customer.notes, 1000);
@@ -119,6 +131,19 @@ export function validateOrderInput(body) {
   return { landingPage, idempotencyKey, customer: { name, phone, email, address, state, notes, marketingConsent }, items, attribution, paymentMethod };
 }
 
+// True when every product the order names is an active digital product of the page's business: such an
+// order needs no delivery address. Only relaxes the first check; createOrder decides from Skyfly's catalogue.
+export async function orderIsDigital(pool, body) {
+  const codes = [...new Set((Array.isArray(body?.items) ? body.items : []).slice(0, MAX_ITEMS).map((i) => str(i?.product).toLowerCase()).filter(Boolean))];
+  const slug = str(body?.landingPage).toLowerCase();
+  if (!codes.length || !slug) return false;
+  const { rows: [r] } = await pool.query(
+    `SELECT count(*)::int AS n, count(*) FILTER (WHERE NOT p.is_digital)::int AS physical
+       FROM products p JOIN landing_pages lp ON lp.business_id = p.business_id
+      WHERE lp.slug = $1 AND p.active AND p.code = ANY($2::text[])`, [slug, codes]);
+  return r.n === codes.length && r.physical === 0;
+}
+
 function fingerprint(input) {
   const { customer, items, landingPage } = input;
   const canonical = JSON.stringify([landingPage, customer, input.paymentMethod ?? 'cod', items.map((i) => [i.code, i.quantity, ...(i.upsell ? ['upsell'] : []), ...(i.options && Object.keys(i.options).length ? [Object.entries(i.options).map(([k, v]) => `${k.toLowerCase()}=${v.toLowerCase()}`).sort()] : [])])]);
@@ -143,7 +168,7 @@ export async function loadLandingPage(client, slug) {
 export async function loadPricedItems(client, page, items, { usd = false } = {}) {
   const codes = items.map((i) => i.code);
   const { rows } = await client.query(
-    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, (lpp.product_id IS NOT NULL) AS on_page,
+    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, p.is_digital, (lpp.product_id IS NOT NULL) AS on_page,
             coalesce(p.currency, b.currency) AS currency
        FROM products p JOIN businesses b ON b.id = p.business_id
        LEFT JOIN landing_page_products lpp ON lpp.product_id = p.id AND lpp.landing_page_id = $1
@@ -192,6 +217,7 @@ export async function loadPricedItems(client, page, items, { usd = false } = {})
       quantity: item.quantity,
       lineTotal: unit * item.quantity,
       isUpsell: item.upsell === true,
+      digital: product.is_digital === true,
     };
   });
 }
@@ -307,14 +333,16 @@ export async function createOrder(pool, input, auth, config) {
     }
     const items = await loadPricedItems(client, page, input.items, { usd: online });
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
+    const customer = addressFor(input.customer, items);
+    const allDigital = items.every((i) => i.digital);
     // Online orders are in USD with the business's own USD delivery fee; Payment on Delivery keeps the
     // business's currency (NGN for Nigerian shops).
-    const deliveryFee = online ? Number(page.usd_delivery_fee_minor ?? 0)
+    const deliveryFee = allDigital ? 0 : online ? Number(page.usd_delivery_fee_minor ?? 0)
       : page.business_currency && page.currency !== page.business_currency ? 0 : deliveryFor(page, subtotal);
     await client.query('BEGIN');
     const order = await insertOrder(client, {
       businessId: page.business_id, landingPageId: page.id, prefix: page.order_prefix, currency: online ? ONLINE_CURRENCY : page.currency,
-      idempotencyKey: input.idempotencyKey, fingerprint: print, customer: input.customer, attribution: input.attribution,
+      idempotencyKey: input.idempotencyKey, fingerprint: print, customer, attribution: input.attribution,
       items, total: subtotal + deliveryFee, deliveryFee, paymentMethod: input.paymentMethod ?? 'cod',
       status: 'pending', paymentStatus: online ? 'pending' : 'unpaid', source: auth.businessId !== undefined ? 'api' : 'web', historyNote: 'Order placed',
       client: auth.client, testMode: page.test_mode,
@@ -342,12 +370,13 @@ export async function createManualOrder(pool, business, userId, body) {
   const fields = {};
   const input = (() => {
     try {
+      // The address is checked once the chosen products are known (digital products need none).
       return validateOrderInput({
         landingPage: 'manual',
         idempotencyKey: generateToken(),
         customer: body,
         items: [{ product: 'placeholder', quantity: 1 }],
-      });
+      }, { addressOptional: true });
     } catch (err) {
       if (err instanceof OrderError) Object.assign(fields, err.details.fields);
       return null;
@@ -378,7 +407,7 @@ export async function createManualOrder(pool, business, userId, body) {
   if (Object.keys(fields).length) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details.', { fields });
 
   const { rows: products } = await pool.query(
-    'SELECT id, code, name, price_minor, coalesce(currency, $3) AS currency FROM products WHERE business_id = $1 AND id = ANY($2::bigint[])',
+    'SELECT id, code, name, price_minor, is_digital, coalesce(currency, $3) AS currency FROM products WHERE business_id = $1 AND id = ANY($2::bigint[])',
     [business.id, lines.map((l) => l.productId), business.currency],
   );
   const byId = new Map(products.map((p) => [Number(p.id), p]));
@@ -386,8 +415,9 @@ export async function createManualOrder(pool, business, userId, body) {
     const p = byId.get(l.productId);
     if (!p) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details.', { fields: { items: 'Unknown product.' } });
     const unit = l.price ?? Number(p.price_minor);
-    return { productId: p.id, code: p.code, name: p.name, unitPrice: unit, quantity: l.quantity, lineTotal: unit * l.quantity };
+    return { productId: p.id, code: p.code, name: p.name, unitPrice: unit, quantity: l.quantity, lineTotal: unit * l.quantity, digital: p.is_digital === true };
   });
+  const customer = addressFor(input.customer, items);
   const currencies = [...new Set(products.map((p) => p.currency))];
   if (currencies.length > 1) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details.', { fields: { items: `These products are priced in different currencies (${currencies.join(', ')}): enter them as separate orders.` } });
   const orderCurrency = currencies[0] ?? business.currency;
@@ -400,7 +430,7 @@ export async function createManualOrder(pool, business, userId, body) {
     await client.query('BEGIN');
     const order = await insertOrder(client, {
       businessId: business.id, landingPageId, prefix: business.order_prefix, currency: orderCurrency,
-      idempotencyKey: input.idempotencyKey, fingerprint: generateToken(), customer: input.customer,
+      idempotencyKey: input.idempotencyKey, fingerprint: generateToken(), customer,
       attribution: { sourceUrl: null, referrer: null, utmSource: null, utmMedium: null, utmCampaign: null, utmContent: null, utmTerm: null },
       items, total: items.reduce((sum, i) => sum + i.lineTotal, 0),
       status, paymentStatus, source: 'manual', historyNote: 'Entered manually', userId,

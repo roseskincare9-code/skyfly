@@ -19,10 +19,10 @@ function walk(node, visit) {
 
 export async function pageCatalogue(pool, page) {
   const { rows } = await pool.query(
-    `SELECT p.id, p.code, p.name, p.price_minor::bigint AS price_minor, p.active, p.options FROM products p
+    `SELECT p.id, p.code, p.name, p.price_minor::bigint AS price_minor, p.active, p.options, p.is_digital FROM products p
        JOIN landing_page_products lpp ON lpp.product_id = p.id WHERE lpp.landing_page_id = $1 AND p.business_id = $2 ORDER BY p.sort_order, p.id`,
     [page.id, page.business_id]);
-  return rows.map((r) => ({ id: r.id, code: r.code, name: r.name, price: Number(r.price_minor) / 100, active: r.active, options: r.options ?? [] }));
+  return rows.map((r) => ({ id: r.id, code: r.code, name: r.name, price: Number(r.price_minor) / 100, active: r.active, options: r.options ?? [], digital: r.is_digital === true }));
 }
 export async function businessCatalogue(pool, businessId) {
   const { rows } = await pool.query('SELECT id, code, name, price_minor::bigint AS price_minor, options FROM products WHERE business_id = $1 AND active ORDER BY sort_order, id', [businessId]);
@@ -183,11 +183,16 @@ export async function validateVersion(pool, config, page, versionId) {
 
   // 7. Required checkout fields.
   const missing = [];
+  let digitalOnly = parts.forms.length > 0;
   for (const f of parts.forms) {
-    for (const [k, names] of Object.entries(SDK_NAMES)) if (!f.fields.has(k) && !names.some((n) => f.names.has(n))) missing.push(k);
+    // A form that orders only digital products (training, downloads) needs no delivery address.
+    const codes = f.hasSelect ? f.options.filter((o) => o.code).map((o) => o.code) : [f.product].filter(Boolean);
+    const digital = codes.length > 0 && codes.every((c) => byCode.get(c)?.digital);
+    if (!digital) digitalOnly = false;
+    for (const [k, names] of Object.entries(SDK_NAMES)) if (!(k === 'address' && digital) && !f.fields.has(k) && !names.some((n) => f.names.has(n))) missing.push(k);
   }
   if (missing.length) add('fields', 'Checkout fields', 'BLOCKED', `The order form has no ${[...new Set(missing)].join(', ')} field.`, 'Step 3: match the form fields (name, phone, delivery address), or use the Skyfly checkout.');
-  else if (parts.forms.length || parts.dropIn) add('fields', 'Checkout fields', 'PASS', 'Name, phone and delivery address are collected; Skyfly checks them again when saving.');
+  else if (parts.forms.length || parts.dropIn) add('fields', 'Checkout fields', 'PASS', digitalOnly && !parts.dropIn ? 'Name and phone are collected (digital products: no delivery address); Skyfly checks them again when saving.' : 'Name, phone and delivery address are collected; Skyfly checks them again when saving.');
 
   // 8. Purchase buttons that still leave the page.
   const leaving = detected.buttons.filter((x) => x.goesTo !== 'the order section');

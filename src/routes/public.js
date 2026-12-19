@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { timingSafeEqual } from 'node:crypto';
 import { asyncHandler } from '../lib/http.js';
-import { createOrder, OrderError, validateOrderInput, isTestName } from '../services/orders.js';
+import { createOrder, OrderError, validateOrderInput, orderIsDigital, isTestName } from '../services/orders.js';
 import { startPayment, usableGateways } from '../services/payments.js';
 import { recordPurchase } from '../services/pixels.js';
 import { maskPhone, whatsappDigits } from '../lib/phone.js';
@@ -174,7 +174,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
       if (!key && !req.headers.origin) {
         return res.status(401).json({ ok: false, error: 'UNAUTHORIZED', message: 'Browser requests must come from a registered website; server requests need an API key.' });
       }
-      const input = validateOrderInput(req.body);
+      const input = validateOrderInput(req.body, { addressOptional: await orderIsDigital(pool, req.body) });
       // A page set to "WhatsApp direct" takes orders as WhatsApp conversations, not in Skyfly.
       const { rows: [dest] } = await pool.query('SELECT order_destination FROM landing_pages WHERE slug = $1', [input.landingPage ?? '']);
       if (!key && dest?.order_destination === 'whatsapp') {

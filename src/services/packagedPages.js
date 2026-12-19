@@ -37,9 +37,16 @@ export function applyConnect(html, edits) {
 
 export async function installPackagedPage(pool, config, dir, { log = console } = {}) {
   const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  const { rows: [b] } = await pool.query('SELECT id, slug, name, currency, max_landing_pages FROM businesses WHERE id = $1', [m.business.id]);
+  // "hub": true names the platform owner's ScaleForge Business Hub, whose ID differs between databases: it is
+  // the business recorded when the Hub was created (setup.js), and its slug must still match the manifest.
+  let businessId = m.business.id;
+  if (m.business.hub === true) {
+    const { rows: [h] } = await pool.query("SELECT business_id FROM audit_log WHERE action = 'business.scaleforge_hub_created' ORDER BY id LIMIT 1");
+    businessId = h?.business_id ?? null;
+  }
+  const { rows: [b] } = businessId == null ? { rows: [] } : await pool.query('SELECT id, slug, name, currency, max_landing_pages FROM businesses WHERE id = $1', [businessId]);
   if (!b || b.slug !== m.business.slug) {
-    log.log(`${P} "${m.page.slug}" skipped: business #${m.business.id} "${m.business.slug}" not found (found ${b ? `"${b.slug}"` : 'none'}). Nothing changed.`);
+    log.log(`${P} "${m.page.slug}" skipped: business #${businessId ?? (m.business.hub ? 'ScaleForge Hub' : '?')} "${m.business.slug}" not found (found ${b ? `"${b.slug}"` : 'none'}). Nothing changed.`);
     return { status: 'skipped_business' };
   }
   const { rows: [existing] } = await pool.query('SELECT id, business_id, status, published_version_id FROM landing_pages WHERE slug = $1', [m.page.slug]);
@@ -68,9 +75,9 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
     const own = (c) => (c && c !== b.currency ? c : null);
     for (const p of [...m.products, ...(m.upsell ? [m.upsell] : [])]) {
       const { rows: [row] } = await client.query(
-        `INSERT INTO products (business_id, code, name, price_minor, compare_at_price_minor, description, sort_order, currency)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (business_id, code) DO NOTHING RETURNING id`,
-        [b.id, p.code, p.name, Math.round(p.price * 100), p.compareAt ? Math.round(p.compareAt * 100) : null, p.description ?? null, p.sortOrder ?? 0, own(p.currency ?? m.page.currency)]);
+        `INSERT INTO products (business_id, code, name, price_minor, compare_at_price_minor, description, sort_order, currency, is_digital)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (business_id, code) DO NOTHING RETURNING id`,
+        [b.id, p.code, p.name, Math.round(p.price * 100), p.compareAt ? Math.round(p.compareAt * 100) : null, p.description ?? null, p.sortOrder ?? 0, own(p.currency ?? m.page.currency), p.digital === true]);
       if (row) { ids[p.code] = row.id; continue; }
       // An existing product with that code is used only if it has the same price and currency (never changed here).
       const { rows: [ex] } = await client.query('SELECT id, price_minor, coalesce(currency, $3) AS currency FROM products WHERE business_id = $1 AND code = $2', [b.id, p.code, b.currency]);
@@ -83,7 +90,8 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
        VALUES ($1, $2, $3, NULL, 'draft', $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       [b.id, m.page.name, m.page.slug, m.page.notes ?? 'Imported from the owner\'s supplied page (packaged import).', m.page.orderDestination ?? 'checkout',
         m.upsell ? ids[m.upsell.code] : null, m.upsell?.headline ?? null, m.upsell?.text ?? null, own(m.page.currency), m.page.purchaseOn === 'payment']));
-    for (const p of m.products) await client.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [pageId, ids[p.code]]);
+    // "onPage": false adds a product to the business's catalogue without selling it on this page.
+    for (const p of m.products.filter((x) => x.onPage !== false)) await client.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [pageId, ids[p.code]]);
     // The page's own tracking IDs, for this page only (never all of the business's pages). Skyfly does not load
     // an ID the page already loads itself, so its events are not sent twice.
     const pagePixelIds = [];

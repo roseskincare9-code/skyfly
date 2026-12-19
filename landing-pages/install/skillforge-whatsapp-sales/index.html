@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp Business &amp; Sales Mastery | Skill Forge</title>
+<meta name="description" content="Learn to turn WhatsApp Business into a sales channel: setup, catalogue, Status marketing, closing, follow-up, broadcasts and automation. December offer ₦7,500.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1714);--ink:light-dark(#10201c,#e9f2ef);--soft:light-dark(#4b5e58,#a9bdb6);
+--deep:#073b30;--deep2:#0a4c3e;--mint:#d7f5e3;--accent:#ffc83d;--coral:#ff6b4a;
+--panel:light-dark(#eef7f2,#12231f);--line:light-dark(#d6e6de,#22362f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,system-ui,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5.2vw,52px);font-weight:800}
+h2{font-size:clamp(28px,4vw,42px);font-weight:800;max-width:22ch}
+h3{font-size:19px;font-weight:700;line-height:1.25}
+p{margin:0 0 1em;max-width:66ch}
+a{color:inherit}
+.band{padding-block:clamp(40px,6vw,88px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.dark{background:var(--deep);color:#eaf7f1}
+.dark p{color:#c6e3d8}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 28px;border-radius:999px;background:var(--accent);color:#1d1600;font-weight:700;text-decoration:none;font-size:17px;border:0}
+.btn:hover{background:#ffd666}
+.btn:focus-visible,a:focus-visible{outline:3px solid var(--coral);outline-offset:3px}
+
+/* nav */
+nav{position:sticky;top:0;z-index:5;background:var(--deep);color:#fff;border-bottom:1px solid #ffffff1a}
+nav .wrap{display:flex;align-items:center;gap:16px;min-height:60px;padding-inline:max(5vw,16px)}
+nav b{font-family:Archivo,sans-serif;font-size:19px;margin-right:auto}
+nav .links{display:flex;gap:20px}
+nav .links a{text-decoration:none;opacity:.85;font-size:15px}
+nav .btn{min-height:44px;padding:0 20px;font-size:15px}
+@media(max-width:720px){nav .links{display:none}}
+
+/* hero */
+.hero{background:var(--deep);color:#fff;padding-top:clamp(28px,4vw,56px)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:clamp(24px,4vw,56px);align-items:center}
+.hero .lede{font-size:clamp(17px,1.6vw,19px);color:#c6e3d8;margin-top:18px}
+.hero .cta{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:center;margin-top:28px}
+.hero .price{font-size:15px;color:#c6e3d8}
+.hero .price strong{display:block;font-family:Archivo,sans-serif;font-size:26px;color:#fff}
+@media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+
+/* phone */
+.stage{position:relative;display:flex;justify-content:center;padding:10px 0}
+.stage::before{content:"";position:absolute;inset:6% 4% 0;border-radius:50%;background:radial-gradient(closest-side,#1d8a6a 0%,#0a4c3e00 100%);opacity:.7}
+.phone{position:relative;width:min(340px,100%);aspect-ratio:9/18.5;border-radius:44px;padding:12px;background:linear-gradient(160deg,#2b3b37,#0d1513);box-shadow:0 30px 60px #00000066,inset 0 0 0 2px #ffffff22}
+.screen{height:100%;border-radius:34px;overflow:hidden;background:#efe7dc;display:flex;flex-direction:column;color:#111}
+.bar{background:#0f5a48;color:#fff;padding:26px 14px 12px;display:flex;align-items:center;gap:10px}
+.av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#ffc83d,#ff6b4a);flex:none;display:grid;place-items:center;font-weight:700;color:#3a1a00}
+.bar small{display:block;opacity:.8;font-size:12px}
+.chat{flex:1;padding:12px 10px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;line-height:1.4;overflow:hidden}
+.m{max-width:82%;padding:7px 10px 6px;border-radius:10px;box-shadow:0 1px 0 #0000001a}
+.m.in{background:#fff;align-self:flex-start;border-top-left-radius:2px}
+.m.out{background:#d9fdd3;align-self:flex-end;border-top-right-radius:2px}
+.m i{display:block;font-style:normal;font-size:11px;color:#667;text-align:right;margin-top:2px}
+.m.order{background:#fff;border:2px solid #25a56f}
+.m.order b{color:#0f5a48}
+.tag{position:absolute;background:var(--accent);color:#1d1600;font-weight:700;font-size:13px;padding:7px 12px;border-radius:999px;box-shadow:0 8px 18px #0004}
+.t1{left:0;top:22%}.t2{right:0;bottom:16%;background:#fff;color:#0f5a48}
+.note{font-size:13px;color:#9fc7b9;text-align:center;margin-top:10px}
+
+/* problem */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:start}
+@media(max-width:820px){.split{grid-template-columns:minmax(0,1fr)}}
+.story p{font-size:18px}
+.story .punch{font-family:Archivo,sans-serif;font-size:24px;line-height:1.2;color:var(--ink);font-weight:700}
+.funnel{display:grid;gap:10px;margin-top:6px}
+.funnel div{border-radius:10px;padding:12px 16px;font-weight:600;display:flex;justify-content:space-between;gap:10px;color:#073b30}
+.funnel span{font-weight:500;opacity:.8;font-size:14px}
+.cap{font-size:13px;color:var(--soft);margin-top:10px}
+
+/* reasons */
+.reasons{list-style:none;padding:0;margin:28px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:2px;background:var(--line);border:2px solid var(--line);border-radius:16px;overflow:hidden}
+.reasons li{background:var(--bg);padding:20px 22px;display:flex;gap:12px}
+.reasons li::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--coral);margin-top:8px}
+.good{margin-top:24px;font-size:18px}
+.good b{color:var(--coral)}
+
+/* storefront */
+.store{background:var(--mint);color:#073b30}
+.store p{color:#24493f}
+.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px;margin-top:28px;list-style:none;padding:0}
+.feats li{background:#fff;border-radius:14px;padding:18px;font-weight:600;display:flex;flex-direction:column;gap:10px}
+.feats svg{width:34px;height:34px}
+
+/* modules */
+.mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px;margin-top:32px}
+.mod{display:grid;grid-template-columns:56px minmax(0,1fr);gap:16px;padding:20px;border-radius:16px;background:var(--panel)}
+.mod .n{width:56px;height:56px;border-radius:14px;background:var(--deep);color:var(--accent);display:grid;place-items:center;font-family:Archivo,sans-serif;font-size:22px;font-weight:800}
+.mod p{margin:6px 0 0;color:var(--soft);font-size:15.5px}
+.stages{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.stages span{padding:6px 14px;border-radius:999px;background:var(--panel);font-size:14px;font-weight:600}
+.stages span:nth-child(odd){background:var(--deep);color:#fff}
+
+/* who + get */
+.who{list-style:none;padding:0;margin:24px 0 0;display:flex;flex-wrap:wrap;gap:10px}
+.who li{padding:10px 16px;border-radius:999px;border:2px solid var(--line);font-weight:500}
+.get{list-style:none;padding:0;margin:24px 0 0;display:grid;gap:12px}
+.get li{display:flex;gap:12px;align-items:flex-start;font-size:17px}
+.get svg{flex:none;margin-top:3px}
+.scale{margin-top:24px;font-size:18px;font-weight:600}
+
+/* stop */
+.stop{background:var(--coral);color:#2a0c00}
+.stop h2{max-width:24ch}
+.stop p{color:#3d1505;font-size:18px}
+
+/* enrol */
+.enrol .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(24px,5vw,64px);align-items:center}
+@media(max-width:820px){.enrol .wrap{grid-template-columns:minmax(0,1fr)}}
+.ticket{background:#fff;color:#073b30;border-radius:22px;padding:clamp(22px,3vw,36px);box-shadow:0 20px 50px #0005;position:relative}
+.ticket small{font-weight:600;color:#1d8a6a;font-size:15px}
+.ticket .amt{font-family:Archivo,sans-serif;font-weight:800;font-size:clamp(48px,7vw,72px);line-height:1;margin:8px 0 4px}
+.ticket ul{padding-left:20px;margin:18px 0 24px;color:#24493f}
+.ticket .btn{width:100%;background:var(--deep);color:#fff}
+.ticket .btn:hover{background:var(--deep2)}
+.enrol-form label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+.enrol-form input{width:100%;min-height:48px;padding:10px 14px;font:inherit;font-size:16px;border:2px solid #cfe3d9;border-radius:12px;background:#fff;color:#10201c}
+.enrol-form input:focus-visible{outline:3px solid var(--coral);outline-offset:1px;border-color:#0f5a48}
+.enrol-form .btn{margin-top:18px}
+.ticket .fine{font-size:13px;color:#4b5e58;margin:14px 0 0}
+footer{background:#04261f;color:#9fc7b9;font-size:14px;padding:24px max(5vw,16px)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <b>Skill Forge</b>
+  <div class="links"><a href="#problem">The problem</a><a href="#modules">Modules</a><a href="#who">Who it's for</a></div>
+  <a class="btn" href="#enrol-form">Enrol now</a>
+</div></nav>
+
+<header class="hero band">
+  <div class="wrap">
+    <div>
+      <h1>You have customers viewing your WhatsApp Status. But how many are actually buying?</h1>
+      <p class="lede">Learn how to turn WhatsApp Business into a powerful sales channel that attracts enquiries, builds customer trust, converts conversations into orders and helps you grow your business.</p>
+      <div class="cta">
+        <a class="btn" href="#enrol-form">Enrol now</a>
+        <div class="price">December enrolment offer<strong>₦7,500 only</strong></div>
+      </div>
+    </div>
+    <div>
+      <div class="stage">
+        <div class="phone"><div class="screen">
+          <div class="bar"><div class="av">A</div><div><b>Adaeze</b><small>online</small></div></div>
+          <div class="chat" id="chat"></div>
+        </div></div>
+        <div class="tag t1">From "How much?"</div>
+        <div class="tag t2">…to a confirmed order</div>
+      </div>
+      <p class="note">Illustrative conversation</p>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="problem">
+  <div class="wrap split">
+    <div class="story">
+      <h2>Does this sound familiar?</h2>
+      <p style="margin-top:22px">You post your products on WhatsApp Status. People view your updates. Some even ask for the price.</p>
+      <p>You respond to their messages, explain your products, send pictures and answer questions. Then suddenly, they stop responding.</p>
+      <p>Some say they will get back to you. Others promise to pay later. And many simply disappear.</p>
+      <p class="punch">Getting people to view your products is not the same as knowing how to sell.</p>
+      <p>Your business doesn't just need more WhatsApp views. It needs a better system for converting conversations into customers.</p>
+    </div>
+    <div>
+      <div class="funnel" id="funnel"></div>
+      <p class="cap">Where buyers drop off on a typical Status. Widths are illustrative, not measured.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band dark">
+  <div class="wrap">
+    <h2>Welcome to the WhatsApp Business & Sales Mastery Programme by Skill Forge</h2>
+    <p style="margin-top:18px;font-size:18px">A practical training designed to help entrepreneurs, online vendors and business owners use WhatsApp strategically to market, communicate and sell.</p>
+  </div>
+</section>
+
+<section class="band store">
+  <div class="wrap">
+    <h2>WhatsApp is more than a messaging app. It can be your digital shop.</h2>
+    <p style="margin-top:18px">Imagine having a properly organised business profile where customers can:</p>
+    <ul class="feats" id="feats"></ul>
+    <p style="margin-top:28px;font-size:18px">Now imagine knowing exactly how to communicate with potential customers, handle objections and guide them towards making a purchase. <b>That is what you will learn.</b></p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Why many online businesses struggle to make sales on WhatsApp</h2>
+    <p style="margin-top:18px;font-size:18px">It's not always because their products are bad. Sometimes, the problem is the way they sell. Some businesses:</p>
+    <ul class="reasons" id="reasons"></ul>
+    <p class="good"><b>The good news?</b> These are skills you can learn and improve.</p>
+  </div>
+</section>
+
+<section class="band" id="modules" style="padding-top:0">
+  <div class="wrap">
+    <h2>What you will learn inside this training</h2>
+    <div class="stages"><span>Set up</span><span>Present</span><span>Attract</span><span>Persuade</span><span>Close</span><span>Follow up</span><span>Retain</span><span>Systemise</span></div>
+    <div class="mods" id="mods"></div>
+  </div>
+</section>
+
+<section class="band dark" id="who">
+  <div class="wrap split">
+    <div>
+      <h2>Who should enrol?</h2>
+      <ul class="who" id="who-list"></ul>
+      <p class="scale">Whether you have 50 customers or 5,000 contacts, learning how to manage your sales conversations professionally can make a difference.</p>
+    </div>
+    <div>
+      <h2>What you will receive</h2>
+      <ul class="get" id="get"></ul>
+    </div>
+  </div>
+</section>
+
+<section class="band stop">
+  <div class="wrap">
+    <h2>Stop losing potential customers because you don't know what to say.</h2>
+    <p style="margin-top:18px">You don't necessarily need another social media platform. You may need to learn how to make better use of the platform where your customers are already communicating with you.</p>
+  </div>
+</section>
+
+<section class="band dark enrol" id="enrol">
+  <div class="wrap">
+    <div>
+      <h2>Take the next step</h2>
+      <p style="margin-top:18px;font-size:18px">Your WhatsApp should not just be a place where people ask for prices. It should be a structured channel for presenting your business, serving customers and generating sales.</p>
+      <p style="font-size:18px">Join the WhatsApp Business & Sales Mastery Programme by Skill Forge. Learn how to market professionally, communicate effectively and convert more qualified enquiries into paying customers.</p>
+    </div>
+    <div class="ticket">
+      <small>December enrolment offer</small>
+      <div class="amt">₦7,500</div>
+      <div>One-time investment · 10 modules</div>
+      <ul>
+        <li>Practical knowledge you can apply to your existing business</li>
+        <li>Or use when setting up a new one</li>
+      </ul>
+      <form id="enrol-form" class="enrol-form" data-skyfly-form data-product="whatsapp-sales-mastery" data-price="7500"
+            data-skyfly-redirect="https://paystack.shop/pay/a-aou5gidm" data-skyfly-busy="Saving your details…">
+        <label for="enrol-name">Full name</label>
+        <input id="enrol-name" name="name" autocomplete="name" required maxlength="120">
+        <label for="enrol-phone">WhatsApp number</label>
+        <input id="enrol-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required placeholder="e.g. 08012345678">
+        <label for="enrol-email">Email address</label>
+        <input id="enrol-email" name="email" type="email" autocomplete="email" required maxlength="200">
+        <button class="btn" type="submit">Enrol now – pay ₦7,500</button>
+      </form>
+      <p class="fine">You'll pay securely on Paystack. Use the same email there. After payment you'll go straight to our WhatsApp to get your training access.</p>
+      <p class="fine">Training focuses on legitimate customer communication, consent-based marketing and professional sales practices.</p>
+    </div>
+  </div>
+</section>
+
+<footer><div class="wrap"><span>© Skill Forge · WhatsApp Business & Sales Mastery Programme</span><span>WhatsApp is a trademark of its owner. This course is independent training.</span></div></footer>
+
+<script>
+{
+const chat=[
+  ['in','Good evening. I saw the body butter on your Status. How much?','7:42 PM'],
+  ['out','Good evening! The 250g jar is ₦6,500. It\u2019s shea-based, unscented and great for very dry skin. Is it for you or a gift?','7:43 PM'],
+  ['in','For me. Let me think about it, I\u2019ll get back to you','7:45 PM'],
+  ['out','No problem at all! Stock is low after this week\u2019s Status, so I can hold one jar for you till tomorrow. Shall I?','7:46 PM'],
+  ['in','Ok hold one. Can you deliver to Yaba?','7:51 PM'],
+  ['order','<b>Order confirmed</b><br>1 × Body butter 250g<br>Delivery: Yaba, tomorrow','7:53 PM']
+];
+document.getElementById('chat').innerHTML=chat.map(([k,t,h])=>`<div class="m ${k}">${t}<i>${h}</i></div>`).join('');
+
+const funnel=[['Viewed your Status',100,'#bdebd3'],['Asked for the price',62,'#8fdcb7'],['Kept chatting',38,'#5cc99a'],['Said "I\u2019ll get back to you"',24,'#ffc83d'],['Actually paid',10,'#ff6b4a']];
+document.getElementById('funnel').innerHTML=funnel.map(([l,w,c])=>`<div style="width:${Math.max(w,46)}%;background:${c}">${l}</div>`).join('');
+
+const ic={
+ profile:'<circle cx="17" cy="12" r="6"/><path d="M6 30c1-6 6-9 11-9s10 3 11 9"/>',
+ browse:'<rect x="4" y="5" width="11" height="11" rx="2"/><rect x="19" y="5" width="11" height="11" rx="2"/><rect x="4" y="19" width="11" height="11" rx="2"/><rect x="19" y="19" width="11" height="11" rx="2"/>',
+ price:'<path d="M4 17V5h12l14 14-12 12z"/><circle cx="10" cy="11" r="2"/>',
+ reply:'<path d="M5 6h24v16H13l-7 6v-6H5z"/><path d="M11 13h12M11 17h8"/>',
+ order:'<path d="M4 6h4l3 15h16l3-11H10"/><circle cx="13" cy="27" r="2"/><circle cx="25" cy="27" r="2"/>',
+ follow:'<path d="M28 17a11 11 0 1 1-4-8.5"/><path d="M28 4v6h-6"/>'
+};
+const feats=[['profile','Understand what your business offers'],['browse','Browse your products and services'],['price','See your prices and product information'],['reply','Receive professional responses'],['order','Ask questions and place orders'],['follow','Get follow-ups after making enquiries']];
+document.getElementById('feats').innerHTML=feats.map(([k,t])=>`<li><svg viewBox="0 0 34 34" fill="none" stroke="#0f5a48" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ic[k]}</svg>${t}</li>`).join('');
+
+const reasons=['Have incomplete WhatsApp Business profiles.','Don\u2019t know how to organise their product catalogues.','Post promotional messages without a clear sales strategy.','Respond to enquiries without knowing how to close sales.','Don\u2019t follow up with interested customers.','Have no system for organising customer conversations.','Lose potential buyers because they respond too late or communicate poorly.'];
+document.getElementById('reasons').innerHTML=reasons.map(r=>`<li>${r}</li>`).join('');
+
+const mods=[
+ ['Professional WhatsApp Business Setup','Set up your business profile, business description, operating hours, contact information and other essential settings.'],
+ ['Product Catalogue and Digital Storefront','Organise your products, upload product pictures, add descriptions and prices, and make it easier for customers to browse your offers.'],
+ ['WhatsApp Status Marketing','Create engaging Status updates, promotional campaigns, storytelling content and product presentations that encourage enquiries.'],
+ ['Sales Copywriting and Customer Psychology','Write persuasive messages, communicate product value, develop compelling offers and encourage customers to take action.'],
+ ['Customer Conversion and Closing Techniques','Respond to enquiries, handle objections, answer price questions and guide interested prospects towards completing their orders.'],
+ ['Customer Follow-Up Strategies','Follow up with customers who showed interest but did not purchase, while communicating professionally and respectfully.'],
+ ['WhatsApp Broadcasts and Customer Segmentation','Organise customer lists, use broadcasts responsibly and send relevant messages to customers who have opted in.'],
+ ['Customer Retention and Repeat Sales','Build customer relationships, encourage repeat purchases and create a better customer experience.'],
+ ['WhatsApp Automation and Productivity','Understand greeting messages, away messages, quick replies, labels and other tools that help you manage conversations efficiently.'],
+ ['Building a WhatsApp Sales System','Bring everything together into a practical workflow for attracting enquiries, processing orders, following up and maintaining customer relationships.']
+];
+document.getElementById('mods').innerHTML=mods.map(([t,d],i)=>`<div class="mod"><div class="n">${i+1}</div><div><h3>Module ${i+1}: ${t}</h3><p>${d}</p></div></div>`).join('');
+
+const who=['Online vendors selling through WhatsApp','Fashion and beauty entrepreneurs','Skincare and cosmetic business owners','Food vendors and product sellers','Digital product sellers','Service providers and consultants','People planning to start an online business','Entrepreneurs who receive enquiries but struggle to convert them'];
+document.getElementById('who-list').innerHTML=who.map(w=>`<li>${w}</li>`).join('');
+
+const get=['Step-by-step WhatsApp Business training','Practical sales scripts and message templates','Customer follow-up message examples','WhatsApp Status marketing ideas','Product catalogue guidance','Customer conversion frameworks','Access to the designated learning community'];
+document.getElementById('get').innerHTML=get.map(g=>`<li><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="11" fill="#ffc83d"/><path d="M6 11.5l3.2 3L16 8" fill="none" stroke="#073b30" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>${g}</li>`).join('');
+}
+</script>
+</body>
+</html>
