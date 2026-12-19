@@ -48,18 +48,25 @@ Business Hub only) is paid on that page instead of a payment Skyfly opens:
    - the page's redirect back to Skyfly (`/pay/paystack/link-return?reference=…`, checked with Paystack);
    - a check every 10 minutes of the account's successful payments from the last 2 days.
 4. The payment is matched to the order only if all of these hold:
-   - it was made on that training's link (Paystack records the page address in `metadata.referrer`). If Paystack's
-     record does not show the link, it must be a link training at exactly this price.
-   - the amount is exact, in NGN, and in the same mode (test or live) as the order.
-   - the email is the one the customer gave Skyfly, ignoring capital letters.
-   - the order was saved in the 7 days before the payment.
+   - Training: when Paystack's record shows which link was used, the order must be for that training. Skyfly looks
+     for `/pay/<link>` in the record (for example `metadata.referrer`). Paystack does not document this field, so
+     confirm it with the first real payment. When the record does not show the link, the order must be for a
+     training with a link at exactly this price, and if two such trainings are waiting for the same customer
+     (the two ₦7,500 trainings), Skyfly does not guess.
+   - Amount and mode: the amount is exact, in NGN, and in the same mode (test or live) as the order.
+   - Email: it is the one the customer gave Skyfly, ignoring capital letters.
+   - Timing: the order was saved in the 48 hours before the payment.
+   - Subaccount, if `SCALEFORGE_PAYSTACK_SUBACCOUNT` is set: Paystack's record carries that subaccount.
+     Recommended: then no payment for another business on the same account can ever be counted.
 
    Each payment pays one order, once. Its Paystack reference becomes the order's transaction reference.
-5. A payment on a Hub link that fits no order (paid on the link directly, or with another email) is listed under
-   **Training → Paystack payments to review**. Nobody is enrolled for it until the owner adds the order and
-   marks it Paid.
-6. Every other payment on the same Paystack account (for example Larose Skincare's sales) is ignored, and
-   nothing about it is stored.
+5. Two cases are listed under **Training → Paystack payments to review**, and nobody is enrolled for them until
+   the owner adds or marks the order Paid:
+   - a payment on a Hub link that fits no order (paid on the link directly, with another email, or a second
+     payment for an order already paid);
+   - a ₦7,500 payment that could be either training.
+6. Every other payment on the same Paystack account (for example Larose Skincare's sales) is ignored. Nothing
+   about it is stored, not even the webhook delivery record.
 
 Each payment link must have a **fixed amount** equal to the training's price. A payment of any other amount is
 never matched.
@@ -67,8 +74,10 @@ never matched.
 ## Setting it up (owner)
 
 1. In Paystack, open **Settings → API Keys & Webhooks** and set the webhook URL to `https://getskyfly.com/webhooks/paystack/orders`.
-   Paystack keeps **one** webhook URL per account. If that account's webhook already serves another system, leave
-   it as it is: link payments are still found by the 10-minute check, so they just take longer.
+   Paystack keeps **one** webhook URL per account and mode (test and live each have their own). Before you change
+   the **live** one, check whether it is already filled in. If it is, another system receives Larose's
+   notifications there: leave it as it is. Link payments are then found by the customer's redirect and by the
+   10-minute check.
    - For each payment link, open the link's settings in Paystack and set the redirect URL (after payment) to
      `https://getskyfly.com/pay/paystack/link-return`, with no `?` in it.
    - Set a fixed amount equal to the training's price, and turn on "collect phone number" if you want it on the Paystack side.
@@ -80,7 +89,12 @@ never matched.
    - Save the live key (`sk_live_…`) as the same secret and run the workflow again.
    - Then run the workflow with `SCALEFORGE_PAYSTACK_LIVE_APPROVED`, which sets it to `yes`.
    - Without that approval, a live key is ignored.
-5. Add the Hub's Meta pixel under **Tracking & Pixels**, with a Conversions API token for server-side Purchase.
+5. Recommended: put the training links on a Paystack subaccount for Scale Forge (Paystack → Subaccounts, then set
+   it on each payment link). Save its `ACCT_…` code as the GitHub secret `SCALEFORGE_PAYSTACK_SUBACCOUNT` and run the
+   workflow with that name.
+6. After the deploy, Render's log shows two lines starting `ScaleForge Paystack:`. They give the key mode (never
+   the key), the Hub, the subaccount check, the payment links, and the exact webhook and redirect URLs to set.
+7. Add the Hub's Meta pixel under **Tracking & Pixels**, with a Conversions API token for server-side Purchase.
 
 Refunds are made in the Paystack dashboard. Paystack's `refund.processed` webhook marks the order Refunded and revokes access.
 

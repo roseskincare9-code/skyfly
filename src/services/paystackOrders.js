@@ -146,7 +146,10 @@ export async function handlePaystackOrderWebhook(pool, config, { rawBody, signat
     const txId = d.transaction?.id ?? d.transaction_id;
     if (txId != null) r = await markRefunded(pool, { provider: 'paystack', paymentId: String(txId), amountMinor: d.amount, refundRef: `refund-${d.id ?? txId}`, source: 'Paystack webhook (signature verified)' });
   }
-  await noteOutcome(pool, 'paystack', eventId, r.outcome, r.orderId);
+  // Not the Hub's payment (another business on the same Paystack account): nothing about it is kept, not even the
+  // delivery record. A retried delivery is simply ignored again.
+  if (r.outcome === 'ignored' && String(event.event).startsWith('charge.')) await pool.query("DELETE FROM payment_webhook_events WHERE provider = 'paystack' AND event_id = $1", [eventId]);
+  else await noteOutcome(pool, 'paystack', eventId, r.outcome, r.orderId);
   return { status: 200, body: { ok: true, outcome: r.outcome } };
 }
 
@@ -189,6 +192,8 @@ export async function matchLinkPayment(pool, config, tx, source, { onPaid = null
   if (known) return markPaid(pool, config, { provider: 'paystack', ref: tx.reference, paymentId: String(tx.id), amountMinor: tx.amount, currency: tx.currency, accountId: tx.domain, source }, { onPaid });
   const links = await hubLinks(pool, hub);
   if (!links.length || String(tx.currency).toUpperCase() !== 'NGN') return { outcome: 'ignored' };
+  // The Hub's subaccount, when configured: a payment without it belongs to someone else on this Paystack account.
+  if (c.subaccount && (tx.subaccount?.subaccount_code ?? (typeof tx.subaccount === 'string' ? tx.subaccount : null)) !== c.subaccount) return { outcome: 'ignored' };
   const used = identifyLink(tx, links);
   const amount = Number(tx.amount);
   const candidates = used ? [used] : links.filter((l) => l.priceMinor === amount);
@@ -196,15 +201,19 @@ export async function matchLinkPayment(pool, config, tx, source, { onPaid = null
   const email = String(tx.customer?.email ?? '').trim().toLowerCase();
   const paidAt = new Date(tx.paid_at ?? tx.paidAt ?? tx.transaction_date ?? Date.now());
   const at = Number.isNaN(paidAt.getTime()) ? new Date() : paidAt;
-  const { rows: [m] } = email ? await pool.query(
+  const { rows: fits } = email ? await pool.query(
     `SELECT t.id AS tid, o.id AS order_id, (SELECT oi.product_code FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS product_code
        FROM orders o JOIN payment_transactions t ON t.order_id = o.id
       WHERE o.business_id = $1 AND o.payment_method = 'paystack' AND o.payment_status <> 'paid' AND o.payment_status <> 'refunded'
-        AND lower(o.email) = $2 AND o.created_at > $3::timestamptz - interval '7 days' AND o.created_at < $3::timestamptz + interval '10 minutes'
+        AND lower(o.email) = $2 AND o.created_at > $3::timestamptz - interval '48 hours' AND o.created_at < $3::timestamptz + interval '10 minutes'
         AND t.provider = 'paystack' AND t.kind = 'payment' AND t.provider_ref LIKE 'link:%' AND t.status IN ('created', 'pending', 'canceled', 'failed')
         AND t.amount_minor = $4 AND t.currency = 'NGN' AND t.account_id = $5
         AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_code = ANY($6::text[]))
-      ORDER BY t.id DESC LIMIT 1`, [hub, email, at.toISOString(), amount, String(tx.domain), candidates.map((l) => l.code)]) : { rows: [] };
+      ORDER BY t.id DESC`, [hub, email, at.toISOString(), amount, String(tx.domain), candidates.map((l) => l.code)]) : { rows: [] };
+  const m = fits[0];
+  // Two same-priced trainings (e.g. both ₦7,500) waiting for this customer and Paystack's record does not show which
+  // link was used: Skyfly never guesses. Nobody is enrolled; the owner sees it under "Paystack payments to review".
+  const fitCodes = [...new Set(fits.map((f) => f.product_code))];
   const customer = {
     name: [tx.customer?.first_name, tx.customer?.last_name].filter(Boolean).join(' ').slice(0, 200) || null,
     email: email.slice(0, 200) || null, phone: tx.customer?.phone ? String(tx.customer.phone).slice(0, 40) : null,
@@ -213,9 +222,15 @@ export async function matchLinkPayment(pool, config, tx, source, { onPaid = null
     `INSERT INTO paystack_link_payments (business_id, reference, paystack_id, product_code, link_slug, customer_name, email, phone, amount_minor, currency, mode, paid_at, order_id, outcome)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'NGN', $10, $11, $12, $13)
      ON CONFLICT (reference) DO UPDATE SET order_id = EXCLUDED.order_id, outcome = EXCLUDED.outcome, updated_at = now()
-       WHERE paystack_link_payments.outcome = 'unmatched'`,
-    [hub, tx.reference.slice(0, 200), String(tx.id).slice(0, 40), productCode, (links.find((l) => l.code === productCode) ?? used ?? candidates[0]).slug,
+       WHERE paystack_link_payments.outcome <> 'matched'`,
+    [hub, tx.reference.slice(0, 200), String(tx.id).slice(0, 40), productCode, (links.find((l) => l.code === productCode) ?? used)?.slug ?? '',
       customer.name, customer.email, customer.phone, amount, tx.domain === 'live' ? 'live' : 'test', at.toISOString(), orderId, outcome]);
+  if (!used && fitCodes.length > 1) {
+    await record(fitCodes.join(', '), null, 'ambiguous');
+    await pool.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'payment.link_ambiguous', 'paystack_payment', $2, $3)",
+      [hub, String(tx.id).slice(0, 40), JSON.stringify({ reference: tx.reference, candidates: fitCodes, amount, source })]);
+    return { outcome: 'ambiguous_link_payment' };
+  }
   if (!m) {
     // Paid on the Hub's link but no Skyfly order fits: kept for the owner (only when the link itself is known).
     if (!used || used.priceMinor !== amount) return { outcome: 'ignored' };
@@ -277,4 +292,22 @@ export async function reconcilePaystackLinks(pool, config, { onPaid = null, forc
     if (list.length < 100) break;
   }
   return out;
+}
+
+// Start-up report (Render log), never a key: what ScaleForge Business Hub's training payments run on, and what the
+// owner must set in Paystack. Used to check the production setup after a deploy.
+export async function paystackSetupReport(pool, config) {
+  const c = conf(config);
+  const raw = String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY ?? '');
+  const hub = await hubBusinessId(pool);
+  const links = hub ? await hubLinks(pool, hub) : [];
+  const base = String(config.publicBaseUrl ?? '').replace(/\/+$/, '') || 'https://<your Skyfly address>';
+  const key = c ? `key set (${c.mode}, ending …${c.keyHint ?? String(c.secretKey).trim().slice(-4)})`
+    : raw.startsWith('sk_live_') ? 'live key present but IGNORED (SCALEFORGE_PAYSTACK_LIVE_APPROVED is not "yes")'
+      : 'NOT SET (SCALEFORGE_PAYSTACK_SECRET_KEY): training payments cannot be confirmed';
+  return [
+    `ScaleForge Paystack: ${key} | Hub ${hub ? `#${hub}` : 'NOT FOUND'} | subaccount check: ${c?.subaccount ?? 'not set'}`
+      + ` | payment links: ${links.length ? links.map((l) => `${l.code} → ${l.slug} (NGN ${l.priceMinor / 100})`).join(', ') : 'none'}`,
+    `ScaleForge Paystack: in Paystack set the webhook URL ${base}/webhooks/paystack/orders and, on each payment link, the redirect URL ${base}/pay/paystack/link-return`,
+  ];
 }

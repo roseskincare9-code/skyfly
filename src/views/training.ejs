@@ -62,14 +62,14 @@
   <% if (unmatched.length) { %>
   <div class="card" data-unmatched-payments>
     <h2>Paystack payments to review</h2>
-    <p class="muted" style="font-size:13px">Paystack confirmed these payments on your training payment links, but Skyfly found no matching enrolment form (the customer paid on the link directly, or used a different email). Nobody was enrolled for them yet: contact the customer, then add the order under Orders and mark it Paid to enrol them.</p>
+    <p class="muted" style="font-size:13px">Paystack confirmed these payments for your trainings, but Skyfly could not match each to exactly one enrolment form (the customer paid on the link directly, used a different email, or had two same-priced trainings waiting). Nobody was enrolled for them yet: contact the customer, then add the order under Orders and mark it Paid to enrol them.</p>
     <div class="table-wrap"><table class="stack">
       <thead><tr><th>Customer</th><th>Training</th><th>Amount</th><th>Paid</th><th>Paystack reference</th></tr></thead>
       <tbody>
       <% unmatched.forEach((u) => { %>
         <tr data-unmatched>
           <td><%= u.customer_name || '—' %><% if (u.email) { %><br><span class="muted"><%= u.email %></span><% } %><% if (u.phone) { %><br><span class="muted"><%= u.phone %></span><% } %></td>
-          <td><%= u.product_name || u.product_code %></td>
+          <td><% if (u.outcome === 'ambiguous') { %><span data-ambiguous>Which training? One of: <%= u.product_code %></span><br><span class="muted" style="font-size:12px">Same price, link not shown by Paystack: check with the customer</span><% } else { %><%= u.product_name || u.product_code %><% } %></td>
           <td><%= formatMoney(Number(u.amount_minor), u.currency) %><%= u.mode === 'test' ? ' (test)' : '' %></td>
           <td><%= u.paid_at ? formatDate(u.paid_at) : '—' %></td>
           <td><code><%= u.reference %></code></td>

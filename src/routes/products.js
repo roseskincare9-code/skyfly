@@ -84,7 +84,15 @@ export function productRoutes({ pool }) {
     );
     if (!rowCount) return res.status(404).render('error', { message: 'Product not found.' });
     if (p.imageUrl !== undefined) await pool.query('UPDATE products SET image_url = $3 WHERE id = $1 AND business_id = $2', [req.params.productId, req.business.id, p.imageUrl]);
-    if (p.paymentLink !== undefined && Number(req.business.id) === (await hubBusinessId(pool))) await pool.query('UPDATE products SET payment_link = $3 WHERE id = $1 AND business_id = $2', [req.params.productId, req.business.id, p.paymentLink]);
+    if (p.paymentLink !== undefined && Number(req.business.id) === (await hubBusinessId(pool))) {
+      try {
+        await pool.query('UPDATE products SET payment_link = $3 WHERE id = $1 AND business_id = $2', [req.params.productId, req.business.id, p.paymentLink]);
+      } catch (err) {
+        // One link, one training (products_payment_link_unique): otherwise a payment could not say which was bought.
+        if (err.code === '23505') return render(req, res, 'This Paystack payment link is already used by another training. Each training needs its own link.', 409);
+        throw err;
+      }
+    }
     await audit(pool, req, { action: 'product.updated', businessId: req.business.id, entityType: 'product', entityId: req.params.productId, details: { price: p.price, active: p.active } });
     res.redirect(`${res.locals.base}/products`);
   }));

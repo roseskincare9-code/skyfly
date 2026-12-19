@@ -260,6 +260,10 @@ export function loadConfig() {
         secretKey: process.env.SCALEFORGE_PAYSTACK_SECRET_KEY,
         mode: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).startsWith('sk_live_') ? 'live' : 'test',
         keyHint: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).trim().slice(-4),
+        // Optional: the Paystack subaccount (ACCT_…) the Hub's payment links pay into. When set, a payment-link payment
+        // is matched only if Paystack's record carries this subaccount, so a payment for another business on the same
+        // Paystack account can never be counted as a training sale.
+        subaccount: /^ACCT_[A-Za-z0-9]+$/.test(String(process.env.SCALEFORGE_PAYSTACK_SUBACCOUNT ?? '').trim()) ? String(process.env.SCALEFORGE_PAYSTACK_SUBACCOUNT).trim() : null,
         apiBase: !isProduction && process.env.PAYSTACK_API_BASE ? process.env.PAYSTACK_API_BASE : 'https://api.paystack.co',
       } : null,
       paypal: process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET && process.env.PAYPAL_PARTNER_MERCHANT_ID ? {

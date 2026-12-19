@@ -60,9 +60,9 @@ export function trainingRoutes({ pool }) {
     const period = BUCKETS[req.query.period] ? req.query.period : 'daily';
     // Payments made on one of this business's Paystack payment links that matched no Skyfly order (owner to review).
     const unmatchedQ = pool.query(
-      `SELECT l.reference, l.customer_name, l.email, l.phone, l.amount_minor, l.currency, l.mode, l.paid_at, l.product_code, p.name AS product_name
+      `SELECT l.reference, l.outcome, l.customer_name, l.email, l.phone, l.amount_minor, l.currency, l.mode, l.paid_at, l.product_code, p.name AS product_name
          FROM paystack_link_payments l LEFT JOIN products p ON p.business_id = l.business_id AND p.code = l.product_code
-        WHERE l.business_id = $1 AND l.outcome = 'unmatched' ORDER BY l.created_at DESC LIMIT 50`, [req.business.id]);
+        WHERE l.business_id = $1 AND l.outcome IN ('unmatched', 'ambiguous') ORDER BY l.created_at DESC LIMIT 50`, [req.business.id]);
     const [sales, enrolments, { rows: unmatched }] = await Promise.all([trainingSales(pool, req.business.id), listEnrolments(pool, req.business.id, { product, status }), unmatchedQ]);
     res.render('training', { active: 'training', sales, enrolments, unmatched, filters: { product, status, period }, BUCKETS });
   }));

@@ -1,6 +1,7 @@
 // Public payment routes: the customer's return from Stripe / PayPal, "pay again" for an unpaid online
 // order, and the gateways' webhooks. The return pages never mark an order paid on their own: they ask
 // the gateway server-to-server (Stripe session / PayPal capture) and only that answer counts.
+import rateLimit from 'express-rate-limit';
 import express, { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
 import { verifyWebhook as verifyPaystack, applyPayment as applyPlanPayment, refundPayment as refundPlanPayment } from '../services/billing.js';
@@ -136,7 +137,10 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
 
   // Back from a training's Paystack payment link (the redirect URL set on the payment page; Paystack adds
   // ?reference=…). Skyfly asks Paystack about that payment itself and matches it to the customer's order.
-  router.get('/pay/paystack/link-return', asyncHandler(async (req, res) => {
+  // Each visit asks Paystack (with the Hub's secret key): limited per network so it cannot be used to flood Paystack.
+  const linkReturnLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false,
+    handler: (req, res) => res.status(429).render('notice', { title: 'Please wait a moment', message: 'Too many checks from this network. If you have paid, your enrolment is confirmed by email as soon as Paystack confirms it.' }) });
+  router.get('/pay/paystack/link-return', linkReturnLimit, asyncHandler(async (req, res) => {
     const r = await checkLinkReturn(pool, config, String(req.query.reference ?? ''), { onPaid }).catch((err) => { console.error('Paystack link return check failed:', err.message); return { outcome: 'error' }; });
     if (r.order) return toConfirmation(res, r.order);
     res.status(200).render('notice', {

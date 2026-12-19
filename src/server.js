@@ -4,6 +4,7 @@ import { logTenancyMap } from './services/tenancyReport.js';
 import { logAccountHealth } from './services/accountHealth.js';
 import { signupBlockers } from './routes/auth.js';
 import { installPackagedPages } from './services/packagedPages.js';
+import { paystackSetupReport } from './services/paystackOrders.js';
 import { startLaunchChecks } from './services/launchChecks.js';
 import { selfActivate } from './services/selfActivate.js';
 import { loadConfig } from './config.js';
@@ -102,6 +103,7 @@ const server = app.listen(config.port, () => {
     // Owner-supplied pages shipped with Skyfly (landing-pages/install): installed once into their own business.
     // (after the ScaleForge Business Hub exists: a packaged page can be for it)
     .then(() => hubReady).then(() => installPackagedPages(pool, config)).catch((err) => console.error('Packaged pages failed:', err.message))
+    .then(() => paystackSetupReport(pool, config)).then((lines) => lines.forEach((l) => console.log(l))).catch((err) => console.error('ScaleForge Paystack check failed:', err.message))
     // WebP sizes for published pages that do not have them yet (e.g. published before this feature).
     .then(() => optimizePublished(pool))
     .then(() => testOrderSummary(pool, 8)).then((lines) => lines.forEach((l) => console.log(l))).catch((err) => console.error('Orders check failed:', err.message));

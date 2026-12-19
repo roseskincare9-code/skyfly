@@ -15,7 +15,7 @@ import { setup, resetDatabase, csrfToken, signUp, openClientSignup, addTrackingP
 import { installPackagedPage } from '../src/services/packagedPages.js';
 import { ensureScaleForgeHub } from '../src/services/setup.js';
 import { reconcilePayments } from '../src/services/payments.js';
-import { reconcilePaystackLinks, identifyLink } from '../src/services/paystackOrders.js';
+import { reconcilePaystackLinks, identifyLink, matchLinkPayment, paystackSetupReport } from '../src/services/paystackOrders.js';
 import { encrypt } from '../src/lib/secrets.js';
 import { clearOriginCache } from '../src/lib/origins.js';
 
@@ -67,10 +67,10 @@ const enrolled = (orderId) => one("SELECT count(*)::int AS n FROM enrolments WHE
 const stored = (ref) => one('SELECT * FROM paystack_link_payments WHERE reference = $1', [ref]);
 // A payment as Paystack records it. On a payment page, Paystack keeps the page's address in metadata.referrer.
 let txn = 0;
-const pay = ({ email = 'chioma@example.com', amount = 1500000, referrer = `${LINK}`, domain = 'live', status = 'success', first = 'Chioma', last = 'Okafor', phone = null } = {}) => {
+const pay = ({ email = 'chioma@example.com', amount = 1500000, referrer = `${LINK}`, domain = 'live', status = 'success', first = 'Chioma', last = 'Okafor', phone = null, ...extra } = {}) => {
   const id = 7700000 + (++txn);
   const t = { id, reference: `T${id}abc`, amount, currency: 'NGN', status, domain, paid_at: new Date().toISOString(),
-    metadata: referrer ? { referrer } : '', customer: { email, first_name: first, last_name: last, phone }, gateway_response: 'Successful' };
+    metadata: referrer ? { referrer } : '', customer: { email, first_name: first, last_name: last, phone }, gateway_response: 'Successful', ...extra };
   ps.tx[t.reference] = t;
   return t;
 };
@@ -280,4 +280,137 @@ test('identifyLink: the slug must match exactly (no prefix match)', () => {
   assert.equal(identifyLink({ metadata: { referrer: 'https://paystack.com/pay/nuohd66fo4,https://getskyfly.com/' } }, links)?.code, 'a');
   assert.equal(identifyLink({ metadata: { referrer: 'https://paystack.shop/pay/nuohd66fo4-copy' } }, links), null);
   assert.equal(identifyLink({ metadata: '' }, links), null);
+});
+
+// ---------- Final review: the two ₦7,500 trainings, duplicates, forged references, other businesses' payments
+const AI = 'https://paystack.shop/pay/sf-ai-content';
+const WA = 'https://paystack.shop/pay/sf-whatsapp-sales';
+const sevenFive = (code, customer) => request(app).post('/api/public/orders').set('Origin', 'http://pages.test').send({
+  landingPage: 'sf-trainings', idempotencyKey: `link-order-${String(++n).padStart(12, '0')}`,
+  customer: { name: 'Kemi Adeyemi', phone: '08030000010', email: 'kemi@example.com', ...customer }, items: [{ product: code, quantity: 1 }], paymentMethod: 'paystack' });
+
+test('review: each training has its own link; one link can never be set on two trainings', async () => {
+  await pool.query("UPDATE products SET payment_link = $2 WHERE business_id = $1 AND code = 'ai-content-creation-monetisation'", [hub.id, AI]);
+  await pool.query("UPDATE products SET payment_link = $2 WHERE business_id = $1 AND code = 'whatsapp-business-sales-mastery'", [hub.id, WA]);
+  await assert.rejects(pool.query("UPDATE products SET payment_link = $2 WHERE business_id = $1 AND code = 'ai-content-creation-monetisation'", [hub.id, LINK]), /products_payment_link_unique/);
+  const pid = (await one("SELECT id FROM products WHERE business_id = $1 AND code = 'ai-content-creation-monetisation'", [hub.id])).id;
+  const _csrf = await csrfToken(hubOwner, `/businesses/${hub.id}/products`);
+  const r = await hubOwner.post(`/businesses/${hub.id}/products/${pid}`).type('form').send({ _csrf, name: 'AI Content Creation & Monetisation Academy', price: '7500', sort_order: '1', active: 'on', payment_link: WA });
+  assert.equal(r.status, 409);
+  assert.match(r.text, /already used by another training/);
+  assert.equal((await one('SELECT payment_link FROM products WHERE id = $1', [pid])).payment_link, AI);
+  // A page selling both ₦7,500 trainings.
+  const { rows: [lp] } = await pool.query("INSERT INTO landing_pages (business_id, name, slug, status, order_destination, url, digital, currency) VALUES ($1, 'Trainings', 'sf-trainings', 'active', 'checkout', 'http://pages.test/sf-trainings/', true, 'NGN') RETURNING id", [hub.id]);
+  await pool.query("INSERT INTO landing_page_products (landing_page_id, product_id) SELECT $1, id FROM products WHERE business_id = $2 AND code IN ('ai-content-creation-monetisation', 'whatsapp-business-sales-mastery')", [lp.id, hub.id]);
+  clearOriginCache();
+  const report = await paystackSetupReport(pool, { ...config, publicBaseUrl: 'https://getskyfly.com' });
+  assert.match(report[0], /key set \(live, ending …only\) \| Hub #\d+ \| subaccount check: not set \| payment links: .*meta-ads-mastery → nuohd66fo4 \(NGN 15000\)/);
+  assert.match(report[1], /https:\/\/getskyfly\.com\/webhooks\/paystack\/orders.*https:\/\/getskyfly\.com\/pay\/paystack\/link-return/);
+  assert.doesNotMatch(report.join(' '), new RegExp(SECRET));
+});
+
+test('review: the two ₦7,500 trainings are never confused: by link when Paystack shows it, never by guessing when it does not', async () => {
+  const ai = await sevenFive('ai-content-creation-monetisation');
+  assert.equal(ai.status, 201, JSON.stringify(ai.body));
+  assert.equal(ai.body.payment.redirectUrl, AI);
+  const wa = await sevenFive('whatsapp-business-sales-mastery');
+  assert.equal(wa.body.payment.redirectUrl, WA);
+  const oAi = await orderOf(ai.body.reference); const oWa = await orderOf(wa.body.reference);
+  // ₦7,500 with no link in Paystack's record, two ₦7,500 trainings waiting: nobody enrolled, owner reviews.
+  const unknown = pay({ email: 'kemi@example.com', amount: 750000, referrer: null });
+  assert.equal((await hook({ event: 'charge.success', data: unknown })).body.outcome, 'ambiguous_link_payment');
+  assert.deepEqual([(await orderOf(oAi.reference)).payment_status, (await orderOf(oWa.reference)).payment_status], ['pending', 'pending']);
+  assert.equal((await stored(unknown.reference)).outcome, 'ambiguous');
+  const page = await hubOwner.get(`/businesses/${hub.id}/training`).expect(200);
+  assert.match(page.text, /Which training\? One of: (ai-content-creation-monetisation, whatsapp-business-sales-mastery|whatsapp-business-sales-mastery, ai-content-creation-monetisation)/);
+  // Paid on the WhatsApp link: only the WhatsApp order is paid and enrolled.
+  const viaWa = pay({ email: 'kemi@example.com', amount: 750000, referrer: WA });
+  assert.equal((await hook({ event: 'charge.success', data: viaWa })).body.outcome, 'paid');
+  assert.deepEqual([(await orderOf(oAi.reference)).payment_status, (await orderOf(oWa.reference)).payment_status], ['pending', 'paid']);
+  assert.deepEqual((await pool.query('SELECT product_code FROM enrolments WHERE order_id = ANY($1)', [[oAi.id, oWa.id]])).rows.map((r) => r.product_code), ['whatsapp-business-sales-mastery']);
+  // Now only the AI order waits: a ₦7,500 payment without the link fits exactly one training.
+  const later = pay({ email: 'kemi@example.com', amount: 750000, referrer: null });
+  assert.equal((await hook({ event: 'charge.success', data: later })).body.outcome, 'paid');
+  assert.equal((await one('SELECT product_code FROM enrolments WHERE order_id = $1', [oAi.id])).product_code, 'ai-content-creation-monetisation');
+  // Paid on the AI link for a WhatsApp-only customer: never paid as WhatsApp.
+  const w2 = await sevenFive('whatsapp-business-sales-mastery', { email: 'sade@example.com', name: 'Sade Ojo', phone: '08030000011' });
+  const crossed = pay({ email: 'sade@example.com', amount: 750000, referrer: AI });
+  assert.equal((await hook({ event: 'charge.success', data: crossed })).body.outcome, 'unmatched_link_payment');
+  assert.equal((await orderOf(w2.body.reference)).payment_status, 'pending');
+});
+
+test('review: paying twice never enrols twice; the second payment is kept for the owner (to refund)', async () => {
+  const r = await enrol({ name: 'Femi Ola', email: 'femi@example.com', phone: '08030000012' });
+  const o = await orderOf(r.body.reference);
+  const first = pay({ email: 'femi@example.com' });
+  assert.equal((await hook({ event: 'charge.success', data: first })).body.outcome, 'paid');
+  const second = pay({ email: 'femi@example.com' });
+  assert.equal((await hook({ event: 'charge.success', data: second })).body.outcome, 'unmatched_link_payment');
+  await reconcilePaystackLinks(pool, config, { force: true });
+  await request(app).get(`/pay/paystack/link-return?reference=${second.reference}`);
+  assert.equal((await one("SELECT count(*)::int AS n FROM enrolments WHERE email = 'femi@example.com'")).n, 1);
+  assert.equal((await one("SELECT count(*)::int AS n FROM order_status_history WHERE order_id = $1 AND to_status = 'paid'", [o.id])).n, 1);
+  assert.equal((await stored(second.reference)).outcome, 'unmatched');
+});
+
+test('review: forged or unknown references and success-page visits give no access', async () => {
+  const r = await enrol({ name: 'Ife Musa', email: 'ife@example.com', phone: '08030000013' });
+  const o = await orderOf(r.body.reference);
+  // A reference Paystack does not know, a malformed one, an unpaid one: nothing.
+  for (const ref of ['T999999fake', '../../transaction', 'x', '']) {
+    const res = await request(app).get(`/pay/paystack/link-return?reference=${encodeURIComponent(ref)}`);
+    assert.ok([200, 302].includes(res.status));
+    assert.ok(!res.headers.location, `no order shown for ${ref}`);
+  }
+  const unpaid = pay({ email: 'ife@example.com', status: 'abandoned' });
+  await request(app).get(`/pay/paystack/link-return?reference=${unpaid.reference}`).expect(200);
+  // The confirmation page and the return page of the order itself never mark it Paid.
+  await request(app).get(`/o/${o.reference}?t=${o.access_token}`).expect(200);
+  await request(app).get(`/pay/paystack/return?o=${o.reference}&t=${o.access_token}`);
+  // A webhook body copied from a real payment but signed by someone else: refused.
+  const real = pay({ email: 'ife@example.com' });
+  assert.equal((await hook({ event: 'charge.success', data: real }, 'sk_live_forger')).status, 401);
+  delete ps.tx[real.reference];
+  assert.equal((await orderOf(o.reference)).payment_status, 'pending');
+  assert.equal(await enrolled(o.id), 0);
+  // A reference already used by another order cannot pay this one.
+  const used = await one("SELECT reference FROM paystack_link_payments WHERE outcome = 'matched' ORDER BY id LIMIT 1");
+  await request(app).get(`/pay/paystack/link-return?reference=${used.reference}`);
+  assert.equal((await orderOf(o.reference)).payment_status, 'pending');
+});
+
+test('review: Larose payments on the same account are never counted (even same email and price); nothing about them is kept', async () => {
+  // A Hub customer with a pending ₦15,000 order buys ₦15,000 of skincare from Larose on another payment page.
+  const r = await enrol({ name: 'Ngozi Eze', email: 'ngozi@example.com', phone: '08030000014' });
+  const o = await orderOf(r.body.reference);
+  const skincare = pay({ email: 'ngozi@example.com', referrer: 'https://paystack.shop/pay/larose-glow-set' });
+  // With the Hub's subaccount configured, the Larose payment (no subaccount) is ignored outright.
+  const withSub = { ...config, payments: { ...config.payments, paystackOrders: { ...config.payments.paystackOrders, subaccount: 'ACCT_scaleforge' } } };
+  assert.equal((await matchLinkPayment(pool, withSub, skincare, 'test')).outcome, 'ignored');
+  assert.equal((await orderOf(o.reference)).payment_status, 'pending');
+  // A payment into the Hub's subaccount on the Hub's link is matched.
+  const hubPay = pay({ email: 'ngozi@example.com', subaccount: { subaccount_code: 'ACCT_scaleforge' } });
+  assert.equal((await matchLinkPayment(pool, withSub, hubPay, 'test')).outcome, 'paid');
+  // A Larose payment's webhook leaves no record at all (not even the delivery).
+  const other = pay({ email: 'buyer2@example.com', amount: 990000, referrer: 'https://paystack.shop/pay/larose-serum' });
+  assert.equal((await hook({ event: 'charge.success', data: other })).body.outcome, 'ignored');
+  assert.equal((await one("SELECT count(*)::int AS n FROM payment_webhook_events WHERE event_id = $1", [`charge.success:${other.id}`])).n, 0);
+  assert.equal(await stored(other.reference), undefined);
+  assert.equal((await one("SELECT count(*)::int AS n FROM paystack_link_payments WHERE email LIKE 'buyer%'")).n, 0);
+  // The 10-minute check over all recent payments: none of Larose's is matched or kept.
+  const before = (await one('SELECT count(*)::int AS n FROM paystack_link_payments')).n;
+  const out = await reconcilePaystackLinks(pool, config, { force: true });
+  assert.ok(!out.some((x) => [skincare.reference, other.reference].includes(x.ref)), JSON.stringify(out));
+  assert.equal((await one('SELECT count(*)::int AS n FROM paystack_link_payments')).n, before);
+  // Larose's own order (same email as a Hub customer) is untouched.
+  assert.notEqual((await one('SELECT payment_status FROM orders WHERE id = $1', [laroseOrderId])).payment_status, 'paid');
+});
+
+test('review: an order older than 48 hours is not paid by a new payment', async () => {
+  const r = await enrol({ name: 'Old Order', email: 'old@example.com', phone: '08030000015' });
+  const o = await orderOf(r.body.reference);
+  await pool.query("UPDATE orders SET created_at = now() - interval '3 days' WHERE id = $1", [o.id]);
+  const t = pay({ email: 'old@example.com' });
+  assert.equal((await hook({ event: 'charge.success', data: t })).body.outcome, 'unmatched_link_payment');
+  assert.equal((await orderOf(o.reference)).payment_status, 'pending');
 });

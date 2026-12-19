@@ -8,7 +8,7 @@
 // It never prints, writes or returns the value: only its name, length and status codes.
 const API = 'https://api.render.com/v1';
 const SERVICE_ID = 'srv-db8dgdhsrm7s73e959qg';
-const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN', 'PAYSTACK_SECRET_KEY', 'SCALEFORGE_PAYSTACK_SECRET_KEY'];
+const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN', 'PAYSTACK_SECRET_KEY', 'SCALEFORGE_PAYSTACK_SECRET_KEY', 'SCALEFORGE_PAYSTACK_SUBACCOUNT'];
 const NAME = String(process.env.SECRET_NAME ?? '');
 const VALUE = String(process.env.SECRET_VALUE ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -60,6 +60,11 @@ if (NAME === 'PAYSTACK_SECRET_KEY') {
 // only takes real payments once SCALEFORGE_PAYSTACK_LIVE_APPROVED is set to yes (a separate, deliberate step).
 if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^sk_(test|live)_[A-Za-z0-9]+$/.test(VALUE)) {
   console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be a Paystack secret key (starts with "sk_test_" or "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`);
+  process.exit(1);
+}
+// The Paystack subaccount the Hub's payment links pay into (not a secret; an ACCT_ code).
+if (NAME === 'SCALEFORGE_PAYSTACK_SUBACCOUNT' && !/^ACCT_[A-Za-z0-9]+$/.test(VALUE)) {
+  console.log('REFUSED: SCALEFORGE_PAYSTACK_SUBACCOUNT must be a Paystack subaccount code (starts with "ACCT_"). Nothing was changed.');
   process.exit(1);
 }
 if (/\s/.test(VALUE)) throw new Error(`${NAME} contains spaces or line breaks; save it again without them. Nothing was changed.`);
