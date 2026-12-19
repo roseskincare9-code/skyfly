@@ -352,7 +352,7 @@ footer .logo{color:#fff;font-size:16px}
   document.getElementById("whoList").innerHTML = who.map(([k,t,d])=>
     `<div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">${ic[k]}</svg><h3>${t}</h3><p>${d}</p></div>`).join("");
 
-  const inc = ["Practical Meta Ads Manager lessons","Campaign setup demonstrations","Advertising copywriting guidance","Creative strategy resources","Audience research frameworks","Budget planning guidance","Campaign performance analysis templates","Practical campaign exercises","Access to the designated learning community"];
+  const inc = ["Practical Meta Ads Manager lessons","Campaign setup demonstrations","Advertising copywriting guidance","Creative strategy resources","Audience research frameworks","Budget planning guidance","Campaign performance analysis templates","Practical campaign exercises"];
   const tick = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   document.getElementById("incList").innerHTML = inc.map(t=>`<li>${tick}<span>${t}</span></li>`).join("");
 
