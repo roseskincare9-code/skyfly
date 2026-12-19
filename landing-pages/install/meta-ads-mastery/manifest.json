@@ -1,0 +1,67 @@
+{
+  "about": "The owner's Meta Ads Mastery Academy sales page (Claude artifact a5821c9d-9b39-454a-a9f6-d7385fea7f29, index.html, unchanged), installed into ScaleForge Business Hub only (found by its creation record, as in services/setup.js; its address name must match). NGN. Version 1 is the original file; version 2 adds only the Skyfly checkout ('connect'): the Enrol buttons open Skyfly's checkout for the training, the order is saved in Skyfly, then paid with Paystack on the Hub's own Paystack account. Also creates the Hub's two other trainings as products (not on this page).",
+  "business": {
+    "hub": "scaleforge",
+    "slug": "scaleforge-business-hub",
+    "name": "ScaleForge Business Hub",
+    "currency": "NGN"
+  },
+  "page": {
+    "name": "Meta Ads Mastery Academy",
+    "slug": "meta-ads-mastery",
+    "orderDestination": "checkout",
+    "currency": "NGN",
+    "digital": true,
+    "purchaseOn": "payment",
+    "notes": "Training sales page (Facebook & Instagram Ads Mastery, ₦15,000). Paid with Paystack (the Hub's own account); the order becomes Paid only from Paystack's verified confirmation, and the customer is then enrolled. Purchase is sent once, only for Paid orders."
+  },
+  "products": [
+    {
+      "code": "meta-ads-mastery",
+      "name": "Facebook & Instagram Ads Mastery",
+      "price": 15000,
+      "sortOrder": 3,
+      "description": "Meta Ads Mastery Academy: 10 practical modules on Facebook and Instagram advertising with Meta Ads Manager, from setup to analysis and optimisation.",
+      "paymentLink": "https://paystack.shop/pay/nuohd66fo4"
+    }
+  ],
+  "catalog": [
+    {
+      "code": "ai-content-creation-monetisation",
+      "name": "AI Content Creation & Monetisation Academy",
+      "price": 7500,
+      "sortOrder": 1,
+      "description": "AI Content Creation & Monetisation Academy: 8 practical modules on creating content with AI tools (writing, visuals, short-form video, planning) and ways to earn from content skills."
+    },
+    {
+      "code": "whatsapp-business-sales-mastery",
+      "name": "WhatsApp Business & Sales Mastery",
+      "price": 7500,
+      "sortOrder": 2,
+      "description": "WhatsApp Business & Sales Mastery: 8 practical modules on WhatsApp Business setup, catalogue, Status, sales conversations, follow-ups and after-sales."
+    }
+  ],
+  "pixels": [],
+  "connect": [
+    {
+      "find": "<a class=\"btn\" href=\"#enrol\">Enrol · ₦15,000</a>",
+      "replace": "<a class=\"btn\" href=\"#checkout\" data-skyfly-buy data-product=\"meta-ads-mastery\">Enrol · ₦15,000</a>"
+    },
+    {
+      "find": "<a class=\"btn\" href=\"#enrol\">Enrol now</a>",
+      "replace": "<a class=\"btn\" href=\"#checkout\" data-skyfly-buy data-product=\"meta-ads-mastery\">Enrol now</a>"
+    },
+    {
+      "find": "      <a class=\"btn\" id=\"enrolBtn\" href=\"#enrol\">Enrol now</a>\n      <p id=\"note\" role=\"status\">Enrolment details will be shared here shortly.</p>",
+      "replace": "      <div id=\"checkout\" data-skyfly-checkout data-product=\"meta-ads-mastery\" data-title=\"Enrol in Meta Ads Mastery Academy\" data-button=\"Continue\" data-place=\"Enrol now\"></div>"
+    },
+    {
+      "find": "  const btn = document.getElementById(\"enrolBtn\");\n  if (ENROL_URL) { btn.href = ENROL_URL; btn.target = \"_blank\"; btn.rel = \"noopener\"; }\n  else btn.addEventListener(\"click\", e => { e.preventDefault(); document.getElementById(\"note\").style.display = \"block\"; });\n",
+      "replace": "  // Enrolment: Skyfly's checkout (#checkout) saves the order, then Paystack takes the payment.\n"
+    },
+    {
+      "find": "footer{background:#0a0e3d;",
+      "replace": ".sky-co{text-align:left;color:#0f1330;min-height:0}.sky-co .sky-btn{background:#ff5b2e;border-radius:999px;font-family:inherit}.sky-co .sky-opt.on{border-color:#1d2bd8;background:#eef0ff}.sky-co .sky-link{color:#1d2bd8}\nfooter{background:#0a0e3d;"
+    }
+  ]
+}

@@ -72,7 +72,7 @@ export const NOT_WORKSPACE = {
 // "owner" = the owner only, otherwise the role permission needed (services/tenancy.js). Every swept route must have
 // a rule here: a new section or route fails the coverage test until its rule is written down.
 export const SECTION_RULES = {
-  '/orders': 'orders', '/checkouts': 'orders', '/google-sheets': 'integrations', '/products': 'catalog', '/landing-pages': 'catalog',
+  '/orders': 'orders', '/checkouts': 'orders', '/training': 'orders', '/google-sheets': 'integrations', '/products': 'catalog', '/landing-pages': 'catalog',
   '/branding': 'settings', '/settings': 'settings', '/payments': 'payments', '/api-keys': 'integrations', '/pixels': 'integrations',
   '/wordpress': 'integrations', '/telegram': 'integrations', '/team': 'team', '/email': 'marketing', '/media-buyer': 'marketing',
   '/cloudy': 'marketing', '/email-contacts': 'marketing', '/media-buyer/finance': 'owner', '/welcome': 'owner',

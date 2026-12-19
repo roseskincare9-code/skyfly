@@ -10,8 +10,14 @@
 // amount, currency and receiving account must match what Skyfly asked for. Every event is applied once.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { audit } from '../lib/audit.js';
+import { grantEnrolments, revokeEnrolments } from './enrolments.js';
 
 export const PROVIDERS = { stripe: 'Stripe', paypal: 'PayPal' };
+// Names for history and emails, including Paystack (NGN course sales, services/paystackOrders.js), which is not a
+// connected gateway in PROVIDERS: it has its own setup and checks.
+export const LABELS = { ...PROVIDERS, paystack: 'Paystack' };
+// "$24.99 USD" / "₦15,000.00 NGN": the confirmed amount in its own currency.
+export const amountText = (minor, currency) => `${currency === 'NGN' ? '₦' : currency === 'USD' ? '$' : ''}${(Number(minor) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
 export const ONLINE_CURRENCY = 'USD';
 const STATE_MINUTES = 30;
 const hashState = (s) => createHash('sha256').update(String(s)).digest('hex');
@@ -305,11 +311,13 @@ export async function markPaid(pool, config, { provider, ref, paymentId, amountM
     if (o) {
       await client.query(
         `INSERT INTO order_status_history (order_id, from_status, to_status, note, changed_by, kind) VALUES ($1, 'pending', 'paid', $2, NULL, 'payment')`,
-        [t.order_id, `${PROVIDERS[provider]} ${paymentId ?? ref}: $${usd(amountMinor)} USD confirmed by ${source}`]);
+        [t.order_id, `${LABELS[provider]} ${paymentId ?? ref}: ${amountText(amountMinor, t.currency)} confirmed by ${source}`]);
       await client.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'payment.succeeded', 'order', $2, $3)",
-        [t.business_id, String(t.order_id), JSON.stringify({ provider, ref, paymentId, amount: Number(amountMinor), currency: 'USD', source })]);
+        [t.business_id, String(t.order_id), JSON.stringify({ provider, ref, paymentId, amount: Number(amountMinor), currency: t.currency, source })]);
     }
     await client.query('COMMIT');
+    // Training bought on a digital page: access only now, after the verified payment.
+    if (o) await grantEnrolments(pool, t.order_id).catch((err) => console.error('Enrolment failed:', err.message));
     if (o && onPaid) await Promise.resolve(onPaid(t.order_id)).catch((err) => console.error('After-payment step failed:', err.message));
     return { outcome: o ? 'paid' : 'already_paid', orderId: t.order_id };
   } catch (err) {
@@ -328,7 +336,7 @@ export async function markFailed(pool, { provider, ref, status = 'failed', reaso
   const { rowCount } = await pool.query(
     "UPDATE orders SET payment_status = 'failed', updated_at = now() WHERE id = $1 AND payment_status = 'pending' AND NOT EXISTS (SELECT 1 FROM payment_transactions WHERE order_id = $1 AND status IN ('pending', 'created'))", [t.order_id]);
   if (rowCount) {
-    await pool.query("INSERT INTO order_status_history (order_id, from_status, to_status, note, changed_by, kind) VALUES ($1, 'pending', 'failed', $2, NULL, 'payment')", [t.order_id, `${PROVIDERS[provider]}: ${reason ?? status}`]);
+    await pool.query("INSERT INTO order_status_history (order_id, from_status, to_status, note, changed_by, kind) VALUES ($1, 'pending', 'failed', $2, NULL, 'payment')", [t.order_id, `${LABELS[provider]}: ${reason ?? status}`]);
   }
   return { outcome: 'failed', orderId: t.order_id };
 }
@@ -338,18 +346,20 @@ export async function markRefunded(pool, { provider, paymentId, amountMinor, ref
   if (!t) return { outcome: 'unknown_payment' };
   const { rowCount } = await pool.query(
     `INSERT INTO payment_transactions (business_id, order_id, provider, kind, status, amount_minor, currency, account_id, provider_ref, provider_payment_id)
-     VALUES ($1, $2, $3, 'refund', 'refunded', $4, 'USD', $5, $6, $7) ON CONFLICT (provider, provider_ref) DO UPDATE SET status = 'refunded', updated_at = now() WHERE payment_transactions.status <> 'refunded'`,
-    [t.business_id, t.order_id, provider, amountMinor, t.account_id, refundRef, paymentId]);
+     VALUES ($1, $2, $3, 'refund', 'refunded', $4, $8, $5, $6, $7) ON CONFLICT (provider, provider_ref) DO UPDATE SET status = 'refunded', updated_at = now() WHERE payment_transactions.status <> 'refunded'`,
+    [t.business_id, t.order_id, provider, amountMinor, t.account_id, refundRef, paymentId, t.currency]);
   const { rows: [sum] } = await pool.query("SELECT coalesce(sum(amount_minor), 0)::bigint AS n FROM payment_transactions WHERE order_id = $1 AND kind = 'refund' AND status = 'refunded'", [t.order_id]);
   if (Number(sum.n) >= Number(t.amount_minor)) {
     const { rowCount: changed } = await pool.query("UPDATE orders SET payment_status = 'refunded', updated_at = now() WHERE id = $1 AND payment_status = 'paid'", [t.order_id]);
-    if (changed) await pool.query("INSERT INTO order_status_history (order_id, from_status, to_status, note, changed_by, kind) VALUES ($1, 'paid', 'refunded', $2, NULL, 'payment')", [t.order_id, `${PROVIDERS[provider]} refund ${refundRef} (${source})`]);
+    if (changed) await pool.query("INSERT INTO order_status_history (order_id, from_status, to_status, note, changed_by, kind) VALUES ($1, 'paid', 'refunded', $2, NULL, 'payment')", [t.order_id, `${LABELS[provider]} refund ${refundRef} (${source})`]);
+    if (changed) await revokeEnrolments(pool, t.order_id, 'Refunded').catch((err) => console.error('Enrolment revoke failed:', err.message));
   }
   return { outcome: rowCount ? 'refunded' : 'already_refunded', orderId: t.order_id };
 }
 
 // Asks the gateway for the current state of one pending attempt and applies it (server-to-server).
 export async function checkTransaction(pool, config, t, opts = {}) {
+  if (t.provider === 'paystack') return (await import('./paystackOrders.js')).checkPaystack(pool, config, t, opts);
   if (t.provider === 'stripe') {
     const s = await stripe.session(config, t.account_id, t.provider_ref);
     if (s.payment_status === 'paid' || s.payment_status === 'no_payment_required') {
@@ -395,11 +405,14 @@ export async function reconcilePayments(pool, config, { onPaid = null, limit = 2
       ORDER BY created_at LIMIT $1`, [limit]);
   const out = [];
   for (const t of rows) {
-    if (!config.payments?.[t.provider]) continue;
+    if (!config.payments?.[t.provider === 'paystack' ? 'paystackOrders' : t.provider]) continue;
     try { out.push({ ref: t.provider_ref, ...(await checkTransaction(pool, config, t, { onPaid })) }); } catch (err) { out.push({ ref: t.provider_ref, outcome: 'error', error: String(err.message).slice(0, 120) }); }
     // Abandoned for more than a day: the attempt is closed (the order stays, "Payment failed").
     if (out.at(-1).outcome === 'pending' && Date.now() - new Date(t.created_at) > 864e5) await markFailed(pool, { provider: t.provider, ref: t.provider_ref, status: 'canceled', reason: 'Abandoned: not paid within 24 hours' });
   }
+  // Payments made on ScaleForge Business Hub's Paystack payment links (no Skyfly reference to ask about).
+  const { reconcilePaystackLinks } = await import('./paystackOrders.js');
+  for (const r of await reconcilePaystackLinks(pool, config, { onPaid }).catch((err) => [{ outcome: 'error', error: String(err.message).slice(0, 120) }])) out.push(r);
   return out;
 }
 
@@ -415,6 +428,7 @@ export async function refundOrder(pool, config, { businessId, orderId }) {
   const { rows: [t] } = await pool.query(
     "SELECT * FROM payment_transactions WHERE order_id = $1 AND business_id = $2 AND kind = 'payment' AND status = 'succeeded' ORDER BY id DESC LIMIT 1", [orderId, businessId]);
   if (!t) throw new PaymentError('There is no completed online payment on this order to refund.', { status: 400, code: 'NOT_REFUNDABLE' });
+  if (t.provider === 'paystack') throw new PaymentError('Refund Paystack payments from your Paystack dashboard: Skyfly records the refund when Paystack confirms it.', { status: 400, code: 'REFUND_AT_PAYSTACK' });
   const key = `skyfly-refund-${t.id}`;
   const r = t.provider === 'stripe'
     ? await stripe.refund(config, t.account_id, t.provider_payment_id, t.amount_minor, key)
@@ -445,12 +459,12 @@ export async function notifyOwnersPaid(pool, config, orderId) {
   if (!p?.apiKey || !p.fromEmail) return { sent: 0 };
   const { rows: [o] } = await pool.query(
     'SELECT o.reference, o.total_minor, o.currency, o.payment_method, o.business_id, b.name FROM orders o JOIN businesses b ON b.id = o.business_id WHERE o.id = $1', [orderId]);
-  if (!o || !PROVIDERS[o.payment_method]) return { sent: 0 };
+  if (!o || !LABELS[o.payment_method]) return { sent: 0 };
   const { rows: owners } = await pool.query(
     "SELECT u.email FROM business_members m JOIN users u ON u.id = m.user_id WHERE m.business_id = $1 AND m.role = 'owner' AND u.disabled_at IS NULL", [o.business_id]);
   const { sendEmail } = await import('./emailProviders.js');
-  const amount = `$${usd(o.total_minor)} USD`;
-  const gateway = PROVIDERS[o.payment_method];
+  const amount = amountText(o.total_minor, o.currency);
+  const gateway = LABELS[o.payment_method];
   const link = config.publicBaseUrl ? `${config.publicBaseUrl}/businesses/${o.business_id}/orders?q=${encodeURIComponent(o.reference)}` : null;
   const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let sent = 0;

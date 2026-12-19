@@ -251,6 +251,21 @@ export function loadConfig() {
         currencies: process.env.PAYSTACK_USD_ENABLED === 'yes' ? ['NGN', 'USD'] : ['NGN'],
       } : null,
       paystackLiveBlocked: String(process.env.PAYSTACK_SECRET_KEY ?? '').startsWith('sk_live_') && process.env.PAYSTACK_LIVE_APPROVED !== 'yes',
+      // Course sales of ScaleForge Business Hub (NGN), on the Hub's OWN Paystack account (not Skyfly's billing
+      // account): SCALEFORGE_PAYSTACK_SECRET_KEY, set through the "Set a Skyfly server key" workflow. It is used only
+      // for that one business (found by its creation record, see services/setup.js) and only server-side. As with
+      // billing, a live key is ignored unless SCALEFORGE_PAYSTACK_LIVE_APPROVED is exactly "yes"; a test key pays
+      // test orders only, so a real customer can never be marked Paid by a test-mode payment.
+      paystackOrders: process.env.SCALEFORGE_PAYSTACK_SECRET_KEY && (!String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).startsWith('sk_live_') || process.env.SCALEFORGE_PAYSTACK_LIVE_APPROVED === 'yes') ? {
+        secretKey: process.env.SCALEFORGE_PAYSTACK_SECRET_KEY,
+        mode: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).startsWith('sk_live_') ? 'live' : 'test',
+        keyHint: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).trim().slice(-4),
+        // Optional: the Paystack subaccount (ACCT_…) the Hub's payment links pay into. When set, a payment-link payment
+        // is matched only if Paystack's record carries this subaccount, so a payment for another business on the same
+        // Paystack account can never be counted as a training sale.
+        subaccount: /^ACCT_[A-Za-z0-9]+$/.test(String(process.env.SCALEFORGE_PAYSTACK_SUBACCOUNT ?? '').trim()) ? String(process.env.SCALEFORGE_PAYSTACK_SUBACCOUNT).trim() : null,
+        apiBase: !isProduction && process.env.PAYSTACK_API_BASE ? process.env.PAYSTACK_API_BASE : 'https://api.paystack.co',
+      } : null,
       paypal: process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET && process.env.PAYPAL_PARTNER_MERCHANT_ID ? {
         clientId: process.env.PAYPAL_CLIENT_ID,
         clientSecret: process.env.PAYPAL_CLIENT_SECRET,

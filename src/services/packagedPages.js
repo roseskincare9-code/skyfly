@@ -12,6 +12,7 @@ import { importFiles } from '../hosting/importer.js';
 import { saveVersion } from '../hosting/storage.js';
 import { deriveVersion } from '../hosting/connect.js';
 import { validateVersion, publishVersion } from '../hosting/validate.js';
+import { hubBusinessId } from './paystackOrders.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../landing-pages/install');
 const P = 'Packaged page:';
@@ -37,7 +38,10 @@ export function applyConnect(html, edits) {
 
 export async function installPackagedPage(pool, config, dir, { log = console } = {}) {
   const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  const { rows: [b] } = await pool.query('SELECT id, slug, name, currency, max_landing_pages FROM businesses WHERE id = $1', [m.business.id]);
+  // "hub": "scaleforge" = ScaleForge Business Hub, found by its own creation record (its ID differs between
+  // databases); its address name must still match the manifest's, as for a business named by ID.
+  if (m.business.hub === 'scaleforge') m.business.id = await hubBusinessId(pool);
+  const { rows: [b] } = m.business.id ? await pool.query('SELECT id, slug, name, currency, max_landing_pages FROM businesses WHERE id = $1', [m.business.id]) : { rows: [] };
   if (!b || b.slug !== m.business.slug) {
     log.log(`${P} "${m.page.slug}" skipped: business #${m.business.id} "${m.business.slug}" not found (found ${b ? `"${b.slug}"` : 'none'}). Nothing changed.`);
     return { status: 'skipped_business' };
@@ -66,11 +70,14 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
     // A page (and its products) may be priced in another currency than the business (e.g. a GBP page in an NGN
     // business); the business's own currency and orders are never changed for that. NULL = the business's currency.
     const own = (c) => (c && c !== b.currency ? c : null);
-    for (const p of [...m.products, ...(m.upsell ? [m.upsell] : [])]) {
+    // "catalog": more products of the business that are not on this page (e.g. other trainings sold later).
+    for (const p of [...m.products, ...(m.upsell ? [m.upsell] : []), ...(m.catalog ?? [])]) {
       const { rows: [row] } = await client.query(
-        `INSERT INTO products (business_id, code, name, price_minor, compare_at_price_minor, description, sort_order, currency)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (business_id, code) DO NOTHING RETURNING id`,
-        [b.id, p.code, p.name, Math.round(p.price * 100), p.compareAt ? Math.round(p.compareAt * 100) : null, p.description ?? null, p.sortOrder ?? 0, own(p.currency ?? m.page.currency)]);
+        `INSERT INTO products (business_id, code, name, price_minor, compare_at_price_minor, description, sort_order, currency, image_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (business_id, code) DO NOTHING RETURNING id`,
+        [b.id, p.code, p.name, Math.round(p.price * 100), p.compareAt ? Math.round(p.compareAt * 100) : null, p.description ?? null, p.sortOrder ?? 0, own(p.currency ?? m.page.currency), p.imageUrl ?? null]);
+      // The training's own Paystack payment link (set only where the product has none yet).
+      if (p.paymentLink) await client.query('UPDATE products SET payment_link = $3 WHERE business_id = $1 AND code = $2 AND payment_link IS NULL', [b.id, p.code, p.paymentLink]);
       if (row) { ids[p.code] = row.id; continue; }
       // An existing product with that code is used only if it has the same price and currency (never changed here).
       const { rows: [ex] } = await client.query('SELECT id, price_minor, coalesce(currency, $3) AS currency FROM products WHERE business_id = $1 AND code = $2', [b.id, p.code, b.currency]);
@@ -83,6 +90,8 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
        VALUES ($1, $2, $3, NULL, 'draft', $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       [b.id, m.page.name, m.page.slug, m.page.notes ?? 'Imported from the owner\'s supplied page (packaged import).', m.page.orderDestination ?? 'checkout',
         m.upsell ? ids[m.upsell.code] : null, m.upsell?.headline ?? null, m.upsell?.text ?? null, own(m.page.currency), m.page.purchaseOn === 'payment']));
+    // Training / online product page: no delivery address, customers enrolled when payment is confirmed.
+    if (m.page.digital) await client.query('UPDATE landing_pages SET digital = true WHERE id = $1', [pageId]);
     for (const p of m.products) await client.query('INSERT INTO landing_page_products (landing_page_id, product_id) VALUES ($1, $2)', [pageId, ids[p.code]]);
     // The page's own tracking IDs, for this page only (never all of the business's pages). Skyfly does not load
     // an ID the page already loads itself, so its events are not sent twice.
