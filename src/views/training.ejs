@@ -28,7 +28,7 @@
           <td><a href="<%= base %>/orders?product=<%= p.code %>"><%= p.name %></a></td>
           <td><%= formatMoney(p.price_minor, p.currency) %></td>
           <td><span class="pill <%= p.active ? 'delivered' : 'cancelled' %>"><%= p.active ? 'On sale' : 'Hidden' %></span></td>
-          <td><%= p.pages || 'Not on a page yet' %></td>
+          <td><%= p.pages || 'Not on a page yet' %><% if (p.payment_link) { %><br><span class="muted" style="font-size:12px" data-payment-link>Paid on Paystack link <%= p.payment_link.replace('https://', '') %></span><% } %></td>
           <td><%= p.orders %></td><td><%= p.paid %></td><td><%= p.pending %></td><td><%= p.cancelled %></td>
           <% if (showMoney) { %><td><%= formatMoney(p.revenue, p.currency) %></td><% } %>
           <td><a href="<%= base %>/training?product=<%= p.code %>#enrolments"><%= p.enrolled %></a></td>
@@ -56,6 +56,27 @@
         </div>
       <% }) %>
     </div>
+  </div>
+  <% } %>
+
+  <% if (unmatched.length) { %>
+  <div class="card" data-unmatched-payments>
+    <h2>Paystack payments to review</h2>
+    <p class="muted" style="font-size:13px">Paystack confirmed these payments on your training payment links, but Skyfly found no matching enrolment form (the customer paid on the link directly, or used a different email). Nobody was enrolled for them yet: contact the customer, then add the order under Orders and mark it Paid to enrol them.</p>
+    <div class="table-wrap"><table class="stack">
+      <thead><tr><th>Customer</th><th>Training</th><th>Amount</th><th>Paid</th><th>Paystack reference</th></tr></thead>
+      <tbody>
+      <% unmatched.forEach((u) => { %>
+        <tr data-unmatched>
+          <td><%= u.customer_name || '—' %><% if (u.email) { %><br><span class="muted"><%= u.email %></span><% } %><% if (u.phone) { %><br><span class="muted"><%= u.phone %></span><% } %></td>
+          <td><%= u.product_name || u.product_code %></td>
+          <td><%= formatMoney(Number(u.amount_minor), u.currency) %><%= u.mode === 'test' ? ' (test)' : '' %></td>
+          <td><%= u.paid_at ? formatDate(u.paid_at) : '—' %></td>
+          <td><code><%= u.reference %></code></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
   </div>
   <% } %>
 

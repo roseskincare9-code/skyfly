@@ -285,7 +285,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
         WHERE lp.slug = $1 AND lp.status = 'active'`, [slug]);
     if (!page) return null;
     const { rows } = await pool.query(
-      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
+      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options, p.payment_link FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
         WHERE lpp.landing_page_id = $1 AND p.active ORDER BY p.sort_order, p.id`, [page.id]);
     const number = page.whatsapp_number || (page.business_slug === 'larose-nigeria' ? DEFAULT_WHATSAPP : null);
     // Online payment: only gateways this business connected and enabled, and only products with a USD
@@ -298,7 +298,9 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
     } : null;
     // Paystack (NGN, the business's own account): offered on NGN pages of the business it is set up for; with a
     // test key only on pages in test mode.
-    const paystack = page.currency === 'NGN' && await paystackAvailable(pool, config, page.business_id, { isTest: page.test_mode }) ? { currency: 'NGN' } : null;
+    // links = products paid on the owner's own Paystack payment link (the customer enters the same email there).
+    const paystack = page.currency === 'NGN' && await paystackAvailable(pool, config, page.business_id, { isTest: page.test_mode })
+      ? { currency: 'NGN', links: rows.filter((p) => p.payment_link).map((p) => p.code) } : null;
     return {
       online,
       paystack,

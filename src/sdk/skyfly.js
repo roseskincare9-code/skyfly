@@ -714,7 +714,10 @@
     function payBlock() {
       if (cat.paystack) {
         st8.pay = 'paystack';
+        var lp = product(); var viaLink = Boolean(lp && cat.paystack.links && cat.paystack.links.indexOf(lp.code) !== -1);
+        var em = (st8.c && st8.c.email) || '';
         return '<div class="sky-pay" data-skyfly-payment><b>Payment</b><p class="sky-muted" style="margin:6px 0 0">Pay securely with Paystack (card, bank transfer or USSD): <b>' + esc(money(sum(), cat.currency)) + '</b>.' +
+          (viaLink ? '</p><p data-skyfly-same-email style="margin:6px 0 0"><b>On the Paystack page, enter the same email' + (em ? ' (' + esc(em) + ')' : '') + '</b> so we can match your payment to this enrolment automatically.' : '') +
           (cat.digital ? ' Your enrolment is confirmed as soon as Paystack confirms your payment.' : '') + '</p></div>';
       }
       var usd = onlineUsd();

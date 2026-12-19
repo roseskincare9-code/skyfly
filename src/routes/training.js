@@ -23,7 +23,7 @@ export async function trainingSales(pool, businessId) {
             max(currency) AS currency
        FROM orders WHERE business_id = $1 AND NOT is_test`, [businessId]);
   const { rows: byProduct } = await pool.query(
-    `SELECT p.code, p.name, p.price_minor, coalesce(p.currency, b.currency) AS currency, p.active,
+    `SELECT p.code, p.name, p.price_minor, coalesce(p.currency, b.currency) AS currency, p.active, p.payment_link,
             count(DISTINCT x.order_id)::int AS orders,
             count(DISTINCT x.order_id) FILTER (WHERE x.payment_status = 'paid')::int AS paid,
             count(DISTINCT x.order_id) FILTER (WHERE x.payment_status IN ('unpaid', 'pending', 'failed') AND x.status NOT IN ('cancelled', 'returned'))::int AS pending,
@@ -58,8 +58,13 @@ export function trainingRoutes({ pool }) {
     const product = /^[a-z0-9][a-z0-9-]{0,49}$/.test(String(req.query.product ?? '')) ? String(req.query.product) : '';
     const status = ['active', 'revoked'].includes(req.query.status) ? req.query.status : '';
     const period = BUCKETS[req.query.period] ? req.query.period : 'daily';
-    const [sales, enrolments] = await Promise.all([trainingSales(pool, req.business.id), listEnrolments(pool, req.business.id, { product, status })]);
-    res.render('training', { active: 'training', sales, enrolments, filters: { product, status, period }, BUCKETS });
+    // Payments made on one of this business's Paystack payment links that matched no Skyfly order (owner to review).
+    const unmatchedQ = pool.query(
+      `SELECT l.reference, l.customer_name, l.email, l.phone, l.amount_minor, l.currency, l.mode, l.paid_at, l.product_code, p.name AS product_name
+         FROM paystack_link_payments l LEFT JOIN products p ON p.business_id = l.business_id AND p.code = l.product_code
+        WHERE l.business_id = $1 AND l.outcome = 'unmatched' ORDER BY l.created_at DESC LIMIT 50`, [req.business.id]);
+    const [sales, enrolments, { rows: unmatched }] = await Promise.all([trainingSales(pool, req.business.id), listEnrolments(pool, req.business.id, { product, status }), unmatchedQ]);
+    res.render('training', { active: 'training', sales, enrolments, unmatched, filters: { product, status, period }, BUCKETS });
   }));
   return router;
 }

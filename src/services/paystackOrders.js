@@ -11,6 +11,12 @@
 // and only when amount, currency and mode (test/live) equal what Skyfly asked for. Each confirmation is applied
 // once; a repeated webhook or a refresh changes nothing (and Purchase is sent once per order).
 //
+// Payment links (products.payment_link, e.g. https://paystack.shop/pay/<slug>): the owner's own Paystack payment
+// page is used instead of a payment Skyfly opens. A payment page cannot carry Skyfly's order reference, so the
+// order is saved first and the customer is sent to the link; the verified payment is then matched to the order
+// (matchLinkPayment) by payment link, exact amount, currency, mode and the customer's email. See
+// docs/scaleforge-training.md, "Payment links".
+//
 // Test keys (sk_test_…) take test orders only (page in test mode or a "TEST ORDER" name), so a real customer can
 // never be marked Paid by a test payment.
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -63,6 +69,19 @@ export async function startPaystackPayment(pool, config, orderId, { baseUrl }) {
     throw new PaystackOrderError('Online payment is not available for this order right now.', { status: 409, code: 'GATEWAY_UNAVAILABLE' });
   }
   const c = conf(config);
+  // The training's own Paystack payment link, when it has one: the customer pays there (one training per order).
+  const { rows: items } = await pool.query(
+    'SELECT oi.product_code, p.payment_link FROM order_items oi LEFT JOIN products p ON p.business_id = $2 AND p.code = oi.product_code WHERE oi.order_id = $1', [o.id, o.business_id]);
+  if (items.some((i) => i.payment_link)) {
+    if (items.length !== 1) throw new PaystackOrderError('Please pay for one training at a time.', { status: 409, code: 'ONE_LINK_PER_ORDER' });
+    // A placeholder attempt (no Paystack reference exists yet): matchLinkPayment replaces it with the payment's.
+    await pool.query(
+      `INSERT INTO payment_transactions (business_id, order_id, provider, kind, status, amount_minor, currency, account_id, provider_ref)
+       VALUES ($1, $2, 'paystack', 'payment', 'pending', $3, 'NGN', $4, $5) ON CONFLICT (provider, provider_ref) DO NOTHING`,
+      [o.business_id, o.id, o.total_minor, c.mode, `${LINK_PREFIX}${o.reference}-${o.attempt}`]);
+    await pool.query("UPDATE orders SET payment_status = 'pending', updated_at = now() WHERE id = $1 AND payment_status IN ('unpaid', 'failed', 'pending')", [o.id]);
+    return { redirectUrl: items[0].payment_link, provider: 'paystack', link: true, confirmationUrl: `${baseUrl}/o/${o.reference}?t=${o.access_token}` };
+  }
   const ref = `${o.reference}-${o.attempt}`;
   const back = `${baseUrl}/pay/paystack/return?o=${encodeURIComponent(o.reference)}&t=${o.access_token}`;
   const data = await call(config, '/transaction/initialize', {
@@ -84,6 +103,8 @@ export async function startPaystackPayment(pool, config, orderId, { baseUrl }) {
 
 // Paystack's own record of one attempt, applied through markPaid / markFailed (server-to-server).
 export async function checkPaystack(pool, config, t, opts = {}) {
+  // A payment-link attempt has no Paystack reference to ask about; reconcilePaystackLinks finds its payment.
+  if (String(t.provider_ref).startsWith(LINK_PREFIX)) return { outcome: 'pending' };
   const { markPaid, markFailed } = await import('./payments.js');
   const tx = await call(config, `/transaction/verify/${encodeURIComponent(t.provider_ref)}`);
   return applyPaystackTx(pool, config, t.provider_ref, tx, 'Paystack (checked by Skyfly)', opts, { markPaid, markFailed });
@@ -119,10 +140,141 @@ export async function handlePaystackOrderWebhook(pool, config, { rawBody, signat
   if ((event.event === 'charge.success' || event.event === 'charge.failed') && typeof d.reference === 'string') {
     // Only an attempt Skyfly itself opened (its reference is in Skyfly's own records) can change an order.
     r = await applyPaystackTx(pool, config, d.reference, event.event === 'charge.failed' ? { ...d, status: 'failed' } : d, 'Paystack webhook (signature verified)', { onPaid }, { markPaid, markFailed });
+    // Not a payment Skyfly opened: perhaps one made on a training's payment link.
+    if (r.outcome === 'unknown_payment' && event.event === 'charge.success') r = await matchLinkPayment(pool, config, d, 'Paystack webhook (signature verified)', { onPaid });
   } else if (event.event === 'refund.processed') {
     const txId = d.transaction?.id ?? d.transaction_id;
     if (txId != null) r = await markRefunded(pool, { provider: 'paystack', paymentId: String(txId), amountMinor: d.amount, refundRef: `refund-${d.id ?? txId}`, source: 'Paystack webhook (signature verified)' });
   }
   await noteOutcome(pool, 'paystack', eventId, r.outcome, r.orderId);
   return { status: 200, body: { ok: true, outcome: r.outcome } };
+}
+
+// ---------- Payment links ----------
+export const LINK_PREFIX = 'link:';
+const LINK_RE = /^https:\/\/paystack\.(shop|com)\/pay\/([A-Za-z0-9_-]{2,100})$/;
+export const linkSlug = (url) => LINK_RE.exec(String(url ?? '').trim())?.[2] ?? null;
+export const validPaymentLink = (url) => linkSlug(url) !== null;
+
+// Which of the Hub's payment links a Paystack payment was made on. Paystack records the payment page's address
+// with the transaction (metadata.referrer); the numeric page id fields are checked too where Paystack sends them.
+export function identifyLink(tx, links) {
+  const hay = JSON.stringify([tx?.metadata ?? null, tx?.source ?? null, tx?.page ?? null, tx?.page_id ?? null, tx?.payment_page ?? null]).toLowerCase();
+  return links.find((l) => new RegExp(`/pay/${l.slug.toLowerCase().replace(/[-]/g, '\\-')}(?![a-z0-9_-])`).test(hay)) ?? null;
+}
+
+async function hubLinks(pool, hub) {
+  const { rows } = await pool.query('SELECT code, name, price_minor, payment_link FROM products WHERE business_id = $1 AND payment_link IS NOT NULL', [hub]);
+  return rows.map((r) => ({ code: r.code, name: r.name, priceMinor: Number(r.price_minor), slug: linkSlug(r.payment_link) })).filter((l) => l.slug);
+}
+
+// A verified, successful Paystack payment (from the signed webhook, Skyfly's own verify call or the list of recent
+// payments) that Skyfly did not open itself. It changes an order only when:
+//   - the order is in ScaleForge Business Hub, unpaid, paid by Paystack, with a pending payment-link attempt for
+//     exactly this amount, in NGN, in the same mode (test/live) as the payment;
+//   - the order is for the training whose link was used (or, when Paystack's record does not show the link, for a
+//     training with a payment link at exactly this price);
+//   - the email the customer gave Skyfly is the email they paid with, and the order was saved in the 7 days before.
+// Each Paystack payment is applied to one order only (its reference becomes that attempt's reference, which is
+// unique). A payment on a Hub link that fits no order is kept for the owner to review; any other payment on the
+// same Paystack account is ignored and nothing about it is stored.
+export async function matchLinkPayment(pool, config, tx, source, { onPaid = null } = {}) {
+  const c = conf(config);
+  if (!c || !tx || tx.status !== 'success' || typeof tx.reference !== 'string') return { outcome: 'ignored' };
+  const hub = await hubBusinessId(pool);
+  if (!hub) return { outcome: 'ignored' };
+  const { markPaid } = await import('./payments.js');
+  // Already applied (a repeated webhook, the return page after the webhook, the periodic check): same path, once.
+  const { rows: [known] } = await pool.query("SELECT 1 FROM payment_transactions WHERE provider = 'paystack' AND provider_ref = $1", [tx.reference]);
+  if (known) return markPaid(pool, config, { provider: 'paystack', ref: tx.reference, paymentId: String(tx.id), amountMinor: tx.amount, currency: tx.currency, accountId: tx.domain, source }, { onPaid });
+  const links = await hubLinks(pool, hub);
+  if (!links.length || String(tx.currency).toUpperCase() !== 'NGN') return { outcome: 'ignored' };
+  const used = identifyLink(tx, links);
+  const amount = Number(tx.amount);
+  const candidates = used ? [used] : links.filter((l) => l.priceMinor === amount);
+  if (!candidates.length) return { outcome: 'ignored' };
+  const email = String(tx.customer?.email ?? '').trim().toLowerCase();
+  const paidAt = new Date(tx.paid_at ?? tx.paidAt ?? tx.transaction_date ?? Date.now());
+  const at = Number.isNaN(paidAt.getTime()) ? new Date() : paidAt;
+  const { rows: [m] } = email ? await pool.query(
+    `SELECT t.id AS tid, o.id AS order_id, (SELECT oi.product_code FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS product_code
+       FROM orders o JOIN payment_transactions t ON t.order_id = o.id
+      WHERE o.business_id = $1 AND o.payment_method = 'paystack' AND o.payment_status <> 'paid' AND o.payment_status <> 'refunded'
+        AND lower(o.email) = $2 AND o.created_at > $3::timestamptz - interval '7 days' AND o.created_at < $3::timestamptz + interval '10 minutes'
+        AND t.provider = 'paystack' AND t.kind = 'payment' AND t.provider_ref LIKE 'link:%' AND t.status IN ('created', 'pending', 'canceled', 'failed')
+        AND t.amount_minor = $4 AND t.currency = 'NGN' AND t.account_id = $5
+        AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.product_code = ANY($6::text[]))
+      ORDER BY t.id DESC LIMIT 1`, [hub, email, at.toISOString(), amount, String(tx.domain), candidates.map((l) => l.code)]) : { rows: [] };
+  const customer = {
+    name: [tx.customer?.first_name, tx.customer?.last_name].filter(Boolean).join(' ').slice(0, 200) || null,
+    email: email.slice(0, 200) || null, phone: tx.customer?.phone ? String(tx.customer.phone).slice(0, 40) : null,
+  };
+  const record = (productCode, orderId, outcome) => pool.query(
+    `INSERT INTO paystack_link_payments (business_id, reference, paystack_id, product_code, link_slug, customer_name, email, phone, amount_minor, currency, mode, paid_at, order_id, outcome)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'NGN', $10, $11, $12, $13)
+     ON CONFLICT (reference) DO UPDATE SET order_id = EXCLUDED.order_id, outcome = EXCLUDED.outcome, updated_at = now()
+       WHERE paystack_link_payments.outcome = 'unmatched'`,
+    [hub, tx.reference.slice(0, 200), String(tx.id).slice(0, 40), productCode, (links.find((l) => l.code === productCode) ?? used ?? candidates[0]).slug,
+      customer.name, customer.email, customer.phone, amount, tx.domain === 'live' ? 'live' : 'test', at.toISOString(), orderId, outcome]);
+  if (!m) {
+    // Paid on the Hub's link but no Skyfly order fits: kept for the owner (only when the link itself is known).
+    if (!used || used.priceMinor !== amount) return { outcome: 'ignored' };
+    await record(used.code, null, 'unmatched');
+    await pool.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'payment.link_unmatched', 'paystack_payment', $2, $3)",
+      [hub, String(tx.id).slice(0, 40), JSON.stringify({ reference: tx.reference, product: used.code, amount, source })]);
+    return { outcome: 'unmatched_link_payment' };
+  }
+  // The attempt takes the payment's reference: unique, so the same payment can never pay a second order.
+  try {
+    const { rowCount } = await pool.query("UPDATE payment_transactions SET provider_ref = $2, status = 'pending', failure_reason = NULL, updated_at = now() WHERE id = $1 AND provider_ref LIKE 'link:%'", [m.tid, tx.reference]);
+    if (!rowCount) return { outcome: 'pending' };
+  } catch (err) {
+    if (err.code !== '23505') throw err;
+  }
+  const r = await markPaid(pool, config, { provider: 'paystack', ref: tx.reference, paymentId: String(tx.id), amountMinor: tx.amount, currency: tx.currency, accountId: tx.domain, source: `${source}, payment link ${links.find((l) => l.code === m.product_code)?.slug ?? ''}`.trim() }, { onPaid });
+  if (r.outcome === 'paid' || r.outcome === 'already_paid') await record(m.product_code, m.order_id, 'matched');
+  return r;
+}
+
+// Back from a payment link: Paystack adds ?reference=… to the redirect URL set on the payment page. Skyfly asks
+// Paystack about that reference itself; the visit alone changes nothing. Returns the order it was matched to.
+export async function checkLinkReturn(pool, config, reference, { onPaid = null } = {}) {
+  if (!conf(config) || typeof reference !== 'string' || !/^[A-Za-z0-9_.=-]{4,200}$/.test(reference)) return { outcome: 'ignored' };
+  const tx = await call(config, `/transaction/verify/${encodeURIComponent(reference)}`).catch(() => null);
+  if (!tx || tx.reference !== reference) return { outcome: 'ignored' };
+  const r = tx.status === 'success' ? await matchLinkPayment(pool, config, tx, 'Paystack (checked by Skyfly after the payment link)', { onPaid }) : { outcome: 'pending' };
+  const hub = await hubBusinessId(pool);
+  const { rows: [o] } = await pool.query(
+    `SELECT o.reference, o.access_token FROM payment_transactions t JOIN orders o ON o.id = t.order_id
+      WHERE t.provider = 'paystack' AND t.provider_ref = $1 AND o.business_id = $2`, [reference, hub]);
+  return { ...r, order: o ?? null };
+}
+
+// Missed webhook and closed tab: every 10 minutes Skyfly reads the successful payments of the last 2 days from
+// Paystack (server to server) and matches the ones on the Hub's links. Only when a payment link is set up.
+let lastLinkCheck = 0;
+export async function reconcilePaystackLinks(pool, config, { onPaid = null, force = false } = {}) {
+  if (!conf(config)) return [];
+  if (!force && Date.now() - lastLinkCheck < 10 * 60 * 1000) return [];
+  const hub = await hubBusinessId(pool);
+  if (!hub || !(await hubLinks(pool, hub)).length) return [];
+  if (!force) lastLinkCheck = Date.now();
+  const from = new Date(Date.now() - 2 * 864e5).toISOString();
+  const out = [];
+  for (let page = 1; page <= 5; page += 1) {
+    const list = await call(config, `/transaction?status=success&perPage=100&page=${page}&from=${encodeURIComponent(from)}`);
+    if (!Array.isArray(list) || !list.length) break;
+    const refs = list.map((t) => t.reference).filter((x) => typeof x === 'string');
+    const { rows: done } = await pool.query(
+      `SELECT provider_ref AS ref FROM payment_transactions WHERE provider = 'paystack' AND provider_ref = ANY($1::text[]) AND status = 'succeeded'
+       UNION SELECT reference FROM paystack_link_payments WHERE reference = ANY($1::text[])`, [refs]);
+    const skip = new Set(done.map((d) => d.ref));
+    for (const tx of list) {
+      if (skip.has(tx.reference)) continue;
+      const r = await matchLinkPayment(pool, config, tx, 'Paystack (recent payments checked by Skyfly)', { onPaid }).catch((err) => ({ outcome: 'error', error: String(err.message).slice(0, 120) }));
+      if (r.outcome !== 'ignored') out.push({ ref: tx.reference, ...r });
+    }
+    if (list.length < 100) break;
+  }
+  return out;
 }

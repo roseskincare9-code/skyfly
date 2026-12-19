@@ -410,6 +410,9 @@ export async function reconcilePayments(pool, config, { onPaid = null, limit = 2
     // Abandoned for more than a day: the attempt is closed (the order stays, "Payment failed").
     if (out.at(-1).outcome === 'pending' && Date.now() - new Date(t.created_at) > 864e5) await markFailed(pool, { provider: t.provider, ref: t.provider_ref, status: 'canceled', reason: 'Abandoned: not paid within 24 hours' });
   }
+  // Payments made on ScaleForge Business Hub's Paystack payment links (no Skyfly reference to ask about).
+  const { reconcilePaystackLinks } = await import('./paystackOrders.js');
+  for (const r of await reconcilePaystackLinks(pool, config, { onPaid }).catch((err) => [{ outcome: 'error', error: String(err.message).slice(0, 120) }])) out.push(r);
   return out;
 }
 

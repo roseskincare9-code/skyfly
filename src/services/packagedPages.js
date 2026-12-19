@@ -76,6 +76,8 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
         `INSERT INTO products (business_id, code, name, price_minor, compare_at_price_minor, description, sort_order, currency, image_url)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (business_id, code) DO NOTHING RETURNING id`,
         [b.id, p.code, p.name, Math.round(p.price * 100), p.compareAt ? Math.round(p.compareAt * 100) : null, p.description ?? null, p.sortOrder ?? 0, own(p.currency ?? m.page.currency), p.imageUrl ?? null]);
+      // The training's own Paystack payment link (set only where the product has none yet).
+      if (p.paymentLink) await client.query('UPDATE products SET payment_link = $3 WHERE business_id = $1 AND code = $2 AND payment_link IS NULL', [b.id, p.code, p.paymentLink]);
       if (row) { ids[p.code] = row.id; continue; }
       // An existing product with that code is used only if it has the same price and currency (never changed here).
       const { rows: [ex] } = await client.query('SELECT id, price_minor, coalesce(currency, $3) AS currency FROM products WHERE business_id = $1 AND code = $2', [b.id, p.code, b.currency]);

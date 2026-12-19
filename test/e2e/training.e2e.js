@@ -1,10 +1,12 @@
 // End-to-end (real Skyfly server, Chromium on a phone screen): ScaleForge Business Hub sells the Meta Ads training.
 // Skyfly starts on an empty database with the Super Admin account: it creates ScaleForge Business Hub and installs
 // the packaged Meta Ads page into it (with the three trainings). A customer arrives from a Facebook ad (UTM),
-// taps Enrol, fills in name, phone and email (no address), reviews ₦15,000 and is sent to Paystack. A stand-in
-// Paystack (same API, signs its webhook with the Hub's secret key like the real one) takes the payment. The order
-// is Pending until Paystack's confirmation; then Paid, enrolled, Purchase sent server-side once (never in the
-// browser), and it shows in the Hub's Training and Orders screens with the transaction reference.
+// taps Enrol, fills in name, phone and email (no address), reviews ₦15,000 and is sent to the owner's own Paystack
+// payment link (paystack.shop/pay/nuohd66fo4). A stand-in of that payment page and of Paystack's API (signs its
+// webhook with the Hub's secret key like the real one) takes the payment: the customer types their email there
+// again, as on the real page. The order is Pending until Paystack's confirmation is matched to it; then Paid,
+// enrolled, Purchase sent server-side once (never in the browser), and it shows in the Hub's Training and Orders
+// screens with the Paystack reference.
 //   npm run test:e2e:training
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -40,6 +42,7 @@ const mock = createServer(async (req, res) => {
     tx[b.reference] = { id: 7000 + Object.keys(tx).length, reference: b.reference, amount: b.amount, currency: b.currency, status: 'ongoing', domain: 'live', callback: b.callback_url, email: b.email };
     return json({ status: true, data: { authorization_url: `${PS}/checkout/${b.reference}`, reference: b.reference } });
   }
+  if (url.pathname === '/transaction' && req.method === 'GET') return json({ status: true, data: Object.values(tx).filter((t) => t.status === 'success') });
   const v = /^\/transaction\/verify\/(.+)$/.exec(url.pathname);
   if (v) { const t = tx[decodeURIComponent(v[1])]; return t ? json({ status: true, data: t }) : json({ status: false, message: 'not found' }, 400); }
   const c = /^\/checkout\/(.+)$/.exec(url.pathname);
@@ -85,7 +88,7 @@ for (let i = 0; i < 100 && !hubId; i += 1) {
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const step = async (name, fn) => { try { await fn(); } catch (err) { console.log(`  ✗ ${name}`); throw err; } console.log(`  ✓ ${name}`); };
 try {
-  let reference;
+  let reference; let paystackRef;
   await step('start-up created ScaleForge Business Hub and installed the Meta Ads page and three trainings into it', async () => {
     assert.ok(hubId, 'page installed');
     const hub = await one('SELECT name, slug, currency FROM businesses WHERE id = $1', [hubId]);
@@ -101,6 +104,26 @@ try {
   // The page's Meta script: a stand-in records what the page sends to Meta in the browser.
   await ctx.route('https://connect.facebook.net/**', (route) => route.fulfill({ contentType: 'application/javascript', body:
     'window.__fb=[];var q=(window.fbq&&window.fbq.queue)||[];window.fbq.callMethod=function(){window.__fb.push([].slice.call(arguments))};q.forEach(function(a){window.fbq.callMethod.apply(null,a)});' }));
+  // The owner's Paystack payment link (stand-in, same fields as the real page: first name, last name, email, ₦15,000).
+  const LINK = 'https://paystack.shop/pay/nuohd66fo4';
+  await ctx.route(`${LINK}**`, async (route) => {
+    const r = route.request();
+    if (r.method() === 'GET') {
+      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width"><title>Pay for INSTAGRAM AND FACEBOOK ADS MASTERING class - Paystack</title>
+        <body style="font-family:sans-serif;padding:24px"><h1>INSTAGRAM AND FACEBOOK ADS MASTERING class</h1><p>BY LAROSE SKINCARE (payment page stand-in)</p>
+        <form method="post"><label>First name <input name="first" value=""></label><br><label>Last name <input name="last"></label><br>
+        <label>Email address <input name="email" id="ps-email"></label><p id="amount">NGN 15,000</p><button id="pay" style="padding:14px 20px">Pay now</button></form></body>` });
+    }
+    // Paid: Paystack records the payment page's address with it, signs the webhook, then redirects to the page's redirect URL.
+    const f = new URLSearchParams(r.postData() || '');
+    const id = 7100 + Object.keys(tx).length;
+    const t = { id, reference: `T${id}e2e`, amount: 1500000, currency: 'NGN', status: 'success', domain: 'live', paid_at: new Date().toISOString(),
+      metadata: { referrer: LINK }, customer: { email: f.get('email'), first_name: f.get('first'), last_name: f.get('last'), phone: null } };
+    tx[t.reference] = t;
+    const body = JSON.stringify({ event: 'charge.success', data: t });
+    t.webhook = await (await fetch(`${DASH}/webhooks/paystack/orders`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paystack-signature': createHmac('sha512', SECRET).update(body).digest('hex') }, body })).json();
+    return route.fulfill({ status: 302, headers: { location: `${DASH}/pay/paystack/link-return?reference=${t.reference}` } });
+  });
   await ctx.route('https://fonts.googleapis.com/**', (route) => route.fulfill({ contentType: 'text/css', body: '' }));
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
@@ -125,24 +148,29 @@ try {
     await page.locator('#checkout').screenshot({ path: path.join(shots, '2-phone-checkout.png') });
     await page.locator('.sky-co button[type=submit]').click();
     await page.locator('[data-skyfly-payment]').waitFor();
-    assert.match(await page.locator('[data-skyfly-payment]').innerText(), /Paystack[\s\S]*₦15,000/);
+    assert.match(await page.locator('[data-skyfly-payment]').innerText(), /Paystack[\s\S]*₦15,000[\s\S]*same email \(chioma@example\.com\)/);
     await page.locator('#checkout').screenshot({ path: path.join(shots, '3-phone-review.png') });
   });
 
   await step('Enrol: the order is saved in the Hub (Payment pending) before the customer reaches Paystack', async () => {
-    await Promise.all([page.waitForURL(`${PS}/checkout/**`), page.locator('button[data-place]').click()]);
+    await Promise.all([page.waitForURL('https://paystack.shop/pay/nuohd66fo4'), page.locator('button[data-place]').click()]);
     const o = await one("SELECT * FROM orders WHERE customer_name = 'Chioma Okafor'");
     reference = o.reference;
     assert.deepEqual([Number(o.business_id), o.payment_method, o.payment_status, Number(o.total_minor), o.currency, o.utm_campaign], [Number(hubId), 'paystack', 'pending', 1500000, 'NGN', 'december-enrolment']);
     assert.equal((await one('SELECT count(*)::int AS n FROM enrolments WHERE order_id = $1', [o.id])).n, 0);
     assert.equal(metaEvents.filter((e) => e.event_name === 'Purchase').length, 0);
     assert.match(await page.locator('#amount').innerText(), /15,000/);
+    assert.equal((await one("SELECT provider_ref FROM payment_transactions WHERE order_id = $1", [o.id])).provider_ref, `link:${o.reference}-1`);
     await page.screenshot({ path: path.join(shots, '4-paystack-stand-in.png') });
   });
 
   await step('pay on Paystack: signed confirmation → Paid, enrolled; the customer sees it', async () => {
+    await page.fill('input[name=first]', 'Chioma');
+    await page.fill('input[name=last]', 'Okafor');
+    await page.fill('#ps-email', 'chioma@example.com');
     await Promise.all([page.waitForURL(`${DASH}/o/**`), page.locator('#pay').click()]);
-    assert.equal(tx[`${reference}-1`].webhook.outcome, 'paid');
+    paystackRef = Object.keys(tx).find((k) => tx[k].metadata?.referrer);
+    assert.equal(tx[paystackRef].webhook.outcome, 'paid');
     await page.getByText('Your enrolment is confirmed.').waitFor();
     await page.screenshot({ path: path.join(shots, '5-phone-confirmation.png'), fullPage: true });
     const o = await one('SELECT id, payment_status FROM orders WHERE reference = $1', [reference]);
@@ -183,7 +211,7 @@ try {
     const o = await one('SELECT id FROM orders WHERE reference = $1', [reference]);
     await dash.goto(`${DASH}/businesses/${hubId}/orders/${o.id}`);
     const text = await dash.locator('main').innerText();
-    for (const t of ['Chioma Okafor', 'chioma@example.com', reference, `${reference}-1`, 'Paystack', 'Enrolled']) assert.ok(text.includes(t), t);
+    for (const t of ['Chioma Okafor', 'chioma@example.com', reference, paystackRef, 'Paystack', 'Enrolled']) assert.ok(text.includes(t), t);
     await dash.screenshot({ path: path.join(shots, '7-dashboard-order.png'), fullPage: true });
   });
 

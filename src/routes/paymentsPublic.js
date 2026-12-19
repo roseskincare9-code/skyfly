@@ -8,7 +8,7 @@ import {
   stripe, paypal, markPaid, markFailed, markRefunded, checkTransaction, capturePaypal, startPayment, firstDelivery, noteOutcome, PaymentError,
 } from '../services/payments.js';
 import { handleLinkWebhook } from '../services/stripeLinks.js';
-import { handlePaystackOrderWebhook, startPaystackPayment, checkPaystack, PaystackOrderError } from '../services/paystackOrders.js';
+import { handlePaystackOrderWebhook, startPaystackPayment, checkPaystack, checkLinkReturn, PaystackOrderError } from '../services/paystackOrders.js';
 
 const baseUrl = (req, config) => config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
 
@@ -132,6 +132,19 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     const { rows } = await pool.query("SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment' AND status IN ('created', 'pending') ORDER BY id DESC", [o.id]);
     for (const t of rows) await checkPaystack(pool, config, t, { onPaid }).catch((err) => console.error('Paystack return check failed:', err.message));
     toConfirmation(res, o);
+  }));
+
+  // Back from a training's Paystack payment link (the redirect URL set on the payment page; Paystack adds
+  // ?reference=…). Skyfly asks Paystack about that payment itself and matches it to the customer's order.
+  router.get('/pay/paystack/link-return', asyncHandler(async (req, res) => {
+    const r = await checkLinkReturn(pool, config, String(req.query.reference ?? ''), { onPaid }).catch((err) => { console.error('Paystack link return check failed:', err.message); return { outcome: 'error' }; });
+    if (r.order) return toConfirmation(res, r.order);
+    res.status(200).render('notice', {
+      title: 'Payment received',
+      message: r.outcome === 'unmatched_link_payment'
+        ? 'Thank you: Paystack confirmed your payment. We could not link it to your enrolment form automatically (was a different email used?), so our team will confirm your enrolment by email shortly.'
+        : 'Thank you. If your payment went through, your enrolment is confirmed by email as soon as Paystack confirms it to us. You can close this page.',
+    });
   }));
 
   router.get('/pay/:provider(stripe|paypal)/cancel', asyncHandler(async (req, res) => {

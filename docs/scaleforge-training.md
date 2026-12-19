@@ -12,7 +12,7 @@ and it stops if an existing product has a different price.
 
 | Product code | Training | Price |
 |---|---|---|
-| `meta-ads-mastery` | Facebook & Instagram Ads Mastery | ₦15,000 (on the Meta Ads Mastery Academy page) |
+| `meta-ads-mastery` | Facebook & Instagram Ads Mastery | ₦15,000 (on the Meta Ads Mastery Academy page; paid on the owner's link `https://paystack.shop/pay/nuohd66fo4`) |
 | `ai-content-creation-monetisation` | AI Content Creation & Monetisation Academy | ₦7,500 (product only; no page yet) |
 | `whatsapp-business-sales-mastery` | WhatsApp Business & Sales Mastery | ₦7,500 (product only; no page yet) |
 
@@ -34,10 +34,46 @@ and it stops if an existing product has a different price.
 
 Bank-transfer or cash orders that the owner marks Paid by hand are enrolled the same way.
 
+## Payment links (the owner's own Paystack payment pages)
+
+A training with a **Paystack payment link** (Products → the training → "Paystack payment link"; ScaleForge
+Business Hub only) is paid on that page instead of a payment Skyfly opens:
+
+1. The customer fills in Skyfly's checkout (name, phone, email). The order is saved as **Payment pending**, and
+   the review asks the customer to use the same email on Paystack.
+2. The customer is sent to the link and pays there. A payment page cannot carry Skyfly's order number, and it
+   ignores anything added to its address.
+3. Skyfly receives the payment in one of three ways:
+   - Paystack's signed webhook;
+   - the page's redirect back to Skyfly (`/pay/paystack/link-return?reference=…`, checked with Paystack);
+   - a check every 10 minutes of the account's successful payments from the last 2 days.
+4. The payment is matched to the order only if all of these hold:
+   - it was made on that training's link (Paystack records the page address in `metadata.referrer`). If Paystack's
+     record does not show the link, it must be a link training at exactly this price.
+   - the amount is exact, in NGN, and in the same mode (test or live) as the order.
+   - the email is the one the customer gave Skyfly, ignoring capital letters.
+   - the order was saved in the 7 days before the payment.
+
+   Each payment pays one order, once. Its Paystack reference becomes the order's transaction reference.
+5. A payment on a Hub link that fits no order (paid on the link directly, or with another email) is listed under
+   **Training → Paystack payments to review**. Nobody is enrolled for it until the owner adds the order and
+   marks it Paid.
+6. Every other payment on the same Paystack account (for example Larose Skincare's sales) is ignored, and
+   nothing about it is stored.
+
+Each payment link must have a **fixed amount** equal to the training's price. A payment of any other amount is
+never matched.
+
 ## Setting it up (owner)
 
 1. In Paystack, open **Settings → API Keys & Webhooks** and set the webhook URL to `https://getskyfly.com/webhooks/paystack/orders`.
+   Paystack keeps **one** webhook URL per account. If that account's webhook already serves another system, leave
+   it as it is: link payments are still found by the 10-minute check, so they just take longer.
+   - For each payment link, open the link's settings in Paystack and set the redirect URL (after payment) to
+     `https://getskyfly.com/pay/paystack/link-return`, with no `?` in it.
+   - Set a fixed amount equal to the training's price, and turn on "collect phone number" if you want it on the Paystack side.
 2. In GitHub, add a repository secret named `SCALEFORGE_PAYSTACK_SECRET_KEY` holding the Paystack secret key (`sk_test_…` first).
+   With payment links, this must be the secret key of the account the links belong to.
 3. Run the **Set a Skyfly server key** workflow with `SCALEFORGE_PAYSTACK_SECRET_KEY`.
    - With a test key, only test orders (customer name containing "TEST ORDER", or a page in test mode) can pay.
 4. To take real payments:
@@ -55,5 +91,6 @@ Refunds are made in the Paystack dashboard. Paystack's `refund.processed` webhoo
 
 ## Tests
 
-- `test/training-sales.test.js`: payment verification, duplicates, enrolment, refunds, isolation, dashboard.
+- `test/training-sales.test.js`: payment verification, duplicates, enrolment, refunds, isolation, dashboard (the API checkout).
+- `test/training-links.test.js`: payment links. Covers matching by link, amount and email; other payments ignored; one payment per order; the periodic check; payments to review; isolation.
 - `npm run test:e2e:training`: phone browser walkthrough against stand-ins for Paystack and Meta. Set `CHROMIUM_PATH` if Playwright's own browser is not installed.
