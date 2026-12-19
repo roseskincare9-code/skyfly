@@ -298,9 +298,10 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
     } : null;
     // Paystack (NGN, the business's own account): offered on NGN pages of the business it is set up for; with a
     // test key only on pages in test mode.
-    // links = products paid on the owner's own Paystack payment link (the customer enters the same email there).
+    // links = products paid on the owner's own Paystack payment link (the customer enters the same email there); live
+    // key only, as payment links are live links (a test key uses a Paystack test checkout for every training).
     const paystack = page.currency === 'NGN' && await paystackAvailable(pool, config, page.business_id, { isTest: page.test_mode })
-      ? { currency: 'NGN', links: rows.filter((p) => p.payment_link).map((p) => p.code) } : null;
+      ? { currency: 'NGN', links: config.payments?.paystackOrders?.mode === 'live' ? rows.filter((p) => p.payment_link).map((p) => p.code) : [] } : null;
     return {
       online,
       paystack,

@@ -92,6 +92,10 @@ never matched.
    With payment links, this must be the secret key of the account the links belong to.
 3. Run the **Set a Skyfly server key** workflow with `SCALEFORGE_PAYSTACK_SECRET_KEY`.
    - With a test key, only test orders (customer name containing "TEST ORDER", or a page in test mode) can pay.
+   - With a test key, payment links are not used: every training, Meta Ads included, pays on a Paystack test
+     checkout opened by Skyfly, so a test never reaches the live ₦15,000 link and never makes a real charge.
+   - Without a key, or with a test key only, real customers are not offered Paystack: an enrolment request is
+     saved in the Hub as an unpaid order (no payment, no access), so the pages can be published before payments go live.
 4. To take real payments:
    - Save the live key (`sk_live_…`) as the same secret and run the workflow again.
    - Then run the workflow with `SCALEFORGE_PAYSTACK_LIVE_APPROVED`, which sets it to `yes`.
@@ -114,4 +118,7 @@ Refunds are made in the Paystack dashboard. Paystack's `refund.processed` webhoo
 - `test/training-sales.test.js`: payment verification, duplicates, enrolment, refunds, isolation, dashboard (the API checkout).
 - `test/training-links.test.js`: payment links. Covers matching by link, amount and email; other payments ignored; one payment per order; the periodic check; payments to review; isolation.
 - `test/training-pages.test.js`: the three pages installed as at start-up. Covers addresses (200), content, prices, Enrol buttons, payment link per training, and Larose isolation.
+- `test/training-go-live.test.js`: launching before live payments. Covers no key and test key only (pages open,
+  unpaid orders only), the test key never using a live payment link, and the live key (Meta Ads link; one
+  Skyfly-opened checkout per order for the ₦7,500 trainings).
 - `npm run test:e2e:training`: phone browser walkthrough against stand-ins for Paystack and Meta. Set `CHROMIUM_PATH` if Playwright's own browser is not installed.

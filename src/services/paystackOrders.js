@@ -70,9 +70,11 @@ export async function startPaystackPayment(pool, config, orderId, { baseUrl }) {
   }
   const c = conf(config);
   // The training's own Paystack payment link, when it has one: the customer pays there (one training per order).
+  // Payment links are live links on the owner's account, so they are used with a live key only: with a test key
+  // (the test transaction before going live) every training uses a Paystack test checkout, never a real charge.
   const { rows: items } = await pool.query(
     'SELECT oi.product_code, p.payment_link FROM order_items oi LEFT JOIN products p ON p.business_id = $2 AND p.code = oi.product_code WHERE oi.order_id = $1', [o.id, o.business_id]);
-  if (items.some((i) => i.payment_link)) {
+  if (c.mode === 'live' && items.some((i) => i.payment_link)) {
     if (items.length !== 1) throw new PaystackOrderError('Please pay for one training at a time.', { status: 409, code: 'ONE_LINK_PER_ORDER' });
     // A placeholder attempt (no Paystack reference exists yet): matchLinkPayment replaces it with the payment's.
     await pool.query(
@@ -269,7 +271,7 @@ export async function checkLinkReturn(pool, config, reference, { onPaid = null }
 // Paystack (server to server) and matches the ones on the Hub's links. Only when a payment link is set up.
 let lastLinkCheck = 0;
 export async function reconcilePaystackLinks(pool, config, { onPaid = null, force = false } = {}) {
-  if (!conf(config)) return [];
+  if (!conf(config) || conf(config).mode !== 'live') return []; // payment links are live links (see startPaystackPayment)
   if (!force && Date.now() - lastLinkCheck < 10 * 60 * 1000) return [];
   const hub = await hubBusinessId(pool);
   if (!hub || !(await hubLinks(pool, hub)).length) return [];
