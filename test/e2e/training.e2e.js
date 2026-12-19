@@ -128,6 +128,37 @@ try {
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
 
+  await step('all three training pages open (HTTP 200) on an Android phone and a desktop; Enrol opens the checkout for that training', async () => {
+    const pages = [
+      ['ai-content-creation-monetisation', 'Create content faster with AI, and learn how to earn from it.', 'AI Content Creation & Monetisation Academy', '₦7,500'],
+      ['whatsapp-business-sales-mastery', 'Turn WhatsApp chats into orders, not just conversations.', 'WhatsApp Business & Sales Mastery', '₦7,500'],
+      ['meta-ads-mastery', 'Stop boosting posts and hoping for customers.', 'Facebook & Instagram Ads Mastery', '₦15,000'],
+    ];
+    const desktop = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    for (const c of [ctx, desktop]) {
+      await c.route('https://fonts.googleapis.com/**', (route) => route.fulfill({ contentType: 'text/css', body: '' }));
+      const kind = c === ctx ? 'android' : 'desktop';
+      for (const [slug, headline, course, price] of pages) {
+        const tab = await c.newPage();
+        const pageErrors = []; tab.on('pageerror', (err) => pageErrors.push(err.message));
+        const res = await tab.goto(`${DASH}/p/${slug}/`);
+        assert.equal(res.status(), 200, `${slug} ${kind}`);
+        await tab.getByRole('heading', { name: headline }).waitFor();
+        assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${slug} ${kind}: no sideways scroll`);
+        await tab.screenshot({ path: path.join(shots, `0-${kind}-${slug}.png`) });
+        await tab.locator('header').getByRole('link', { name: 'Enrol now' }).click();
+        await tab.locator('.sky-co form').waitFor();
+        const form = await tab.locator('.sky-co').innerText();
+        assert.ok(form.includes(course) && form.includes(price), `${slug} ${kind}: checkout shows ${course} ${price}: ${form}`);
+        assert.equal(await tab.locator('.sky-co textarea[name=address]').count(), 0);
+        await tab.locator('#checkout').screenshot({ path: path.join(shots, `0-${kind}-${slug}-checkout.png`) });
+        assert.deepEqual(pageErrors, [], `${slug} ${kind}: no script errors`);
+        await tab.close();
+      }
+    }
+    await desktop.close();
+  });
+
   await step('phone: the page opens from an ad with its original design; nothing is wider than the screen', async () => {
     await page.goto(`${DASH}/p/meta-ads-mastery/?utm_source=facebook&utm_campaign=december-enrolment`);
     await page.getByRole('heading', { name: 'Stop boosting posts and hoping for customers.' }).waitFor();

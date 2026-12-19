@@ -31,14 +31,14 @@
       "name": "AI Content Creation & Monetisation Academy",
       "price": 7500,
       "sortOrder": 1,
-      "description": "Training programme: AI content creation and monetisation."
+      "description": "AI Content Creation & Monetisation Academy: 8 practical modules on creating content with AI tools (writing, visuals, short-form video, planning) and ways to earn from content skills."
     },
     {
       "code": "whatsapp-business-sales-mastery",
       "name": "WhatsApp Business & Sales Mastery",
       "price": 7500,
       "sortOrder": 2,
-      "description": "Training programme: WhatsApp Business and sales."
+      "description": "WhatsApp Business & Sales Mastery: 8 practical modules on WhatsApp Business setup, catalogue, Status, sales conversations, follow-ups and after-sales."
     }
   ],
   "pixels": [],

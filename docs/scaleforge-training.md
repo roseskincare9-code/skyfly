@@ -6,17 +6,24 @@ see them, and the Hub never sees theirs. Isolation is enforced on the server and
 
 ## What is installed
 
-At server start, after ensureScaleForgeHub, the packaged page `landing-pages/install/meta-ads-mastery` is installed
-into the Hub. That happens only if the page does not already exist. The install never overwrites an existing page,
+At server start, after ensureScaleForgeHub, the three packaged training pages in `landing-pages/install/` are
+installed into the Hub (`ai-content-creation-monetisation`, `meta-ads-mastery`, `whatsapp-business-sales-mastery`). That happens only if the page does not already exist. The install never overwrites an existing page,
 and it stops if an existing product has a different price.
 
 | Product code | Training | Price |
 |---|---|---|
 | `meta-ads-mastery` | Facebook & Instagram Ads Mastery | ₦15,000 (on the Meta Ads Mastery Academy page; paid on the owner's link `https://paystack.shop/pay/nuohd66fo4`) |
-| `ai-content-creation-monetisation` | AI Content Creation & Monetisation Academy | ₦7,500 (product only; no page yet) |
-| `whatsapp-business-sales-mastery` | WhatsApp Business & Sales Mastery | ₦7,500 (product only; no page yet) |
+| `ai-content-creation-monetisation` | AI Content Creation & Monetisation Academy | ₦7,500 (its own page; its own Paystack link still to be set) |
+| `whatsapp-business-sales-mastery` | WhatsApp Business & Sales Mastery | ₦7,500 (its own page; its own Paystack link still to be set) |
 
-- Page version 1 is the original file. Version 2 connects its "Enrol now" buttons to Skyfly's checkout (`manifest.json` → `connect`).
+Public addresses (no separate pages domain): `https://getskyfly.com/p/<code>/` for each, with the trailing slash
+(without it, one permanent redirect to it). With `PAGES_BASE_URL` set: `<PAGES_BASE_URL>/<code>/`.
+
+The two ₦7,500 pages were written in the Meta Ads page's design for the owner's review (their copy is a draft).
+Until a training has its own payment link, its customers pay through a Paystack payment Skyfly opens for the order.
+That payment is just as verified, and it never uses another training's link.
+
+- Meta Ads page: version 1 is the owner's original file, and version 2 connects its "Enrol now" buttons to Skyfly's checkout (`manifest.json` → `connect`). The two ₦7,500 pages already contain the checkout, so their versions are the same.
 - The page is marked **digital**: the checkout asks for name, phone and email, with no delivery address and no delivery fee.
 
 ## Payment flow (verified, never by page visit)
@@ -101,10 +108,10 @@ Refunds are made in the Paystack dashboard. Paystack's `refund.processed` webhoo
 ## Not built yet
 
 - Lesson pages, downloads and completion tracking. The `enrolments` table already holds `access_token`, `progress` and `completed_at` for them.
-- Sales pages for the two ₦7,500 trainings. They are products in the Hub and show in Training, but they have no page yet.
 
 ## Tests
 
 - `test/training-sales.test.js`: payment verification, duplicates, enrolment, refunds, isolation, dashboard (the API checkout).
 - `test/training-links.test.js`: payment links. Covers matching by link, amount and email; other payments ignored; one payment per order; the periodic check; payments to review; isolation.
+- `test/training-pages.test.js`: the three pages installed as at start-up. Covers addresses (200), content, prices, Enrol buttons, payment link per training, and Larose isolation.
 - `npm run test:e2e:training`: phone browser walkthrough against stand-ins for Paystack and Meta. Set `CHROMIUM_PATH` if Playwright's own browser is not installed.

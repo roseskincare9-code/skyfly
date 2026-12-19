@@ -1,0 +1,29 @@
+{
+  "about": "Skill Forge sales page for WhatsApp Business & Sales Mastery (₦7,500), written by Claude in the Meta Ads Mastery Academy page's design for the owner's review, installed into ScaleForge Business Hub only (found by its creation record; its address name must match). NGN. The page already contains Skyfly's checkout (Enrol buttons open it), so version 2 equals version 1 ('connect' is empty). Paid with Paystack on the Hub's own account: on the training's own fixed-price payment link once one is set (Products → Paystack payment link), otherwise a payment Skyfly opens. Never shares the Meta Ads link.",
+  "business": {
+    "hub": "scaleforge",
+    "slug": "scaleforge-business-hub",
+    "name": "ScaleForge Business Hub",
+    "currency": "NGN"
+  },
+  "page": {
+    "name": "WhatsApp Business & Sales Mastery",
+    "slug": "whatsapp-business-sales-mastery",
+    "orderDestination": "checkout",
+    "currency": "NGN",
+    "digital": true,
+    "purchaseOn": "payment",
+    "notes": "Training sales page (WhatsApp Business & Sales Mastery, ₦7,500). The order becomes Paid only from Paystack's verified confirmation, and the customer is then enrolled. Purchase is sent once, only for Paid orders."
+  },
+  "products": [
+    {
+      "code": "whatsapp-business-sales-mastery",
+      "name": "WhatsApp Business & Sales Mastery",
+      "price": 7500,
+      "sortOrder": 2,
+      "description": "WhatsApp Business & Sales Mastery: 8 practical modules on WhatsApp Business setup, catalogue, Status, sales conversations, follow-ups and after-sales."
+    }
+  ],
+  "pixels": [],
+  "connect": []
+}
