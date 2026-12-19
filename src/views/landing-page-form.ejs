@@ -41,6 +41,8 @@
         <label style="color:var(--text);font-weight:400"><input type="radio" name="order_destination" value="<%= v %>" <%= (page.order_destination || 'checkout_whatsapp') === v ? 'checked' : '' %>> <%= label %></label>
       <% }) %>
     </fieldset>
+    <input type="hidden" name="digital_form" value="1">
+    <label style="color:var(--text);font-weight:400;margin-top:14px"><input type="checkbox" name="digital" <%= page.digital ? 'checked' : '' %> data-digital> This page sells training or another online product (no delivery address; customers are enrolled when payment is confirmed)</label>
     <label for="notify_email">Order notification email (for this business)</label>
     <input id="notify_email" name="notify_email" type="email" maxlength="200" value="<%= notifyEmail && notifyEmail.notify_email || '' %>" placeholder="you@example.com">
     <p class="muted" style="font-size:13px;margin:4px 0 0"><%= notifyEmail && notifyEmail.notify_email ? (notifyEmail.notify_verified_at ? 'Verified: every new order is emailed to this address.' : 'Not verified yet: send the verification email from Settings → Order notifications.') : 'Optional. A new address must be verified (Settings → Order notifications) before order emails are sent.' %></p>

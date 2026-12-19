@@ -90,6 +90,8 @@ function readPage(body) {
   const orderDestination = Object.keys(ORDER_DESTINATIONS).includes(body.order_destination) ? body.order_destination : 'checkout_whatsapp';
   const notifyEmail = body.notify_email === undefined ? undefined : String(body.notify_email).trim().toLowerCase();
   // The page's own currency ('' = the business's). Absent from the form = unchanged.
+  // Sells training or another online product (no delivery address). Absent from the form = unchanged.
+  const digital = body.digital_form === undefined ? undefined : body.digital === 'on';
   const currency = body.currency === undefined ? undefined : (['NGN', 'GBP', 'USD', 'EUR'].includes(body.currency) ? body.currency : null);
   // Tracking IDs on the page: absent from the form = unchanged; 'all' = no limit; 'only' = the ticked IDs.
   const pixelScope = body.pixel_scope_form === undefined ? undefined
@@ -100,7 +102,7 @@ function readPage(body) {
   if (!slug) errors.push('Form key is required.');
   if (url === undefined) errors.push('Enter a valid http(s) URL.');
   if (upsellProductId && productIds.includes(upsellProductId)) errors.push('The upsell must be a different product from the packages on the page.');
-  return { name, slug, url: url ?? null, status, notes, productIds, testMode, upsellProductId, upsellHeadline, upsellText, orderDestination, notifyEmail, currency, pixelScope, errors };
+  return { name, slug, url: url ?? null, status, notes, productIds, testMode, upsellProductId, upsellHeadline, upsellText, orderDestination, notifyEmail, currency, digital, pixelScope, errors };
 }
 
 // A business has as many landing pages as its limit allows (default 4, set by the platform admin).
@@ -192,6 +194,7 @@ export function landingPageRoutes({ pool, config }) {
       );
       // The page's currency (the business's own when empty) can change only while the page has no orders,
       // so no order is ever re-labelled; every package on the page must be priced in it.
+      if (page.digital !== undefined) await client.query('UPDATE landing_pages SET digital = $3 WHERE id = $1 AND business_id = $2', [pageId, businessId, page.digital]);
       if (page.currency !== undefined) {
         await client.query(
           `UPDATE landing_pages lp SET currency = CASE WHEN $2::text = b.currency THEN NULL ELSE $2::text END FROM businesses b

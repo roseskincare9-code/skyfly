@@ -606,7 +606,7 @@
         (r.summary ? '<div><span>Order</span><b>' + esc(r.summary) + '</b></div>' : '') +
         (r.deliveryFee ? '<div><span>Delivery</span><b>' + esc(money(r.deliveryFee, r.currency)) + '</b></div>' : '') +
         '<div><span>Total</span><b data-skyfly-total>' + esc(money(r.total, r.currency)) + '</b></div></div>' +
-        '<p>Our team will contact you shortly to confirm the details and delivery.' + (r.whatsappUrl ? ' You can speak with our representative on WhatsApp using the button below.' : '') + ' Please keep your order reference for follow-up.</p>' +
+        '<p>' + (cat && cat.digital ? 'We will send your training access to the email and phone number you gave us once your payment is confirmed.' : 'Our team will contact you shortly to confirm the details and delivery.') + (r.whatsappUrl ? ' You can speak with our representative on WhatsApp using the button below.' : '') + ' Please keep your order reference for follow-up.</p>' +
         (r.whatsappUrl ? '<a class="sky-btn" style="background:#25d366;text-align:center;text-decoration:none" data-skyfly-whatsapp href="' + esc(r.whatsappUrl) + '" target="_blank" rel="noopener">Chat with us on WhatsApp</a>' : '') +
         (r.confirmationUrl ? '<p><a href="' + esc(r.confirmationUrl) + '" target="_blank" rel="noopener">View your order details</a></p>' : '') +
         '<button type="button" class="sky-link" data-again>Place another order</button></div>';
@@ -633,13 +633,15 @@
       var q = ''; for (var i = 1; i <= 10; i++) q += '<option' + (i === st8.qty ? ' selected' : '') + '>' + i + '</option>';
       var c = st8.c;
       box.innerHTML = '<form novalidate><h3>' + esc(box.getAttribute('data-title') || 'Place your order') + '</h3>' +
-        '<label>Choose your package</label>' + opts + optHtml +
-        '<label for="sky-qty">Quantity</label><select id="sky-qty" name="qty">' + q + '</select>' +
+        '<label>' + (cat.digital ? 'Choose your training' : 'Choose your package') + '</label>' + opts + optHtml +
+        // Training (digital) pages: one of each, no delivery address.
+        (cat.digital ? '<input type="hidden" id="sky-qty" name="qty" value="1">' : '<label for="sky-qty">Quantity</label><select id="sky-qty" name="qty">' + q + '</select>') +
         '<label for="sky-name">Full name *</label><input id="sky-name" name="name" autocomplete="name" value="' + esc(c.name) + '">' +
         '<label for="sky-phone">Phone number *</label><input id="sky-phone" name="phone" type="tel" autocomplete="tel" value="' + esc(c.phone) + '">' +
-        '<label for="sky-address">Delivery address *</label><textarea id="sky-address" name="address" autocomplete="street-address">' + esc(c.address) + '</textarea>' +
-        '<label for="sky-state">State / city</label><input id="sky-state" name="state" autocomplete="address-level1" value="' + esc(c.state) + '">' +
-        '<label for="sky-email">Email (optional)</label><input id="sky-email" name="email" type="email" autocomplete="email" value="' + esc(c.email) + '">' +
+        (cat.digital ? '<input type="hidden" name="address" value=""><input type="hidden" name="state" value="">' :
+          '<label for="sky-address">Delivery address *</label><textarea id="sky-address" name="address" autocomplete="street-address">' + esc(c.address) + '</textarea>' +
+          '<label for="sky-state">State / city</label><input id="sky-state" name="state" autocomplete="address-level1" value="' + esc(c.state) + '">') +
+        '<label for="sky-email">' + (needEmail() ? 'Email (for your receipt and training access) *' : 'Email (optional)') + '</label><input id="sky-email" name="email" type="email" autocomplete="email" value="' + esc(c.email) + '">' +
         '<label style="font-weight:400"><input type="checkbox" name="consent" style="width:auto"' + (c.marketingConsent ? ' checked' : '') + '> Send me offers by email (optional)</label>' +
         '<label for="sky-notes">Notes (optional)</label><textarea id="sky-notes" name="notes">' + esc(c.notes) + '</textarea>' +
         '<div class="sky-hp" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>' +
@@ -687,7 +689,8 @@
         if (!product()) missing.push('choose a package');
         if (!st8.c.name) missing.push('your name');
         if (!st8.c.phone) missing.push('your phone number');
-        if (!st8.c.address) missing.push('your delivery address');
+        if (!st8.c.address && !cat.digital) missing.push('your delivery address');
+        if (needEmail() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st8.c.email)) missing.push('your email address');
         var err = box.querySelector('[data-err]');
         if (missing.length) { err.textContent = 'Please fill in: ' + missing.join(', ') + '.'; err.hidden = false; return; }
         review();
@@ -702,11 +705,18 @@
       return o.prices[p.code] * st8.qty + (addon() ? o.upsell : 0) + (o.delivery || 0);
     }
     var GATEWAY = { stripe: 'Card (Stripe)', paypal: 'PayPal' };
+    // Paystack (NGN, card / bank transfer / USSD): the only way to pay on a page that offers it.
+    function needEmail() { return Boolean(cat && (cat.paystack || cat.digital)); }
     // Online amounts: always "$24.99 USD" (the browser's locale could show "US$" and hide which dollar).
     function usdText(v) { return '$' + Number(v).toFixed(2) + ' USD'; }
     // The review shows the amount actually charged: USD when paying online, the local currency otherwise.
     function payingOnline() { return Boolean(st8.pay && st8.pay !== 'cod' && onlineUsd() !== null); }
     function payBlock() {
+      if (cat.paystack) {
+        st8.pay = 'paystack';
+        return '<div class="sky-pay" data-skyfly-payment><b>Payment</b><p class="sky-muted" style="margin:6px 0 0">Pay securely with Paystack (card, bank transfer or USSD): <b>' + esc(money(sum(), cat.currency)) + '</b>.' +
+          (cat.digital ? ' Your enrolment is confirmed as soon as Paystack confirms your payment.' : '') + '</p></div>';
+      }
       var usd = onlineUsd();
       if (usd === null) { st8.pay = 'cod'; return ''; }
       if (!st8.pay) st8.pay = 'cod';
@@ -724,13 +734,13 @@
       var p = product(); var c = st8.c;
       reviewing = true; progress();
       box.innerHTML = '<h3>Review your order</h3><div class="sky-rows">' +
-        '<div><span>Package</span><b>' + esc(p.name) + ' × ' + st8.qty + '</b></div>' +
+        '<div><span>' + (cat.digital ? 'Training' : 'Package') + '</span><b>' + esc(p.name) + (cat.digital ? '' : ' × ' + st8.qty) + '</b></div>' +
         (optionText() ? '<div><span>Options</span><b>' + esc(optionText()) + '</b></div>' : '') +
         (payingOnline() ? (cat.online.delivery ? '<div><span>Delivery</span><b>' + esc(usdText(cat.online.delivery)) + '</b></div>' : '') : cat.delivery && cat.delivery.fee ? '<div><span>Delivery</span><b>' + (delivery() ? esc(money(delivery(), cat.currency)) : 'Free') + '</b></div>' : '') +
         (addon() ? '<div><span>Add-on</span><b>' + esc(addon().name) + ' (' + esc(money(addon().price, cat.currency)) + ')</b></div>' : '') +
         '<div><span>Total</span><b data-review-total>' + esc(payingOnline() ? usdText(onlineUsd()) : money(sum(), cat.currency)) + '</b></div>' +
         '<div><span>Name</span><b>' + esc(c.name) + '</b></div><div><span>Phone</span><b>' + esc(c.phone) + '</b></div>' +
-        '<div><span>Deliver to</span><b>' + esc(c.address + (c.state ? ', ' + c.state : '')) + '</b></div>' +
+        (cat.digital ? '' : '<div><span>Deliver to</span><b>' + esc(c.address + (c.state ? ', ' + c.state : '')) + '</b></div>') +
         (c.email ? '<div><span>Email</span><b>' + esc(c.email) + '</b></div>' : '') + '</div>' +
         payBlock() +
         '<div class="sky-err" data-err' + (message ? '' : ' hidden') + ' role="alert">' + esc(message || '') + '</div>' +

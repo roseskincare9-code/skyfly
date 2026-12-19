@@ -5,6 +5,7 @@ import { generateReference, generateToken } from '../lib/reference.js';
 import { originsForPage } from '../lib/origins.js';
 import { STATUS_VALUES, PAYMENT_VALUES } from '../lib/statuses.js';
 import { usableGateways, ONLINE_CURRENCY } from './payments.js';
+import { paystackAvailable } from './paystackOrders.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MAX_ITEMS = 10;
@@ -27,7 +28,8 @@ const optional = (v, max) => {
 
 // Validates untrusted input from a public landing page. Prices are never taken
 // from the client; an optional displayed price is only compared to ours.
-export function validateOrderInput(body) {
+// `digital`: the page sells something delivered online (training): no delivery address is needed.
+export function validateOrderInput(body, { digital = false } = {}) {
   const fields = {};
   const customer = body?.customer ?? {};
 
@@ -41,7 +43,7 @@ export function validateOrderInput(body) {
   if (email && (email.length > 200 || !EMAIL_RE.test(email))) fields.email = 'Enter a valid email address or leave it blank.';
 
   const address = str(customer.address);
-  if (address.length < 5 || address.length > 500) fields.address = 'Enter your full delivery address.';
+  if (digital ? address.length > 500 : address.length < 5 || address.length > 500) fields.address = 'Enter your full delivery address.';
 
   const state = optional(customer.state, 60);
   const notes = optional(customer.notes, 1000);
@@ -90,9 +92,9 @@ export function validateOrderInput(body) {
   const landingPage = str(body?.landingPage).toLowerCase();
   if (!landingPage) fields.landingPage = 'Missing landing page.';
 
-  // Payment on Delivery (default) or online in USD through the business's Stripe or PayPal.
+  // Payment on Delivery (default), online in USD through the business's Stripe or PayPal, or Paystack (NGN, courses).
   const paymentMethod = body?.paymentMethod === undefined || body?.paymentMethod === null || body?.paymentMethod === '' ? 'cod' : String(body.paymentMethod);
-  if (!['cod', 'stripe', 'paypal'].includes(paymentMethod)) fields.paymentMethod = 'Choose a payment method.';
+  if (!['cod', 'stripe', 'paypal', 'paystack'].includes(paymentMethod)) fields.paymentMethod = 'Choose a payment method.';
   // Online payment needs an email for the receipt.
   if (paymentMethod !== 'cod' && !email && !fields.email) fields.email = 'Enter your email address for the payment receipt.';
   if (Object.keys(fields).length > 0) {
@@ -127,7 +129,7 @@ function fingerprint(input) {
 
 export async function loadLandingPage(client, slug) {
   const { rows } = await client.query(
-    `SELECT lp.id, lp.business_id, lp.status, lp.url, lp.custom_domain, lp.test_mode, lp.upsell_product_id,
+    `SELECT lp.id, lp.business_id, lp.status, lp.url, lp.custom_domain, lp.test_mode, lp.upsell_product_id, lp.digital,
             (lp.published_version_id IS NOT NULL) AS hosted, coalesce(lp.currency, b.currency) AS currency, b.currency AS business_currency,
             b.order_prefix, b.subdomain AS business_subdomain,
             b.delivery_fee_minor, b.free_delivery_from_minor, b.usd_delivery_fee_minor
@@ -305,18 +307,25 @@ export async function createOrder(pool, input, auth, config) {
     if (online && !(await usableGateways(client, config, page.business_id)).includes(input.paymentMethod)) {
       throw new OrderError(409, 'GATEWAY_UNAVAILABLE', 'This payment option is not available right now. Please choose another one.');
     }
+    // Paystack (NGN): only for the business whose own Paystack account is set up, in the page's NGN prices;
+    // a test-mode key takes test orders only.
+    const paystack = input.paymentMethod === 'paystack';
+    if (paystack && (page.currency !== 'NGN' || !(await paystackAvailable(client, config, page.business_id, { isTest: page.test_mode || isTestName(input.customer.name) })))) {
+      throw new OrderError(409, 'GATEWAY_UNAVAILABLE', 'This payment option is not available right now. Please choose another one.');
+    }
+    if (!page.digital && !input.customer.address) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details and try again.', { fields: { address: 'Enter your full delivery address.' } });
     const items = await loadPricedItems(client, page, input.items, { usd: online });
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
     // Online orders are in USD with the business's own USD delivery fee; Payment on Delivery keeps the
     // business's currency (NGN for Nigerian shops).
-    const deliveryFee = online ? Number(page.usd_delivery_fee_minor ?? 0)
+    const deliveryFee = page.digital ? 0 : online ? Number(page.usd_delivery_fee_minor ?? 0)
       : page.business_currency && page.currency !== page.business_currency ? 0 : deliveryFor(page, subtotal);
     await client.query('BEGIN');
     const order = await insertOrder(client, {
       businessId: page.business_id, landingPageId: page.id, prefix: page.order_prefix, currency: online ? ONLINE_CURRENCY : page.currency,
       idempotencyKey: input.idempotencyKey, fingerprint: print, customer: input.customer, attribution: input.attribution,
       items, total: subtotal + deliveryFee, deliveryFee, paymentMethod: input.paymentMethod ?? 'cod',
-      status: 'pending', paymentStatus: online ? 'pending' : 'unpaid', source: auth.businessId !== undefined ? 'api' : 'web', historyNote: 'Order placed',
+      status: 'pending', paymentStatus: online || paystack ? 'pending' : 'unpaid', source: auth.businessId !== undefined ? 'api' : 'web', historyNote: 'Order placed',
       client: auth.client, testMode: page.test_mode,
     });
     if (!order) {

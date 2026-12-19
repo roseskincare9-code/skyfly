@@ -8,13 +8,15 @@
 // It never prints, writes or returns the value: only its name, length and status codes.
 const API = 'https://api.render.com/v1';
 const SERVICE_ID = 'srv-db8dgdhsrm7s73e959qg';
-const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN', 'PAYSTACK_SECRET_KEY'];
+const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN', 'PAYSTACK_SECRET_KEY', 'SCALEFORGE_PAYSTACK_SECRET_KEY'];
 const NAME = String(process.env.SECRET_NAME ?? '');
 const VALUE = String(process.env.SECRET_VALUE ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Non-secret rollout switches with one fixed value each, set by this code (never from a form or a secret).
 // SKYFLY_CREDENTIAL_WRITE=v1: W6 rollout step 0 (docs/credential-encryption.md §6 and §11).
-const FIXED = { SKYFLY_CREDENTIAL_WRITE: 'v1' };
+// SCALEFORGE_PAYSTACK_LIVE_APPROVED=yes: the owner's deliberate approval for ScaleForge Business Hub to take real
+// (live) Paystack payments for its training orders. Without it a live key is ignored and only test orders can pay.
+const FIXED = { SKYFLY_CREDENTIAL_WRITE: 'v1', SCALEFORGE_PAYSTACK_LIVE_APPROVED: 'yes' };
 // Must stay absent while the fixed switch is set (W6: v1 reading on, no key rotation).
 const MUST_STAY_UNSET = { SKYFLY_CREDENTIAL_WRITE: ['SKYFLY_LEGACY_CREDENTIALS', 'SKYFLY_ENCRYPTION_KEYS_PREVIOUS'] };
 
@@ -36,6 +38,7 @@ async function providerCheck(name, value) {
   if (name === 'RESEND_API_KEY') return { provider: 'Resend', status: await get('https://api.resend.com/domains', { Authorization: `Bearer ${value}` }) };
   // Paystack: lists one transaction with the key (read-only); 401 means the key is wrong.
   if (name === 'PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/transaction?perPage=1', { Authorization: `Bearer ${value}` }) };
+  if (name === 'SCALEFORGE_PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/transaction?perPage=1', { Authorization: `Bearer ${value}` }) };
   if (name === 'CLOUDFLARE_API_TOKEN') return { provider: 'Cloudflare', status: await get('https://api.cloudflare.com/client/v4/user/tokens/verify', { Authorization: `Bearer ${value}` }) };
   return null;
 }
@@ -52,6 +55,12 @@ if (!VALUE) {
 if (NAME === 'PAYSTACK_SECRET_KEY') {
   if (/^sk_live_/.test(VALUE)) { console.log('REFUSED: this is a Paystack LIVE secret key. Only a test key (sk_test_…) can be set until live billing is approved. Nothing was changed.'); process.exit(1); }
   if (!/^sk_test_[A-Za-z0-9]+$/.test(VALUE)) { console.log(`REFUSED: PAYSTACK_SECRET_KEY must be the Paystack TEST secret key (starts with "sk_test_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`); process.exit(1); }
+}
+// ScaleForge Business Hub's own Paystack account (training orders in naira). Test or live secret key; a live key
+// only takes real payments once SCALEFORGE_PAYSTACK_LIVE_APPROVED is set to yes (a separate, deliberate step).
+if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^sk_(test|live)_[A-Za-z0-9]+$/.test(VALUE)) {
+  console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be a Paystack secret key (starts with "sk_test_" or "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`);
+  process.exit(1);
 }
 if (/\s/.test(VALUE)) throw new Error(`${NAME} contains spaces or line breaks; save it again without them. Nothing was changed.`);
 // Shape hints only (never the value): help the owner fix a mis-pasted secret. The provider decides validity.

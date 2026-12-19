@@ -89,8 +89,8 @@ const server = app.listen(config.port, () => {
     const open = st.clientSignup === 'open' && !blockers.length && !awaiting;
     console.log(`Public registration: ${open ? `OPEN, email confirmation required (${sender ?? 'no sender: confirmation off outside production'}), bot check ${config.turnstile ? 'Turnstile on' : 'off'}` : st.clientSignup === 'open' && blockers.length ? `CLOSED until set on Render: ${blockers.join('; ')}` : st.clientSignup === 'open' ? 'CLOSED until a Super Admin opens it (Platform settings) after the production registration test' : 'CLOSED (Platform settings: by invitation only)'}`);
   }).catch(() => {});
-  ensureScaleForgeHub(pool).catch((err) => console.error('ScaleForge Business Hub setup failed:', err.message))
-    .then(() => logTenancyMap(pool)).catch((err) => console.error('Tenancy map failed:', err.message));
+  const hubReady = ensureScaleForgeHub(pool).catch((err) => console.error('ScaleForge Business Hub setup failed:', err.message));
+  hubReady.then(() => logTenancyMap(pool)).catch((err) => console.error('Tenancy map failed:', err.message));
   // Sign-in health of the accounts that run businesses (read-only, masked): at start-up and every hour.
   logAccountHealth(pool).catch((err) => console.error('Account health report failed:', err.message));
   setInterval(() => logAccountHealth(pool).catch((err) => console.error('Account health report failed:', err.message)), 3600e3).unref();
@@ -100,7 +100,8 @@ const server = app.listen(config.port, () => {
     .then(() => ensureImportTestSite(pool, config)).catch((err) => console.error('Import test site setup failed:', err.message))
     .then(() => ensureE2eAccount(pool)).catch((err) => console.error('Live-test account setup failed:', err.message))
     // Owner-supplied pages shipped with Skyfly (landing-pages/install): installed once into their own business.
-    .then(() => installPackagedPages(pool, config)).catch((err) => console.error('Packaged pages failed:', err.message))
+    // (after the ScaleForge Business Hub exists: a packaged page can be for it)
+    .then(() => hubReady).then(() => installPackagedPages(pool, config)).catch((err) => console.error('Packaged pages failed:', err.message))
     // WebP sizes for published pages that do not have them yet (e.g. published before this feature).
     .then(() => optimizePublished(pool))
     .then(() => testOrderSummary(pool, 8)).then((lines) => lines.forEach((l) => console.log(l))).catch((err) => console.error('Orders check failed:', err.message));

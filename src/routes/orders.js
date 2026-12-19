@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { checkTransaction, refundOrder, PaymentError } from '../services/payments.js';
+import { grantEnrolments, revokeEnrolments } from '../services/enrolments.js';
 import { asyncHandler } from '../lib/http.js';
 import { toCsv } from '../lib/csv.js';
 import { ORDER_STATUSES, PAYMENT_STATUSES, STATUS_LABELS, STATUS_VALUES, PAYMENT_LABELS, PAYMENT_VALUES, PAYMENT_METHOD_LABELS } from '../lib/statuses.js';
@@ -29,6 +30,7 @@ function orderFilters(businessId, query) {
     to: DATE_RE.test(String(query.to ?? '')) ? query.to : '',
     sheet: ['pending', 'synced', 'failed', 'skipped'].includes(query.sheet) ? query.sheet : '',
     currency: /^[A-Z]{3}$/.test(String(query.currency ?? '')) ? String(query.currency) : '',
+    product: /^[a-z0-9][a-z0-9-]{0,49}$/.test(String(query.product ?? '')) ? String(query.product) : '',
   };
   if (filters.q) {
     params.push(`%${filters.q.replace(/[\\%_]/g, '\\$&')}%`);
@@ -48,6 +50,8 @@ function orderFilters(businessId, query) {
   if (filters.sheet) { params.push(filters.sheet); where.push(`o.sheet_sync_status = $${params.length}`); }
   if (filters.page) { params.push(filters.page); where.push(`o.landing_page_id = $${params.length}`); }
   if (filters.currency) { params.push(filters.currency); where.push(`o.currency = $${params.length}`); }
+  // Orders containing this product / training (by its code, within this business's own order lines).
+  if (filters.product) { params.push(filters.product); where.push(`EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_code = $${params.length})`); }
   if (filters.from) { params.push(filters.from); where.push(`o.created_at >= ($${params.length}::date)::timestamp AT TIME ZONE 'Africa/Lagos'`); }
   if (filters.to) { params.push(filters.to); where.push(`o.created_at < ($${params.length}::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos'`); }
   return { sql: where.join(' AND '), params, filters };
@@ -59,7 +63,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
   router.get('/', asyncHandler(async (req, res) => {
     const { sql, params, filters } = orderFilters(req.business.id, req.query);
     const pageNumber = Math.max(1, Number.parseInt(req.query.p, 10) || 1);
-    const [list, count, pages, currencies] = await Promise.all([
+    const [list, count, pages, currencies, products] = await Promise.all([
       pool.query(
         `SELECT o.id, o.reference, o.customer_name, o.address, o.phone, o.email, o.state, o.status, o.payment_status, o.source,
                 o.total_minor, o.currency, o.created_at, o.utm_campaign, o.is_test,
@@ -73,6 +77,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       pool.query(`SELECT count(*)::int AS n FROM orders o WHERE ${sql}`, params),
       pool.query('SELECT id, name FROM landing_pages WHERE business_id = $1 ORDER BY name', [req.business.id]),
       pool.query('SELECT DISTINCT currency FROM orders WHERE business_id = $1 ORDER BY currency', [req.business.id]),
+      pool.query('SELECT code, name FROM products WHERE business_id = $1 ORDER BY sort_order, id', [req.business.id]),
     ]);
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
     res.render('orders', {
@@ -84,6 +89,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       qs,
       landingPages: pages.rows,
       currencies: currencies.rows.map((r) => r.currency),
+      products: products.rows,
       statuses: ORDER_STATUSES,
       paymentStatuses: PAYMENT_STATUSES,
     });
@@ -209,7 +215,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
   router.get('/:orderId', asyncHandler(async (req, res) => {
     const order = await loadOrder(req);
     if (!order) return res.status(404).render('error', { message: 'Order not found.' });
-    const [items, conversions, history, notification, payments] = await Promise.all([
+    const [items, conversions, history, notification, payments, enrolments] = await Promise.all([
       pool.query('SELECT * FROM order_items WHERE order_id = $1 ORDER BY id', [order.id]),
       pool.query('SELECT * FROM conversion_events WHERE order_id = $1 ORDER BY id', [order.id]).then((r) => r.rows),
       pool.query(
@@ -219,11 +225,13 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       ),
       notificationFor(pool, order.id),
       pool.query('SELECT * FROM payment_transactions WHERE order_id = $1 AND business_id = $2 ORDER BY id', [order.id, req.business.id]).then((r) => r.rows),
+      pool.query('SELECT product_name, status, granted_at, revoked_at, revoked_reason FROM enrolments WHERE order_id = $1 AND business_id = $2 ORDER BY id', [order.id, req.business.id]).then((r) => r.rows),
     ]);
     const waText = `Hello ${order.customer_name.split(' ')[0]}, this is ${req.business.name} about your order ${order.reference}.`;
     res.render('order', {
       order,
       payments,
+      enrolments,
       PAYMENT_METHOD_LABELS,
       items: items.rows,
       history: history.rows,
@@ -270,7 +278,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
     if (!allowed.includes(value)) return res.status(400).render('error', { message: 'Unknown status.' });
     // An online (Stripe / PayPal) payment status comes only from the gateway's verified confirmation.
     if (kind === 'payment' && order.payment_method && order.payment_method !== 'cod' && value !== order.payment_status) {
-      return res.status(409).render('error', { message: 'This order is paid online: its payment status is set by Stripe or PayPal only. Use "Check payment status" or "Refund" on the order page.' });
+      return res.status(409).render('error', { message: `This order is paid online: its payment status is set by ${order.payment_method === 'paystack' ? 'Paystack' : 'Stripe or PayPal'} only. Use "Check payment status" on the order page.` });
     }
 
     const previous = order[column];
@@ -294,6 +302,9 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
         action: `order.${kind}_status_changed`, businessId: req.business.id, entityType: 'order', entityId: order.reference,
         details: { from: previous, to: value },
       });
+      // Training orders (digital pages): access follows the payment status the owner confirmed.
+      if (kind === 'payment' && value === 'paid' && previous !== 'paid') await grantEnrolments(pool, order.id);
+      if (kind === 'payment' && previous === 'paid' && value !== 'paid') await revokeEnrolments(pool, order.id, `Payment changed to ${value} by the business`);
       if (kind === 'payment' && value === 'paid' && previous !== 'paid' && onPaid) await onPaid(order.id, req);
       // e.g. Delivered or Cancelled: queued "still processing" emails for this order stop at once.
       if (kind === 'fulfillment') await cancelIneligible(pool, { orderId: order.id });

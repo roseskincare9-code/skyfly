@@ -54,13 +54,24 @@
           <form method="post" action="/o/<%= order.reference %>/pay" style="margin:10px 0 0"><input type="hidden" name="t" value="<%= order.access_token %>"><button type="submit" style="padding:10px 16px;border-radius:10px;border:0;background:#111;color:#fff;font-weight:600">Pay now <%= formatMoney(order.total_minor, order.currency) %> USD</button></form>
         <% } %>
       </div>
+    <% } else if (order.payment_method === 'paystack') { %>
+      <div data-payment="<%= order.payment_status %>" style="margin-top:10px">
+        <% if (order.payment_status === 'paid') { %><p style="margin:0"><strong>Paid</strong> with Paystack. Thank you!<% if (order.digital) { %> Your enrolment is confirmed.<% } %></p>
+        <% } else if (order.payment_status === 'refunded') { %><p style="margin:0"><strong>Refunded</strong> by Paystack.</p>
+        <% } else { %>
+          <p style="margin:0"><strong><%= order.payment_status === 'failed' ? 'Payment not completed.' : 'Waiting for payment confirmation.' %></strong> Your order is saved; it is marked paid only when Paystack confirms the payment<%= order.payment_status === 'pending' ? ' (this can take a minute: refresh this page)' : '' %>.</p>
+          <form method="post" action="/o/<%= order.reference %>/pay" style="margin:10px 0 0"><input type="hidden" name="t" value="<%= order.access_token %>"><button type="submit" style="padding:10px 16px;border-radius:10px;border:0;background:#111;color:#fff;font-weight:600">Pay now <%= formatMoney(order.total_minor, order.currency) %></button></form>
+        <% } %>
+      </div>
+    <% } else if (order.digital) { %>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Our team will send you payment details. Your access starts once your payment is confirmed.</p>
     <% } else { %>
     <p class="muted" style="font-size:13px;margin:8px 0 0">Pay on delivery unless our team tells you otherwise.</p>
     <% } %>
   </section>
 
   <section class="card">
-    <h2>Delivery details</h2>
+    <h2><%= order.digital ? 'Your details' : 'Delivery details' %></h2>
     <div class="line"><span class="muted">Name</span><span><%= order.customer_name %></span></div>
     <div class="line"><span class="muted">Phone</span><span><%= maskedPhone %></span></div>
     <% if (order.state) { %><div class="line"><span class="muted">State</span><span><%= order.state %></span></div><% } %>
@@ -69,7 +80,11 @@
 
   <section class="card">
     <h2>What happens next</h2>
+    <% if (order.digital) { %>
+    <p style="margin:0" data-thanks><% if (order.payment_status === 'paid') { %>You are enrolled. We will send your training access to the email and phone number you gave us.<% } else { %>As soon as your payment is confirmed, you are enrolled and we send your training access to the email and phone number you gave us.<% } %> Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
+    <% } else { %>
     <p style="margin:0" data-thanks>Our team will contact you shortly to confirm the details and delivery. You can speak with our representative on WhatsApp using the button below. Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
+    <% } %>
   </section>
 
   <% if (waUrl) { %>

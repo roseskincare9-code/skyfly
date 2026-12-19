@@ -21,7 +21,10 @@ function readProduct(body) {
   // The USD price for online payment, set explicitly (never converted from the local price).
   const rawUsd = String(body.usd_price ?? '').trim();
   const usdPrice = rawUsd ? parseMajorToMinor(rawUsd) : null;
+  // Optional cover image: an https:// address or a path on the product's landing page. Absent = unchanged.
+  const imageUrl = body.image_url === undefined ? undefined : String(body.image_url).trim().slice(0, 500) || null;
   const errors = [];
+  if (imageUrl && !/^(https:\/\/[^\s"'<>]+|\/?[A-Za-z0-9._\/-]+)$/.test(imageUrl)) errors.push('The cover image must be an https:// address or a file path such as assets/cover.jpg.');
   if (rawUsd && usdPrice === null) errors.push('Enter a valid USD price, e.g. 19.99, or leave it empty.');
   if (!name) errors.push('Name is required.');
   if (!code) errors.push('Code is required.');
@@ -29,7 +32,7 @@ function readProduct(body) {
   if (rawCompare && compareAt === null) errors.push('Enter a valid "was" price, or leave it empty.');
   if (compareAt !== null && price !== null && compareAt <= price) errors.push('The "was" price must be higher than the price.');
   errors.push(...optionErrors.map((e) => `Options: ${e}`));
-  return { name, code, price, sortOrder, description, compareAt, options, usdPrice, active: body.active === 'on', errors };
+  return { name, code, price, sortOrder, description, compareAt, options, usdPrice, imageUrl, active: body.active === 'on', errors };
 }
 
 export function productRoutes({ pool }) {
@@ -74,6 +77,7 @@ export function productRoutes({ pool }) {
         currencyOf(req.body, req.business.currency) !== undefined, currencyOf(req.body, req.business.currency) ?? null],
     );
     if (!rowCount) return res.status(404).render('error', { message: 'Product not found.' });
+    if (p.imageUrl !== undefined) await pool.query('UPDATE products SET image_url = $3 WHERE id = $1 AND business_id = $2', [req.params.productId, req.business.id, p.imageUrl]);
     await audit(pool, req, { action: 'product.updated', businessId: req.business.id, entityType: 'product', entityId: req.params.productId, details: { price: p.price, active: p.active } });
     res.redirect(`${res.locals.base}/products`);
   }));

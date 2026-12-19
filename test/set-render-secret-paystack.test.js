@@ -22,3 +22,24 @@ test('a Paystack public key, or anything that is not sk_test_…, is refused', (
   assert.match(r.stdout, /must be the Paystack TEST secret key.*looks like the public key/);
   assert.equal(run('abc').status, 1);
 });
+
+// ScaleForge Business Hub's own Paystack key (training orders): a test or live SECRET key; anything else is refused
+// before any Render or Paystack call, and the value is never printed.
+const runHub = (value) => spawnSync(process.execPath, ['scripts/set-render-secret.mjs'], {
+  env: { PATH: process.env.PATH, RENDER_API_KEY: 'rnd_not_real', SECRET_NAME: 'SCALEFORGE_PAYSTACK_SECRET_KEY', SECRET_VALUE: value, HTTPS_PROXY: 'http://127.0.0.1:9' },
+  encoding: 'utf8', timeout: 20000,
+});
+
+test('ScaleForge Hub Paystack key: a public key or anything that is not sk_test_/sk_live_ is refused', () => {
+  const r = runHub('pk_live_abcdef0123456789');
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be a Paystack secret key.*looks like the public key/);
+  assert.doesNotMatch(r.stdout + r.stderr, /pk_live_abcdef/, 'the value is never printed');
+  assert.equal(runHub('abc').status, 1);
+});
+
+test('ScaleForge Hub Paystack key: a live secret key passes the format check (live payments still need SCALEFORGE_PAYSTACK_LIVE_APPROVED)', () => {
+  const r = runHub('sk_live_abcdef0123456789');
+  assert.doesNotMatch(r.stdout, /REFUSED/);
+  assert.doesNotMatch(r.stdout + r.stderr, /sk_live_abcdef/, 'the value is never printed');
+});
