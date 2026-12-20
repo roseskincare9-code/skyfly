@@ -12,8 +12,7 @@ const SKYFLY = (process.env.SKYFLY_URL || '').replace(/\/+$/, '');
 if (!/^https:\/\/[a-z0-9-]+\.onrender\.com$|^https:\/\/getskyfly\.com$|^http:\/\/localhost:\d+$/.test(SKYFLY)) throw new Error('Set SKYFLY_URL');
 const PASSWORD = process.env.SKYFLY_OWNER_PASSWORD;
 const PAGE = `${SKYFLY}/p/larose-uk/`;
-// Package 2 (£120) is paid on its Stripe payment link; Package 1 (£75) is paid by UK bank transfer (Skyfly's payment page).
-const STRIPE = { 'uk-package-2': 'https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03' };
+const STRIPE = { 'uk-package-1': 'https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02', 'uk-package-2': 'https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03' };
 const RUN = String(process.env.GITHUB_RUN_ID || Date.now()).slice(-8);
 const shots = path.resolve('live-screenshots'); mkdirSync(shots, { recursive: true });
 let failed = 0; let blocked = 0;
@@ -80,14 +79,14 @@ await step('U2. On desktop: the UK pixels 1357…, 1395… (Skin Glow) and 1798�
   return 'pixels loaded: 1357015185691765, 1395209215400304, 1798662434594348 (once each); PageView ×1 each; no event to any other pixel';
 });
 
-await step('U3. Ordering Package 2 (phone): the order is saved in Skyfly in GBP, then the SAME Stripe link opens with the Skyfly reference; Lead and InitiateCheckout once, no Purchase', async () => {
+await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the SAME Stripe link opens with the Skyfly reference; Lead and InitiateCheckout once, no Purchase', async () => {
   const s = await open(devices['iPhone 13']);
   const saved = s.p.waitForResponse((r) => r.url().includes('/api/public/orders') && r.request().method() === 'POST', { timeout: 60000 });
   await s.p.fill('#fn', `TEST ORDER Laros UK ${RUN}`);
   await s.p.fill('#ph', '07700 900123');
   await s.p.fill('#em', `test-${RUN}@example.com`);
   await s.p.fill('#addr', '1 Test Street, London SW1A 1AA (test order, do not ship)');
-  await s.p.selectOption('#pr', { index: 2 });
+  await s.p.selectOption('#pr', { index: 1 });
   // The page's own pixel calls are read continuously (the page leaves for Stripe right after them).
   let calls = [];
   const watch = setInterval(() => { fbqCalls(s.p).then((c) => { if (c.length >= calls.length) calls = c; }, () => {}); }, 100);
@@ -95,12 +94,12 @@ await step('U3. Ordering Package 2 (phone): the order is saved in Skyfly in GBP,
   const res = await saved;
   const body = await res.json();
   ok(res.status() === 201 && body.ok, `order API → HTTP ${res.status()} ${JSON.stringify(body).slice(0, 200)}`);
-  ok(body.currency === 'GBP' && body.total === 120, `recorded as ${body.total} ${body.currency}`);
+  ok(body.currency === 'GBP' && body.total === 75, `recorded as ${body.total} ${body.currency}`);
   order = body;
   for (let i = 0; i < 40 && !s.stripe.length; i += 1) await s.p.waitForTimeout(250);
   ok(s.stripe.length === 1, `Stripe opened ${s.stripe.length} times`);
   const u = new URL(s.stripe[0]);
-  ok(`${u.origin}${u.pathname}` === STRIPE['uk-package-2'], `went to ${u.origin}${u.pathname}`);
+  ok(`${u.origin}${u.pathname}` === STRIPE['uk-package-1'], `went to ${u.origin}${u.pathname}`);
   ok(u.searchParams.get('client_reference_id') === body.reference, `client_reference_id ${u.searchParams.get('client_reference_id')} ≠ ${body.reference}`);
   ok(u.searchParams.get('prefilled_email') === `test-${RUN}@example.com`, 'email not passed to Stripe');
   clearInterval(watch);
@@ -136,12 +135,12 @@ await step('U4. The order is in the Larose Orders dashboard: GBP, page "Laros UK
   const row = p.locator('tr', { hasText: order.reference });
   ok(await row.count() === 1, `${order.reference} not in the GBP orders list`);
   const t = await row.innerText();
-  ok(/£120/.test(t) && /Laros UK Campaign/.test(t) && /TEST ORDER Laros UK/.test(t), `row: ${t.replace(/\s+/g, ' ').slice(0, 200)}`);
+  ok(/£75/.test(t) && /Laros UK Campaign/.test(t) && /TEST ORDER Laros UK/.test(t), `row: ${t.replace(/\s+/g, ' ').slice(0, 200)}`);
   await p.screenshot({ path: path.join(shots, 'larose-uk-orders.png'), fullPage: true });
   await p.click(`a:has-text("${order.reference}")`);
   const detail = await p.locator('main').innerText();
-  ok(/£120/.test(detail) && /\+447700900123/.test(detail) && /1 Test Street, London/.test(detail), 'order page is missing the amount, phone or address');
-  return `business #${laroseId}: ${order.reference} listed under GBP with £120, page "Laros UK Campaign", phone +44…, address`;
+  ok(/£75/.test(detail) && /\+447700900123/.test(detail) && /1 Test Street, London/.test(detail), 'order page is missing the amount, phone or address');
+  return `business #${laroseId}: ${order.reference} listed under GBP with £75, page "Laros UK Campaign", phone +44…, address`;
 });
 
 await step('U5. Another business\'s owner cannot see the UK order or page settings', async () => {
