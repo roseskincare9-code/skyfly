@@ -33,9 +33,27 @@ server, not only in tests or by reading code.
   Paystack, PayPal or bank transfer. The server refuses Stripe/PayPal without a connected gateway, Paystack outside the
   ScaleForge Hub, and bank transfer on pages without transfer settings, so these pages take Payment on Delivery only.
 
-## Larose UK page: UK bank transfer as an EXTRA way to pay for Package 1 (£75) (16 Dec 2026, revised 20 Dec), BUILT AND TESTED, NOT DEPLOYED
+## Larose UK page: UK bank transfer as an EXTRA way to pay for Package 1 (£75) (16 Dec 2026, revised 20 Dec), DEPLOYED AND VERIFIED LIVE
 
-Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and browser); not merged, not deployed, not verified live.
+PR #178 merged with a merge commit (`1843970`, 20 Dec 2026 18:13 UTC) after owner approval; Render deployed it. Status:
+built, tested, merged, deployed, verified live.
+
+- Before merging: the live page matched all 8 update edits exactly once. After deploy: `/healthz` ok, migrations 95
+  applied (latest `097_bank_transfer.sql`), 0 pending; the one-time page update applied (payment choice on the page).
+- Live check (phone, Chromium; every request leaving getskyfly.com stopped: Stripe, WhatsApp, Meta, Google Sheet, fonts;
+  no payment or transfer): 7/7 passed: page HTTP 200 with the Stripe `PAY` object byte-for-byte identical to before the
+  deploy (both links); choice hidden for Package 2, shown for Package 1 with card selected; a TEST ORDER for Package 1 by
+  bank transfer was created (HTTP 201) and the browser went straight to its payment page (£75, Awaiting payment, exact
+  bank details and reference with Copy buttons, no form fields, the instruction and one button); the button opened
+  `wa.me/447594801289` with the order number, name, product, £75 and status; afterwards the order showed "Payment
+  confirmation requested", not paid; Larose Nigeria catalogs (`larosenigeria`, `larose-skincare`) still offer no online
+  payment (Payment on Delivery only).
+- Two TEST ORDERs remain in business #2 (both named "TEST ORDER Live UK Check", Package 1, bank transfer, not paid,
+  excluded from sales figures): the first run's script lost the order number after the button press (a script error,
+  not a site error), so the check was run once more. Not checked live: the owner's dashboard view (needs a sign-in to
+  the Larose business) and the card path end to end (it would create another order; its code and links are unchanged).
+- Paystack credentials, webhooks and Skill Forge payment activation were not touched; the full `sk_live_` key stays as
+  it is until the owner approves replacing it with the restricted key.
 
 - Before: the live page `getskyfly.com/p/larose-uk/` had no bank details; both packages went to Stripe payment links.
 - 20 Dec revision (owner: bank transfer must be an additional option, not a replacement for Stripe): both Stripe links
