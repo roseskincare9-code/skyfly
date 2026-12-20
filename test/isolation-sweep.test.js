@@ -27,7 +27,7 @@ async function signUp(server, { name, email, password = 'correct-horse-battery' 
 }
 const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretVideoPlan', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy',
   'AlphaSecretStore', 'AlphaSecretStoreProduct', 'alphasecretbot', 'AlphaSecretChatName', 'AlphaSecretTelegramText', 'AlphaSecretTask',
-  'AlphaSecretFinanceAccount', 'AlphaSecretPayer', 'AlphaSecretBudgetPlan', 'AlphaSecretBrand', 'AlphaSecretTagline'];
+  'AlphaSecretFinanceAccount', 'AlphaSecretBudgetPlan', 'AlphaSecretBrand', 'AlphaSecretTagline'];
 let admin; let ownerA; let ownerB; let staffA;
 const A = {}; const B = {};
 
@@ -85,9 +85,6 @@ async function seed(ids, business, tag) {
      VALUES ($1, $2, $3, $4, $5, '+2348011112222', '1 Secret Street, Lagos', 'NGN', 500000, $6, 'fp', 'manual') RETURNING id`,
     [business, ids.pageId, `SKY-${tag.toUpperCase()}1`, `tok-${tag}-0123456789`, `${tag} Secretcustomer`, `idem-${tag}-0123456789`]);
   await pool.query("INSERT INTO order_items (order_id, product_id, product_code, product_name, quantity, unit_price_minor, line_total_minor) VALUES ($1, $2, 'c', $3, 1, 500000, 500000)", [ids.orderId, ids.productId, `${tag}SecretProduct`]);
-  // A customer's bank transfer "I have paid" submission, with a receipt.
-  ids.submissionId = await q("INSERT INTO payment_submissions (business_id, order_id, payer_name, order_number, amount_minor, currency, payment_reference, receipt, receipt_type, receipt_name, receipt_size) VALUES ($1, $2, $3, 'X', 500000, 'NGN', $4, '\\x89504e47', 'image/png', 'r.png', 4) RETURNING id",
-    [business, ids.orderId, `${tag}SecretPayer`, `${tag}SecretPayer reference`]);
   ids.eventId = await q("INSERT INTO conversion_events (order_id, provider, pixel_id, event_name, event_id) VALUES ($1, 'meta', '123456', 'Purchase', $2) RETURNING id", [ids.orderId, `ev-${tag}`]);
   ids.pixel = await q("INSERT INTO tracking_pixels (business_id, platform, name, pixel_id) VALUES ($1, 'meta', $2, $3) RETURNING id", [business, `${tag}SecretPixel`, tag === 'Alpha' ? '111111' : '222222']);
   ids.keyId = await q("INSERT INTO api_keys (business_id, name, key_hash, key_prefix) VALUES ($1, $2, $3, 'sk_x') RETURNING id", [business, `${tag}SecretKey`, `hash-${tag}`]);

@@ -1,11 +1,12 @@
 // Browser test (local Skyfly, Chromium) of the Larose UK page's £75 bank transfer checkout on a phone and on a
 // desktop, through the real start-up path: Skyfly installs the shipped page into business #2 "larose-nigeria" and
 // applies the shipped one-time update (UK bank transfer as an EXTRA option for Package 1). Then, per device: Package 1
-// with the default choice (card) → its Stripe link as before; Package 1 with "UK bank transfer" chosen → the payment
-// instructions page (exact bank details, Copy buttons that really copy, offer, methods, AWAITING PAYMENT) → "I HAVE
-// PAID" with a reference and a receipt → still AWAITING PAYMENT. Package 2 still goes to its Stripe link (stopped
-// before Stripe). Finally the owner reviews in the dashboard: one submission rejected (order stays unpaid), one
-// confirmed after ticking "the money has arrived" (order Paid; the customer's page shows PAID).
+// with the default choice (card) → its Stripe link as before; Package 1 with "UK bank transfer" chosen → the payment page
+// (order number, product, £75, exact bank details and payment reference with Copy buttons that really copy, nothing to
+// type) → "I HAVE PAID — CONFIRM MY ORDER" → WhatsApp (stopped before leaving) with the order's details; the order is
+// "Payment confirmation requested", never paid, and pressing again creates nothing new. Package 2 still goes to its
+// Stripe link (stopped before Stripe). Finally the owner reviews in the dashboard: one order marked Payment failed (not
+// paid), one Payment verified after ticking "the money has arrived" (the customer's page shows Payment verified).
 //   node --env-file=.env.test test/e2e/bank-transfer.e2e.js        Screenshots: test/e2e/screenshots/bank-transfer/
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -26,7 +27,6 @@ const BANK = [
   ['Account number', '57227272'], ['IBAN', 'GB88CITI18500857227272'], ['BIC/SWIFT', 'CITIGB2L'],
   ['Bank address', 'Canada Square, Canary Wharf, London, E14 5LB, United Kingdom'],
 ];
-const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a40000000049454e44ae426082', 'hex');
 const P1 = 'Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75';
 const P2 = 'Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120';
 
@@ -64,12 +64,14 @@ const placed = {};
 
 async function device(name, options) {
   const ctx = await browser.newContext({ ...options, permissions: ['clipboard-read', 'clipboard-write'] });
-  const stripe = [];
+  const stripe = []; const wa = [];
   // Nothing leaves this machine: Stripe is recorded and stopped; fonts, Meta and the Google Sheet are blocked.
   await ctx.route(/^https?:\/\/(?!localhost)/, (route) => {
     if (/buy\.stripe\.com/.test(route.request().url())) stripe.push(route.request().url());
     return route.abort();
   });
+  // WhatsApp: recorded (and stopped by the route above) whichever way the browser gets there, redirects included.
+  ctx.on('request', (r) => { if (/^https:\/\/wa\.me\//.test(r.url())) wa.push(r.url()); });
   const p = await ctx.newPage();
   const fill = async (pkg) => {
     await p.goto(`${SKYFLY}/p/larose-uk/`, { waitUntil: 'load' });
@@ -123,51 +125,67 @@ async function device(name, options) {
     return ref;
   });
 
-  await step(`${name}: the page shows the exact bank details, each with a Copy button, the offer and AWAITING PAYMENT`, async () => {
+  await step(`${name}: the payment page shows order number, product, GBP amount, exact bank details with Copy buttons, payment reference; no form fields`, async () => {
+    assert.equal((await p.textContent('#bt-ref')).trim(), placed[name].ref);
+    assert.equal((await p.textContent('[data-product]')).trim(), '1KG Halfcast Super Fort Herbal Soap');
+    assert.equal((await p.textContent('[data-offer="gift"]')).trim(), 'FREE GIFT: ONE Glow Oil');
+    assert.equal((await p.textContent('#bt-amount')).trim(), '£75');
+    assert.equal((await p.textContent('[data-status]')).trim(), 'Awaiting payment');
     for (const [label, value] of BANK) {
       const row = p.locator(`[data-detail="${label}"]`);
       assert.equal((await row.locator('.v').textContent()).trim(), value, label);
       assert.ok(await row.locator('button.copy').isVisible(), `${label}: Copy button visible`);
     }
-    assert.equal(await p.locator('[data-status="awaiting"]').textContent(), 'AWAITING PAYMENT');
-    assert.equal((await p.textContent('[data-offer="title"]')).trim(), '1KG Halfcast Super Fort Herbal Soap');
-    assert.equal((await p.textContent('[data-offer="price"]')).trim(), 'Price: £75');
-    assert.equal((await p.textContent('[data-offer="gift"]')).trim(), 'FREE GIFT: ONE Glow Oil');
-    assert.equal((await p.textContent('#bt-amount')).trim(), '£75');
-    assert.deepEqual(await p.locator('[data-method]').evaluateAll((els) => els.map((e) => [e.querySelector('strong').textContent, e.dataset.method])),
-      [['GBP local bank transfer', 'available'], ['International bank transfer', 'unconfirmed'], ['International money transfer', 'unconfirmed']]);
+    assert.equal((await p.textContent('#bt-payref')).trim(), placed[name].ref);
+    assert.deepEqual(await p.locator('[data-method]').evaluateAll((els) => els.map((e) => [e.querySelector('strong').textContent, e.dataset.method])), [['GBP local bank transfer', 'available']]);
+    // Nothing to type: the old name / order number / amount / reference / receipt fields and "How to pay" are gone.
+    assert.equal(await p.locator('input:not([type=hidden]), textarea, select').count(), 0);
+    assert.ok(!(await p.textContent('body')).includes('How to pay'));
+    assert.equal((await p.textContent('[data-instruction]')).trim(), "Complete your bank transfer using the payment details above. Once you've made payment, click the button below to confirm your order with our team.");
+    assert.equal(await p.locator('button[type=submit]').count(), 1);
+    assert.equal((await p.textContent('#confirm-btn')).trim(), 'I HAVE PAID — CONFIRM MY ORDER');
+    assert.ok(await p.locator('#confirm-btn').isVisible());
     // Nothing overflows the screen sideways.
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scrolling');
-    await p.screenshot({ path: path.join(shots, `${name.toLowerCase()}-1-payment-instructions.png`), fullPage: true });
+    await p.screenshot({ path: path.join(shots, `${name.toLowerCase()}-1-payment-page.png`), fullPage: true });
   });
 
-  await step(`${name}: Copy really copies (sort code, account number, IBAN)`, async () => {
-    for (const label of ['Sort code', 'Account number', 'IBAN']) {
+  await step(`${name}: Copy really copies (sort code, account number, IBAN, payment reference)`, async () => {
+    for (const [label, want] of [['Sort code', '18-50-08'], ['Account number', '57227272'], ['IBAN', 'GB88CITI18500857227272'], ['Payment reference', placed[name].ref]]) {
       const btn = p.locator(`[data-detail="${label}"] button.copy`);
       await btn.click();
       await p.waitForFunction((b) => b.textContent === 'Copied ✓', await btn.elementHandle(), { timeout: 3000 });
-      assert.equal(await p.evaluate(() => navigator.clipboard.readText()), BANK.find(([l]) => l === label)[1]);
+      assert.equal(await p.evaluate(() => navigator.clipboard.readText()), want, label);
     }
   });
 
-  await step(`${name}: "I HAVE PAID" with an empty form sends nothing; with the details and a receipt it is recorded, order still AWAITING PAYMENT`, async () => {
-    await p.fill('#amount', '');
-    await p.click('#paid-form button[type=submit]');
-    assert.ok(p.url().includes('?t='), 'stayed on the page (the browser asks for the missing fields)');
-    assert.equal((await pool.query('SELECT count(*)::int AS n FROM payment_submissions s JOIN orders o ON o.id = s.order_id WHERE o.reference = $1', [placed[name].ref])).rows[0].n, 0);
-    await p.fill('#amount', '75.00');
-    await p.fill('#payment_reference', `TEST-REF-${name.toUpperCase()}`);
-    await p.setInputFiles('#receipt', { name: 'receipt.png', mimeType: 'image/png', buffer: PNG });
-    await Promise.all([p.waitForURL(/sent=1/), p.click('#paid-form button[type=submit]')]);
-    assert.ok(await p.locator('[data-submitted]').isVisible());
-    assert.equal(await p.locator('[data-status="awaiting"]').textContent(), 'AWAITING PAYMENT');
-    const { rows: [s] } = await pool.query('SELECT s.payment_reference, s.amount_minor, s.receipt_type, s.status FROM payment_submissions s JOIN orders o ON o.id = s.order_id WHERE o.reference = $1', [placed[name].ref]);
-    assert.deepEqual([s.payment_reference, Number(s.amount_minor), s.receipt_type, s.status], [`TEST-REF-${name.toUpperCase()}`, 7500, 'image/png', 'submitted']);
-    assert.equal((await orderRow(placed[name].ref)).payment_status, 'unpaid');
-    await p.screenshot({ path: path.join(shots, `${name.toLowerCase()}-2-after-i-have-paid.png`), fullPage: true });
-    // The WhatsApp confirmation stays available, to the UK number, with the order number.
-    const wa = await p.getAttribute('a.wa', 'href');
-    assert.ok(wa.startsWith('https://wa.me/447594801289?text=') && decodeURIComponent(wa).includes(placed[name].ref), wa);
+  await step(`${name}: "I HAVE PAID — CONFIRM MY ORDER" opens WhatsApp (UK number) with the order details; the order is "Payment confirmation requested", NOT paid`, async () => {
+    const { rows: [{ n: ordersBefore }] } = await pool.query('SELECT count(*)::int AS n FROM orders');
+    await p.click('#confirm-btn');
+    for (let i = 0; i < 50 && !wa.length; i += 1) await sleep(200);
+    await sleep(1500); // let the (stopped) WhatsApp navigation settle before going back
+    assert.equal(wa.length, 1, 'WhatsApp opened once');
+    const u = new URL(wa[0]);
+    assert.equal(`${u.origin}${u.pathname}`, 'https://wa.me/447594801289');
+    const text = u.searchParams.get('text');
+    for (const line of ['Hello Larose Skincare. I have completed my payment and would like you to confirm my order.', `Order number: ${placed[name].ref}`,
+      `Name: TEST ORDER ${name} Customer`, 'Product: UK Package 1 – The Starter Glow (1kg Soap + Free Glow Oil)', 'Amount: £75', 'Please confirm receipt of my payment. Thank you.']) assert.ok(text.includes(line), line);
+    const { rows: [o] } = await pool.query('SELECT payment_status, payment_confirmation_requested_at AS at, payment_confirmation_requests AS n FROM orders WHERE reference = $1', [placed[name].ref]);
+    assert.deepEqual([o.payment_status, o.n, Boolean(o.at)], ['pending', 1, true]);
+    // Back on the payment page: the new status; pressing again creates no new order.
+    await p.goto(placed[name].url, { waitUntil: 'load' });
+    assert.equal((await p.textContent('[data-status]')).trim(), 'Payment confirmation requested');
+    assert.ok(await p.locator('[data-requested]').isVisible());
+    await p.screenshot({ path: path.join(shots, `${name.toLowerCase()}-2-confirmation-requested.png`), fullPage: true });
+    wa.length = 0;
+    await p.click('#confirm-btn');
+    for (let i = 0; i < 50 && !wa.length; i += 1) await sleep(200);
+    await sleep(1500);
+    assert.equal(wa.length, 1);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, ordersBefore, 'no new order');
+    assert.equal((await orderRow(placed[name].ref)).payment_status, 'pending');
+    await p.goto(placed[name].url, { waitUntil: 'load' });
+    return text.split('\n').filter(Boolean).join(' | ');
   });
 
   await step(`${name}: Package 2 (£120) is unchanged: saved in Skyfly, then its Stripe payment link with the order reference`, async () => {
@@ -194,7 +212,7 @@ try {
   await device('Phone', devices['iPhone 13']);
   await device('Desktop', { viewport: { width: 1280, height: 900 } });
 
-  await step('owner: the order list shows the payment submissions waiting for verification', async () => {
+  await step('owner: the order list shows the payment confirmation requests; "Payment failed" keeps an order unpaid; "Payment verified" needs the tick', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const p = await ctx.newPage();
     await p.goto(`${SKYFLY}/login`);
@@ -202,42 +220,48 @@ try {
     await p.fill('#password', 'correct-horse-battery');
     await Promise.all([p.waitForLoadState('load'), p.click('main button[type=submit]')]);
     await p.goto(`${SKYFLY}/businesses/2/orders`);
-    assert.match(await p.textContent('[data-transfers-banner]'), /2 bank transfers waiting for verification/);
+    assert.match(await p.textContent('[data-transfers-banner]'), /2 bank transfers: payment confirmation requested/);
     assert.equal(await p.locator('[data-transfer-badge]').count(), 2);
     await p.screenshot({ path: path.join(shots, 'owner-1-orders-list.png'), fullPage: true });
 
-    // Reject the phone order's submission: the order stays unpaid.
+    // The phone order: everything needed to find it, then "Payment failed".
     const phone = await orderRow(placed.Phone.ref);
     await p.goto(`${SKYFLY}/businesses/2/orders/${phone.id}`);
-    assert.match(await p.textContent('[data-transfers]'), /TEST-REF-PHONE/);
-    await p.screenshot({ path: path.join(shots, 'owner-2-order-submission.png'), fullPage: true });
-    await p.fill('[data-reject-form] input[name=note]', 'TEST: not in the account');
-    await Promise.all([p.waitForURL(/transfer=rejected/), p.click('[data-reject-form] button[type=submit]')]);
-    assert.equal((await orderRow(placed.Phone.ref)).payment_status, 'unpaid');
+    const card = await p.textContent('[data-transfer-payment]');
+    assert.match(card, /Payment confirmation requested/);
+    assert.ok(card.includes(placed.Phone.ref) && card.includes('£75'));
+    assert.match(await p.textContent('[data-requested-at]'), /pressed 2 times/);
+    const main = await p.textContent('main');
+    assert.ok(main.includes('TEST ORDER Phone Customer') && main.includes('1 Test Street, London SW1A 1AA') && main.includes('UK Package 1'), 'customer, address and product shown');
+    await p.screenshot({ path: path.join(shots, 'owner-2-order-requested.png'), fullPage: true });
+    await p.fill('[data-fail-form] input[name=note]', 'TEST: not in the account');
+    await Promise.all([p.waitForURL(/transfer=failed/), p.click('[data-fail-form] button[type=submit]')]);
+    assert.equal((await orderRow(placed.Phone.ref)).payment_status, 'failed');
 
-    // Confirm the desktop order's submission: the tick is required first.
+    // The desktop order: the tick is required first, then "Payment verified".
     const desk = await orderRow(placed.Desktop.ref);
     await p.goto(`${SKYFLY}/businesses/2/orders/${desk.id}`);
-    await p.click('[data-confirm-form] button[type=submit]');
-    assert.ok(!p.url().includes('transfer=confirmed'), 'not confirmed without the tick');
-    assert.equal((await orderRow(placed.Desktop.ref)).payment_status, 'unpaid');
-    await p.check('[data-confirm-form] input[name=checked]');
-    await Promise.all([p.waitForURL(/transfer=confirmed/), p.click('[data-confirm-form] button[type=submit]')]);
+    await p.click('[data-verify-form] button[type=submit]');
+    assert.ok(!p.url().includes('transfer=verified'), 'not verified without the tick');
+    assert.equal((await orderRow(placed.Desktop.ref)).payment_status, 'pending');
+    await p.check('[data-verify-form] input[name=checked]');
+    await Promise.all([p.waitForURL(/transfer=verified/), p.click('[data-verify-form] button[type=submit]')]);
     assert.equal((await orderRow(placed.Desktop.ref)).payment_status, 'paid');
-    await p.screenshot({ path: path.join(shots, 'owner-3-confirmed.png'), fullPage: true });
+    await p.screenshot({ path: path.join(shots, 'owner-3-verified.png'), fullPage: true });
     await ctx.close();
   });
 
-  await step('customer pages after review: confirmed order shows PAID; rejected one still AWAITING PAYMENT with a clear message', async () => {
+  await step('customer pages after review: verified order shows "Payment verified" (no button); failed one shows "Payment failed" and the button again', async () => {
     const ctx = await browser.newContext(devices['iPhone 13']);
     const p = await ctx.newPage();
     await p.goto(placed.Desktop.url);
-    assert.equal(await p.locator('[data-status="paid"]').textContent(), 'PAID');
-    assert.equal(await p.locator('#paid-form').count(), 0);
+    assert.equal((await p.textContent('[data-status]')).trim(), 'Payment verified');
+    assert.equal(await p.locator('#confirm-btn').count(), 0);
     await p.goto(placed.Phone.url);
-    assert.equal(await p.locator('[data-status="awaiting"]').textContent(), 'AWAITING PAYMENT');
-    assert.match(await p.textContent('#status'), /could not find your transfer/);
-    await p.screenshot({ path: path.join(shots, 'phone-3-after-rejection.png'), fullPage: true });
+    assert.equal((await p.textContent('[data-status]')).trim(), 'Payment failed');
+    assert.ok(await p.locator('[data-failed]').isVisible());
+    assert.ok(await p.locator('#confirm-btn').isVisible());
+    await p.screenshot({ path: path.join(shots, 'phone-3-after-payment-failed.png'), fullPage: true });
     await ctx.close();
   });
 } finally {

@@ -14,8 +14,8 @@ import { subscriptionState } from '../services/tenancy.js';
 import { browserConfig, markBrowserSeen } from '../services/pixels.js';
 import { confirmVerification } from '../services/orderNotifications.js';
 import { validateCheckoutInput, saveCheckout, resumeCheckout, linkOrder } from '../services/checkouts.js';
-import multer from 'multer';
-import { parseConfig as parseTransferConfig, submitPayment, TransferError, RECEIPT_MAX_BYTES } from '../services/bankTransfer.js';
+import { TRANSFER_PAYMENT_LABELS } from '../lib/statuses.js';
+import { parseConfig as parseTransferConfig, requestConfirmation, confirmationText, TransferError } from '../services/bankTransfer.js';
 
 // Used when a business has no WhatsApp number in Settings.
 export const DEFAULT_WHATSAPP = '+2349049206695';
@@ -343,7 +343,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
   router.get('/o/:reference', asyncHandler(async (req, res) => {
     const { rows } = await pool.query(
       `SELECT o.id, o.reference, o.access_token, o.customer_name, o.phone, o.state, o.address, o.currency, o.delivery_fee_minor,
-              o.total_minor, o.created_at, o.payment_method, o.payment_status, b.name AS business_name, b.whatsapp_number, b.slug AS business_slug,
+              o.total_minor, o.created_at, o.payment_method, o.payment_status, o.payment_confirmation_requested_at, b.name AS business_name, b.whatsapp_number, b.slug AS business_slug,
               lp.bank_transfer, coalesce(lp.digital, false) AS digital, lp.slug AS page_slug
          FROM orders o JOIN businesses b ON b.id = o.business_id LEFT JOIN landing_pages lp ON lp.id = o.landing_page_id AND lp.business_id = o.business_id
         WHERE o.reference = $1`,
@@ -367,7 +367,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
 
     res.set('Cache-Control', 'no-store');
     res.set('Referrer-Policy', 'no-referrer');
-    if (order.payment_method === 'bank_transfer') return renderTransfer(res, order, { number, sent: req.query.sent === '1' });
+    if (order.payment_method === 'bank_transfer') return renderTransfer(res, order, { number });
     // Training (digital) orders paid with Paystack: the thank-you page only once Skyfly has verified the payment
     // with Paystack (status Paid). Before that the customer sees the payment's state, never an order confirmation.
     if (order.digital && order.payment_method === 'paystack' && !['paid', 'refunded'].includes(order.payment_status)) {
@@ -397,39 +397,43 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
     });
   }));
 
-  // Bank transfer orders: the payment instructions page (receiving details, the offer, the methods offered, the
-  // order's status) and the customer's "I have paid" form. The form only records what the customer says; the order
-  // stays AWAITING PAYMENT until someone in the business confirms in Skyfly that the money arrived.
-  async function renderTransfer(res, order, { number, sent = false, fields = null, values = null, error = null, status = 200 }) {
+  // Bank transfer orders: the payment instructions page (order, amount, receiving details, payment reference,
+  // the methods genuinely available) with ONE button, "I HAVE PAID — CONFIRM MY ORDER". Nothing to type: the
+  // order already holds the customer's details. The order stays unpaid until someone in the business verifies
+  // in Skyfly that the money arrived.
+  async function transferContext(order, number) {
     const transfer = parseTransferConfig(order.bank_transfer);
     const { rows: items } = await pool.query(
       'SELECT product_code, product_name, quantity, line_total_minor, is_upsell FROM order_items WHERE order_id = $1 ORDER BY id', [order.id]);
+    const wa = transfer?.whatsapp || (number ? whatsappDigits(number) : null);
+    const brand = transfer?.brand || order.business_name;
+    return { transfer, items, wa, brand };
+  }
+  async function renderTransfer(res, order, { number, error = null, status = 200 }) {
+    const { transfer, items, wa, brand } = await transferContext(order, number);
     // The page's offer text for the package ordered (e.g. the free gift), when the page names one.
     const offer = transfer ? items.map((i) => transfer.offers[i.product_code]).find((o) => o?.title) ?? null : null;
-    const { rows: submissions } = await pool.query(
-      'SELECT status, created_at FROM payment_submissions WHERE order_id = $1 ORDER BY id DESC LIMIT 5', [order.id]);
-    const wa = transfer?.whatsapp || (number ? whatsappDigits(number) : null);
-    const waText = `Hi ${order.business_name}! I have paid for order ${order.reference} by bank transfer. Please confirm my payment and delivery. Thank you!`;
+    const help = `Hello ${brand}. I have a question about paying for order ${order.reference}.`;
+    // This page's one form hands over to WhatsApp (the button's answer redirects there): allowed for this page only.
+    const csp = res.get('Content-Security-Policy');
+    if (csp) res.set('Content-Security-Policy', csp.replace("form-action 'self'", "form-action 'self' https://wa.me https://api.whatsapp.com"));
     res.status(status).render('bank-transfer', {
-      order, items, offer, transfer, submissions, sent, fields: fields ?? {}, values: values ?? {}, error,
+      order, items, offer, transfer, error, brand, TRANSFER_PAYMENT_LABELS,
       firstName: order.customer_name.split(' ')[0],
-      waUrl: wa ? `https://wa.me/${wa}?text=${encodeURIComponent(waText)}` : null,
-      receiptMaxMb: RECEIPT_MAX_BYTES / 1024 / 1024,
+      product: items.filter((i) => !i.is_upsell).map((i) => i.product_name).join(', ') || items.map((i) => i.product_name).join(', '),
+      hasWhatsapp: Boolean(wa),
+      helpUrl: wa ? `https://wa.me/${wa}?text=${encodeURIComponent(help)}` : null,
     });
   }
   const transferLimit = rateLimit({
     windowMs: 15 * 60 * 1000, limit: 20, keyGenerator: (req) => ipKeyGenerator(req.ip), standardHeaders: 'draft-7', legacyHeaders: false,
     handler: (req, res) => res.status(429).render('error', { message: 'Too many attempts. Please wait a few minutes and try again, or message us on WhatsApp.' }),
   });
-  const receiptUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: RECEIPT_MAX_BYTES, files: 1, fields: 10, fieldSize: 2000 } }).single('receipt');
-  router.post('/o/:reference/payment', transferLimit, (req, res, next) => receiptUpload(req, res, (err) => {
-    if (!err) return next();
-    req.uploadError = err.code === 'LIMIT_FILE_SIZE' ? 'The receipt must be 5 MB or smaller.' : 'The receipt could not be uploaded. Please try another file, or send the form without it.';
-    req.body = req.body ?? {};
-    return next();
-  }), asyncHandler(async (req, res) => {
+  // "I HAVE PAID — CONFIRM MY ORDER": records the request on this order (never a new order; pressing again only
+  // counts it), then opens WhatsApp with the order's details. It never marks the order paid.
+  router.post('/o/:reference/confirm-payment', transferLimit, express.urlencoded({ extended: false, limit: '1kb' }), asyncHandler(async (req, res) => {
     const { rows: [order] } = await pool.query(
-      `SELECT o.id, o.business_id, o.reference, o.access_token, o.customer_name, o.currency, o.delivery_fee_minor, o.total_minor, o.created_at,
+      `SELECT o.id, o.business_id, o.reference, o.access_token, o.customer_name, o.currency, o.total_minor,
               o.payment_method, o.payment_status, b.name AS business_name, b.whatsapp_number, b.slug AS business_slug, lp.bank_transfer
          FROM orders o JOIN businesses b ON b.id = o.business_id LEFT JOIN landing_pages lp ON lp.id = o.landing_page_id AND lp.business_id = o.business_id
         WHERE o.reference = $1`, [String(req.params.reference).toUpperCase()]);
@@ -439,16 +443,15 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
     res.set('Cache-Control', 'no-store');
     res.set('Referrer-Policy', 'no-referrer');
     const number = order.whatsapp_number || (order.business_slug === 'larose-nigeria' ? DEFAULT_WHATSAPP : null);
-    const values = { payer_name: req.body.payer_name, order_number: req.body.order_number, amount: req.body.amount, payment_reference: req.body.payment_reference };
-    if (req.uploadError) return renderTransfer(res, order, { number, fields: { receipt: req.uploadError }, values, status: 400 });
     try {
-      const r = await submitPayment(pool, order, req.body, req.file ?? null);
-      if (!r.ok) return renderTransfer(res, order, { number, fields: r.fields, values, status: 400 });
+      await requestConfirmation(pool, order.id);
     } catch (err) {
-      if (err instanceof TransferError) return renderTransfer(res, order, { number, error: err.message, values, status: err.status });
+      if (err instanceof TransferError) return renderTransfer(res, order, { number, error: err.message, status: err.status });
       throw err;
     }
-    res.redirect(303, `/o/${order.reference}?t=${order.access_token}&sent=1#status`);
+    const { items, wa, brand } = await transferContext(order, number);
+    if (!wa) return res.redirect(303, `/o/${order.reference}?t=${order.access_token}#status`);
+    res.redirect(303, `https://wa.me/${wa}?text=${encodeURIComponent(confirmationText({ brand, order, items }))}`);
   }));
 
   // Unsubscribe from a business's emails. The link's token identifies the contact. Opening the

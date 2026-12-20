@@ -11,7 +11,7 @@ import { requeue, countOrderRows } from '../services/sheets.js';
 import { notificationFor, retryOrderNotification } from '../services/orderNotifications.js';
 import { cancelIneligible } from '../services/emailAutomation.js';
 import { whatsappDigits } from '../lib/phone.js';
-import { submissionsFor, openSubmissionCount, receiptFor, reviewSubmission, TransferError } from '../services/bankTransfer.js';
+import { requestedCount, reviewTransfer, TransferError } from '../services/bankTransfer.js';
 
 const PAGE_SIZE = 50;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,7 +31,7 @@ function orderFilters(businessId, query) {
     to: DATE_RE.test(String(query.to ?? '')) ? query.to : '',
     sheet: ['pending', 'synced', 'failed', 'skipped'].includes(query.sheet) ? query.sheet : '',
     currency: /^[A-Z]{3}$/.test(String(query.currency ?? '')) ? String(query.currency) : '',
-    transfer: query.transfer === 'submitted' ? 'submitted' : '',
+    transfer: query.transfer === 'requested' ? 'requested' : '',
     product: /^[a-z0-9][a-z0-9-]{0,49}$/.test(String(query.product ?? '')) ? String(query.product) : '',
   };
   if (filters.q) {
@@ -52,8 +52,8 @@ function orderFilters(businessId, query) {
   if (filters.sheet) { params.push(filters.sheet); where.push(`o.sheet_sync_status = $${params.length}`); }
   if (filters.page) { params.push(filters.page); where.push(`o.landing_page_id = $${params.length}`); }
   if (filters.currency) { params.push(filters.currency); where.push(`o.currency = $${params.length}`); }
-  // Bank transfers a customer says they paid, waiting for someone to check the account.
-  if (filters.transfer) where.push("EXISTS (SELECT 1 FROM payment_submissions ps WHERE ps.order_id = o.id AND ps.business_id = o.business_id AND ps.status = 'submitted')");
+  // Bank transfers the customer says they paid ("Payment confirmation requested"), waiting for someone to check the account.
+  if (filters.transfer) where.push("o.payment_method = 'bank_transfer' AND o.payment_status = 'pending'");
   // Orders containing this product / training (by its code, within this business's own order lines).
   if (filters.product) { params.push(filters.product); where.push(`EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_code = $${params.length})`); }
   if (filters.from) { params.push(filters.from); where.push(`o.created_at >= ($${params.length}::date)::timestamp AT TIME ZONE 'Africa/Lagos'`); }
@@ -72,7 +72,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
         `SELECT o.id, o.reference, o.customer_name, o.address, o.phone, o.email, o.state, o.status, o.payment_status, o.source,
                 o.total_minor, o.currency, o.created_at, o.utm_campaign, o.is_test, o.payment_method,
                 lp.name AS landing_page_name,
-                (SELECT count(*)::int FROM payment_submissions ps WHERE ps.order_id = o.id AND ps.business_id = o.business_id AND ps.status = 'submitted') AS transfers_to_verify,
+                o.payment_confirmation_requested_at,
                 (SELECT m.status FROM email_messages m WHERE m.order_id = o.id AND m.kind = 'order_notification') AS notify_status,
                 (SELECT string_agg(CASE WHEN i.is_upsell THEN 'Add-on: ' ELSE '' END || i.product_name || ' × ' || i.quantity, ', ' ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id) AS items
            FROM orders o LEFT JOIN landing_pages lp ON lp.id = o.landing_page_id
@@ -83,7 +83,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       pool.query('SELECT id, name FROM landing_pages WHERE business_id = $1 ORDER BY name', [req.business.id]),
       pool.query('SELECT DISTINCT currency FROM orders WHERE business_id = $1 ORDER BY currency', [req.business.id]),
       pool.query('SELECT code, name FROM products WHERE business_id = $1 ORDER BY sort_order, id', [req.business.id]),
-      openSubmissionCount(pool, req.business.id),
+      requestedCount(pool, req.business.id),
     ]);
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
     res.render('orders', {
@@ -222,7 +222,7 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
   router.get('/:orderId', asyncHandler(async (req, res) => {
     const order = await loadOrder(req);
     if (!order) return res.status(404).render('error', { message: 'Order not found.' });
-    const [items, conversions, history, notification, payments, enrolments, transfers] = await Promise.all([
+    const [items, conversions, history, notification, payments, enrolments] = await Promise.all([
       pool.query('SELECT * FROM order_items WHERE order_id = $1 ORDER BY id', [order.id]),
       pool.query('SELECT * FROM conversion_events WHERE order_id = $1 ORDER BY id', [order.id]).then((r) => r.rows),
       pool.query(
@@ -233,15 +233,13 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
       notificationFor(pool, order.id),
       pool.query('SELECT * FROM payment_transactions WHERE order_id = $1 AND business_id = $2 ORDER BY id', [order.id, req.business.id]).then((r) => r.rows),
       pool.query('SELECT product_name, status, granted_at, revoked_at, revoked_reason FROM enrolments WHERE order_id = $1 AND business_id = $2 ORDER BY id', [order.id, req.business.id]).then((r) => r.rows),
-      submissionsFor(pool, req.business.id, order.id),
     ]);
     const waText = `Hello ${order.customer_name.split(' ')[0]}, this is ${req.business.name} about your order ${order.reference}.`;
     res.render('order', {
       order,
       payments,
       enrolments,
-      transfers,
-      transferNotice: typeof req.query.transfer === 'string' ? { confirmed: 'Payment confirmed: the order is now Paid.', rejected: 'Submission rejected: the order stays unpaid.' }[req.query.transfer] ?? null : null,
+      transferNotice: typeof req.query.transfer === 'string' ? { verified: 'Payment verified: the order is now Paid.', failed: 'Marked Payment failed: the order is not paid.' }[req.query.transfer] ?? null : null,
       PAYMENT_METHOD_LABELS,
       items: items.rows,
       history: history.rows,
@@ -326,34 +324,22 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
     res.redirect(`${res.locals.base}/orders/${order.id}?saved=1`);
   }));
 
-  // Bank transfer: a customer's "I have paid" submission, its receipt, and the reviewer's decision.
-  router.get('/:orderId/transfers/:submissionId/receipt', asyncHandler(async (req, res) => {
+  // Bank transfer: the owner's or manager's decision after checking the receiving account (never automatic).
+  router.post('/:orderId/transfer/:decision(verify|fail)', asyncHandler(async (req, res) => {
     const order = await loadOrder(req);
-    if (!order || !/^\d+$/.test(req.params.submissionId)) return res.status(404).render('error', { message: 'Receipt not found.' });
-    const r = await receiptFor(pool, req.business.id, order.id, req.params.submissionId);
-    if (!r) return res.status(404).render('error', { message: 'Receipt not found.' });
-    await audit(pool, req, { action: 'payment.transfer_receipt_viewed', businessId: req.business.id, entityType: 'order', entityId: order.reference, details: { submission: req.params.submissionId } });
-    res.set('Cache-Control', 'no-store, private');
-    res.set('X-Content-Type-Options', 'nosniff');
-    res.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
-    res.set('Content-Disposition', `${r.receipt_type === 'application/pdf' ? 'attachment' : 'inline'}; filename="receipt-${order.reference}-${req.params.submissionId}.${{ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' }[r.receipt_type] ?? 'bin'}"`);
-    res.type(r.receipt_type).send(r.receipt);
-  }));
-  router.post('/:orderId/transfers/:submissionId/:decision(confirm|reject)', asyncHandler(async (req, res) => {
-    const order = await loadOrder(req);
-    if (!order || !/^\d+$/.test(req.params.submissionId)) return res.status(404).render('error', { message: 'Order not found.' });
-    if (!res.locals.can('verify_payments')) return res.status(403).render('error', { message: 'Only the business owner or a manager can confirm or reject a payment.' });
-    if (req.params.decision === 'confirm' && req.body.checked !== 'yes') {
-      return res.status(400).render('error', { message: 'Tick "I have checked the account and the money has arrived" to confirm a payment.' });
+    if (!order) return res.status(404).render('error', { message: 'Order not found.' });
+    if (!res.locals.can('verify_payments')) return res.status(403).render('error', { message: 'Only the business owner or a manager can verify a bank transfer.' });
+    if (req.params.decision === 'verify' && req.body.checked !== 'yes') {
+      return res.status(400).render('error', { message: 'Tick "I have checked the account and the money has arrived" to verify a payment.' });
     }
     try {
-      const r = await reviewSubmission(pool, req, { orderId: order.id, submissionId: Number(req.params.submissionId), decision: req.params.decision, note: req.body.note });
+      const r = await reviewTransfer(pool, req, { orderId: order.id, decision: req.params.decision, note: req.body.note });
       if (r.paid && onPaid) await onPaid(order.id, req);
     } catch (err) {
       if (err instanceof TransferError) return res.status(err.status).render('error', { message: err.message });
       throw err;
     }
-    res.redirect(`${res.locals.base}/orders/${order.id}?transfer=${req.params.decision === 'confirm' ? 'confirmed' : 'rejected'}`);
+    res.redirect(`${res.locals.base}/orders/${order.id}?transfer=${req.params.decision === 'verify' ? 'verified' : 'failed'}`);
   }));
 
   // Online payments: ask the gateway again (server-to-server), or refund a completed payment.

@@ -1,7 +1,7 @@
 // Larose UK page, Package 1 (£75) can also be paid by UK bank transfer (an extra option next to Stripe) (Payoneer GBP receiving account in Citibank's name):
 // the shipped one-time page update, the order saved as AWAITING PAYMENT, the customer's payment instructions page
-// with the exact bank details, the "I HAVE PAID" form (which never marks anything paid), and the review in the
-// dashboard (only an owner or manager confirms money; staff cannot; another business sees nothing).
+// with the exact bank details, the one "I HAVE PAID — CONFIRM MY ORDER" button (WhatsApp hand-over; never marks anything
+// paid), and the review in the dashboard (only an owner or manager verifies money; staff cannot; another business sees nothing).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, writeFileSync, readFileSync } from 'node:fs';
@@ -21,7 +21,6 @@ const BANK = [
   ['Account number', '57227272'], ['IBAN', 'GB88CITI18500857227272'], ['BIC/SWIFT', 'CITIGB2L'],
   ['Bank address', 'Canada Square, Canary Wharf, London, E14 5LB, United Kingdom'],
 ];
-const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a40000000049454e44ae426082', 'hex');
 let larose; let other; let pageId; let dir; let base;
 const agents = {};
 
@@ -151,135 +150,144 @@ test('Package 1 by bank transfer is saved as AWAITING PAYMENT (unpaid) with a pr
   assert.equal(s.body.paymentMethod, 'cod');
 });
 
-test('the payment instructions page: exact bank details with a Copy button each, the offer, honest methods, AWAITING PAYMENT; private link only', async () => {
+test('the payment page: order number, product, GBP amount, exact bank details with Copy buttons, payment reference, only available methods; NO form fields; private link only', async () => {
   const r = await order('uk-bt-0000000000001', 'uk-package-1');
   const res = await request(app).get(pathOf(r.body.confirmationUrl)).expect(200);
   assert.equal(res.headers['cache-control'], 'no-store');
+  assert.match(res.text, new RegExp(`id="bt-ref">${r.body.reference}<`));
+  assert.match(res.text, /data-product>1KG Halfcast Super Fort Herbal Soap</);
+  assert.match(res.text, /data-offer="gift">FREE GIFT: ONE Glow Oil/);
+  assert.match(res.text, /id="bt-amount">£75</);
   for (const [label, value] of BANK) {
     assert.ok(res.text.includes(`data-detail="${label}"`), label);
     assert.ok(res.text.includes(`>${value.replace(/&/g, '&amp;')}</div>`), value);
   }
+  assert.match(res.text, new RegExp(`data-detail="Payment reference"[\\s\\S]*?id="bt-payref">${r.body.reference}<`));
   assert.equal((res.text.match(/class="copy" data-copy=/g) ?? []).length, BANK.length + 2); // + order number + payment reference
-  assert.match(res.text, /data-status="awaiting">AWAITING PAYMENT/);
-  assert.match(res.text, /data-offer="title">1KG Halfcast Super Fort Herbal Soap/);
-  assert.match(res.text, /data-offer="price">Price: £75/);
-  assert.match(res.text, /data-offer="gift">FREE GIFT: ONE Glow Oil/);
-  assert.match(res.text, /id="bt-amount">£75</);
-  assert.match(res.text, /data-method="available"><strong>GBP local bank transfer/);
+  assert.match(res.text, /data-status="unpaid">Awaiting payment</);
+  // Only methods that are genuinely available are offered.
   assert.equal((res.text.match(/data-method="available"/g) ?? []).length, 1);
-  assert.equal((res.text.match(/Not confirmed yet/g) ?? []).length, 2);
-  assert.match(res.text, /I HAVE PAID/);
-  assert.match(res.text, /https:\/\/wa\.me\/447594801289\?text=/);
+  assert.match(res.text, /data-method="available"><strong>GBP local bank transfer/);
+  assert.doesNotMatch(res.text, /Not confirmed yet|International money transfer/);
+  // The customer types nothing: no name, order number, amount, reference or receipt fields; no long "How to pay".
+  assert.doesNotMatch(res.text, /<input[^>]+type="(text|file)"|name="(payer_name|order_number|amount|payment_reference|receipt)"|How to pay|multipart/);
+  assert.equal((res.text.match(/<input /g) ?? []).length, 1, 'only the hidden order token');
+  assert.match(res.text, /data-instruction>Complete your bank transfer using the payment details above\. Once you've made payment, click the button below to confirm your order with our team\.</);
+  assert.equal((res.text.match(/I HAVE PAID — CONFIRM MY ORDER/g) ?? []).length, 1);
+  assert.match(res.text, new RegExp(`action="/o/${r.body.reference}/confirm-payment"`));
   assert.match(res.text, /src="\/static\/copy\.js\?v=2"/);
   assert.doesNotMatch(res.text, /payoneer\.com|buy\.stripe\.com/i);
   await request(app).get(`/o/${r.body.reference}?t=wrong-token-0000000000`).expect(404);
   await request(app).get(`/o/${r.body.reference}`).expect(404);
 });
 
-test('"I HAVE PAID" records the details (reference captured) but the order stays unpaid; bad input and fake files are refused', async () => {
+test('"I HAVE PAID — CONFIRM MY ORDER": records the request on the SAME order, opens WhatsApp with the order details, never marks it paid; pressing again creates nothing new', async () => {
   const r = await order('uk-bt-0000000000001', 'uk-package-1');
   const t = new URL(r.body.confirmationUrl).searchParams.get('t');
-  const send = (fields, file) => {
-    const q = request(app).post(`/o/${r.body.reference}/payment`).field('t', fields.t ?? t);
-    for (const [k, v] of Object.entries(fields)) if (k !== 't') q.field(k, v);
-    if (file) q.attach('receipt', file.data, { filename: file.name, contentType: file.type });
-    return q;
-  };
-  const bad = await send({ payer_name: '', order_number: r.body.reference, amount: 'seventy', payment_reference: '' }).expect(400);
-  assert.match(bad.text, /Enter the full name/); assert.match(bad.text, /Enter the amount/); assert.match(bad.text, /Enter the payment reference/);
-  const fake = await send({ payer_name: 'Jane Smith', order_number: r.body.reference, amount: '75', payment_reference: 'LU TEST 1' }, { data: Buffer.from('not an image'), name: 'r.png', type: 'image/png' }).expect(400);
-  assert.match(fake.text, /does not look like an image or PDF/);
-  await send({ t: 'wrong-token-0000000000', payer_name: 'Jane Smith', order_number: r.body.reference, amount: '75', payment_reference: 'X' }).expect(404);
-  assert.equal((await pool.query('SELECT count(*)::int AS n FROM payment_submissions')).rows[0].n, 0);
+  const before = (await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n;
+  await request(app).post(`/o/${r.body.reference}/confirm-payment`).type('form').send({ t: 'wrong-token-0000000000' }).expect(404);
+  await request(app).post(`/o/${r.body.reference}/confirm-payment`).type('form').send({}).expect(404);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE reference = $1', [r.body.reference])).rows[0].payment_status, 'unpaid');
 
-  const ok = await send({ payer_name: 'Jane Smith', order_number: r.body.reference.toLowerCase(), amount: '£75.00', payment_reference: 'LAROSE-REF-7781' }, { data: PNG, name: 'receipt.png', type: 'image/png' }).expect(303);
-  assert.match(ok.headers.location, /sent=1/);
-  const { rows: [s] } = await pool.query('SELECT payer_name, order_number, amount_minor, currency, payment_reference, receipt_type, status FROM payment_submissions');
-  assert.deepEqual([s.payer_name, s.order_number, Number(s.amount_minor), s.currency, s.payment_reference, s.receipt_type, s.status],
-    ['Jane Smith', r.body.reference, 7500, 'GBP', 'LAROSE-REF-7781', 'image/png', 'submitted']);
-  const { rows: [o] } = await pool.query('SELECT payment_status FROM orders WHERE reference = $1', [r.body.reference]);
-  assert.equal(o.payment_status, 'unpaid');
-  const page = await request(app).get(ok.headers.location.replace(/#.*$/, '')).expect(200);
-  assert.match(page.text, /data-status="awaiting">AWAITING PAYMENT/);
-  assert.match(page.text, /We have received your payment details/);
-  // No purchase is reported to the ad pixels for an unpaid bank transfer order.
-  const { rows: ev } = await pool.query("SELECT count(*)::int AS n FROM conversion_events e JOIN orders o ON o.id = e.order_id WHERE o.reference = $1 AND e.event_name = 'Purchase'", [r.body.reference]);
+  const res = await request(app).post(`/o/${r.body.reference}/confirm-payment`).type('form').send({ t }).expect(303);
+  const wa = new URL(res.headers.location);
+  assert.equal(`${wa.origin}${wa.pathname}`, 'https://wa.me/447594801289');
+  assert.equal(wa.searchParams.get('text'), [
+    'Hello Larose Skincare. I have completed my payment and would like you to confirm my order.',
+    '',
+    `Order number: ${r.body.reference}`,
+    'Name: TEST ORDER Jane Smith',
+    'Product: UK Package 1 – The Starter Glow (1kg Soap + Free Glow Oil)',
+    'Amount: £75',
+    'Payment status: bank transfer sent, awaiting your confirmation',
+    '',
+    'Please confirm receipt of my payment. Thank you.',
+  ].join('\n'));
+  const { rows: [o] } = await pool.query('SELECT id, payment_status, payment_confirmation_requested_at AS at, payment_confirmation_requests AS n, customer_name, address, total_minor FROM orders WHERE reference = $1', [r.body.reference]);
+  assert.deepEqual([o.payment_status, o.n, o.customer_name, o.address, Number(o.total_minor)], ['pending', 1, 'TEST ORDER Jane Smith', '1 Test Street, London', 7500]);
+  assert.ok(o.at);
+  // Pressed again: the same order, the first time kept, only counted. No new order.
+  await request(app).post(`/o/${r.body.reference}/confirm-payment`).type('form').send({ t }).expect(303);
+  const { rows: [o2] } = await pool.query('SELECT payment_status, payment_confirmation_requested_at AS at, payment_confirmation_requests AS n FROM orders WHERE id = $1', [o.id]);
+  assert.deepEqual([o2.payment_status, o2.n, o2.at.toISOString()], ['pending', 2, o.at.toISOString()]);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, before);
+  const { rows: h } = await pool.query("SELECT from_status, to_status FROM order_status_history WHERE order_id = $1 AND kind = 'payment'", [o.id]);
+  assert.deepEqual(h.map((x) => [x.from_status, x.to_status]), [['unpaid', 'pending']]);
+  const page = await request(app).get(pathOf(r.body.confirmationUrl)).expect(200);
+  assert.match(page.text, /data-status="pending">Payment confirmation requested</);
+  assert.match(page.text, /data-requested/);
+  assert.match(page.text, /I HAVE PAID — CONFIRM MY ORDER/);
+  // No purchase is reported to the ad pixels for an unverified bank transfer.
+  const { rows: ev } = await pool.query("SELECT count(*)::int AS n FROM conversion_events WHERE order_id = $1 AND event_name = 'Purchase'", [o.id]);
   assert.equal(ev[0].n, 0);
+  // A Payment on Delivery order cannot use the button.
+  const cod = await order('uk-bt-0000000000003', 'uk-package-2', { paymentMethod: undefined });
+  const ct = new URL(cod.body.confirmationUrl).searchParams.get('t');
+  await request(app).post(`/o/${cod.body.reference}/confirm-payment`).type('form').send({ t: ct }).expect(409);
 });
 
-test('dashboard: submissions are visible; staff cannot confirm or set Paid; another business sees nothing', async () => {
+test('dashboard: the request is listed and filtered; staff can view but not verify; another business sees nothing', async () => {
   const r = await order('uk-bt-0000000000001', 'uk-package-1');
   const { rows: [o] } = await pool.query('SELECT id FROM orders WHERE reference = $1', [r.body.reference]);
-  const { rows: [s] } = await pool.query('SELECT id FROM payment_submissions WHERE order_id = $1', [o.id]);
   const list = await agents['owner@larose.test'].get(`${base}/orders`).expect(200);
   assert.match(list.text, /data-transfers-banner/);
-  assert.match(list.text, /1 bank transfer waiting for verification/);
+  assert.match(list.text, /1 bank transfer: payment confirmation requested/);
   assert.match(list.text, /data-transfer-badge/);
-  const filtered = await agents['owner@larose.test'].get(`${base}/orders?transfer=submitted`).expect(200);
+  assert.match(list.text, /Payment confirmation requested/);
+  const filtered = await agents['owner@larose.test'].get(`${base}/orders?transfer=requested`).expect(200);
   assert.ok(filtered.text.includes(r.body.reference));
   const view = await agents['owner@larose.test'].get(`${base}/orders/${o.id}`).expect(200);
-  assert.match(view.text, /data-transfer-status="submitted"/);
-  assert.match(view.text, /LAROSE-REF-7781/);
-  assert.match(view.text, /data-confirm-form/);
-  const receipt = await agents['owner@larose.test'].get(`${base}/orders/${o.id}/transfers/${s.id}/receipt`).expect(200);
-  assert.equal(receipt.headers['content-type'], 'image/png');
-  assert.match(receipt.headers['content-security-policy'], /sandbox/);
-  assert.deepEqual(Buffer.from(receipt.body), PNG);
+  for (const s of [r.body.reference, 'TEST ORDER Jane Smith', '1 Test Street, London', '£75', 'Bank transfer', 'data-requested-at', 'pressed 2 times', 'data-verify-form', 'data-fail-form', '+447700900123']) assert.ok(view.text.includes(s), s);
+  assert.match(view.text, /data-payment-status="pending">Payment confirmation requested</);
 
   const staff = agents['staff@larose.test'];
   const sv = await staff.get(`${base}/orders/${o.id}`).expect(200);
-  assert.match(sv.text, /data-transfer-status="submitted"/);
-  assert.doesNotMatch(sv.text, /data-confirm-form/);
+  assert.match(sv.text, /Payment confirmation requested/);
+  assert.doesNotMatch(sv.text, /data-verify-form|data-fail-form/);
   let _csrf = await csrfOf(staff, `${base}/orders/${o.id}`);
-  await staff.post(`${base}/orders/${o.id}/transfers/${s.id}/confirm`).type('form').send({ _csrf, checked: 'yes' }).expect(403);
+  await staff.post(`${base}/orders/${o.id}/transfer/verify`).type('form').send({ _csrf, checked: 'yes' }).expect(403);
   await staff.post(`${base}/orders/${o.id}/status`).type('form').send({ _csrf, kind: 'payment', status: 'paid' }).expect(403);
 
   const out = agents['owner@other.test'];
   await out.get(`/businesses/${larose.id}/orders/${o.id}`).expect((x) => assert.ok([403, 404].includes(x.status)));
   await out.get(`/businesses/${other.id}/orders/${o.id}`).expect(404);
-  await out.get(`/businesses/${other.id}/orders/${o.id}/transfers/${s.id}/receipt`).expect(404);
   _csrf = await csrfOf(out, `/businesses/${other.id}/orders`);
-  await out.post(`/businesses/${other.id}/orders/${o.id}/transfers/${s.id}/confirm`).type('form').send({ _csrf, checked: 'yes' }).expect(404);
-  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'unpaid');
+  await out.post(`/businesses/${other.id}/orders/${o.id}/transfer/verify`).type('form').send({ _csrf, checked: 'yes' }).expect(404);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'pending');
 });
 
-test('dashboard: reject keeps the order unpaid; confirm needs the "money arrived" tick, then the order is Paid once', async () => {
+test('dashboard: "Payment failed" keeps it unpaid; the customer can ask again; "Payment verified" needs the "money arrived" tick and happens once', async () => {
   const r = await order('uk-bt-0000000000001', 'uk-package-1');
+  const t = new URL(r.body.confirmationUrl).searchParams.get('t');
   const { rows: [o] } = await pool.query('SELECT id FROM orders WHERE reference = $1', [r.body.reference]);
-  const { rows: [s1] } = await pool.query('SELECT id FROM payment_submissions WHERE order_id = $1', [o.id]);
   const mgr = agents['manager@larose.test'];
   let _csrf = await csrfOf(mgr, `${base}/orders/${o.id}`);
-  await mgr.post(`${base}/orders/${o.id}/transfers/${s1.id}/reject`).type('form').send({ _csrf, note: 'not in the account after 2 days' }).expect(302);
-  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'unpaid');
-  assert.equal((await pool.query('SELECT status FROM payment_submissions WHERE id = $1', [s1.id])).rows[0].status, 'rejected');
+  await mgr.post(`${base}/orders/${o.id}/transfer/fail`).type('form').send({ _csrf, note: 'not in the account after 2 days' }).expect(302);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'failed');
   const cust = await request(app).get(pathOf(r.body.confirmationUrl)).expect(200);
-  assert.match(cust.text, /We could not find your transfer/);
-  assert.match(cust.text, /AWAITING PAYMENT/);
+  assert.match(cust.text, /data-status="failed">Payment failed</);
+  assert.match(cust.text, /data-failed/);
+  // The customer checks and presses the button again.
+  await request(app).post(`/o/${r.body.reference}/confirm-payment`).type('form').send({ t }).expect(303);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'pending');
 
-  // The customer sends the details again.
-  const t = new URL(r.body.confirmationUrl).searchParams.get('t');
-  await request(app).post(`/o/${r.body.reference}/payment`).field('t', t).field('payer_name', 'Jane Smith').field('order_number', r.body.reference)
-    .field('amount', '75').field('payment_reference', 'LAROSE-REF-7782').expect(303);
-  const { rows: [s2] } = await pool.query("SELECT id FROM payment_submissions WHERE order_id = $1 AND status = 'submitted'", [o.id]);
   const owner = agents['owner@larose.test'];
   _csrf = await csrfOf(owner, `${base}/orders/${o.id}`);
-  await owner.post(`${base}/orders/${o.id}/transfers/${s2.id}/confirm`).type('form').send({ _csrf }).expect(400);
-  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'unpaid');
-  await owner.post(`${base}/orders/${o.id}/transfers/${s2.id}/confirm`).type('form').send({ _csrf, checked: 'yes', note: 'seen in Payoneer' }).expect(302);
+  await owner.post(`${base}/orders/${o.id}/transfer/verify`).type('form').send({ _csrf }).expect(400);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'pending');
+  await owner.post(`${base}/orders/${o.id}/transfer/verify`).type('form').send({ _csrf, checked: 'yes', note: 'seen in Payoneer' }).expect(302);
   assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'paid');
-  await owner.post(`${base}/orders/${o.id}/transfers/${s2.id}/confirm`).type('form').send({ _csrf, checked: 'yes' }).expect(409);
+  await owner.post(`${base}/orders/${o.id}/transfer/verify`).type('form').send({ _csrf, checked: 'yes' }).expect(409);
   const { rows: h } = await pool.query("SELECT from_status, to_status, note FROM order_status_history WHERE order_id = $1 AND kind = 'payment' ORDER BY id", [o.id]);
-  assert.deepEqual(h.map((x) => [x.from_status, x.to_status]), [['unpaid', 'unpaid'], ['unpaid', 'paid']]);
-  assert.match(h[1].note, /Bank transfer confirmed in the account/);
+  assert.deepEqual(h.map((x) => [x.from_status, x.to_status]), [['unpaid', 'pending'], ['pending', 'failed'], ['failed', 'pending'], ['pending', 'paid']]);
+  assert.match(h[3].note, /Bank transfer verified: the money arrived/);
   const { rows: a } = await pool.query("SELECT action FROM audit_log WHERE business_id = $1 AND action LIKE 'payment.transfer_%' ORDER BY id", [larose.id]);
-  assert.deepEqual(a.map((x) => x.action).filter((x) => x !== 'payment.transfer_receipt_viewed'),
-    ['payment.transfer_submitted', 'payment.transfer_rejected', 'payment.transfer_submitted', 'payment.transfer_confirmed']);
+  assert.deepEqual(a.map((x) => x.action), ['payment.transfer_confirmation_requested', 'payment.transfer_failed', 'payment.transfer_confirmation_requested', 'payment.transfer_verified']);
   const cust2 = await request(app).get(pathOf(r.body.confirmationUrl)).expect(200);
-  assert.match(cust2.text, /data-status="paid">PAID/);
-  assert.doesNotMatch(cust2.text, /id="paid-form"/);
-  assert.doesNotMatch(cust2.text, /AWAITING PAYMENT/);
-  // A paid order takes no more submissions.
-  const more = await request(app).post(`/o/${r.body.reference}/payment`).field('t', t).field('payer_name', 'Jane Smith').field('order_number', r.body.reference)
-    .field('amount', '75').field('payment_reference', 'again');
-  assert.equal(more.status, 409);
+  assert.match(cust2.text, /data-status="paid">Payment verified</);
+  assert.match(cust2.text, /data-verified/);
+  assert.doesNotMatch(cust2.text, /CONFIRM MY ORDER|data-bank-details/);
+  // A verified order is never changed by the button.
+  await request(app).post(`/o/${r.body.reference}/confirm-payment`).type('form').send({ t }).expect(303);
+  assert.equal((await pool.query('SELECT payment_status FROM orders WHERE id = $1', [o.id])).rows[0].payment_status, 'paid');
 });

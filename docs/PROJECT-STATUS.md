@@ -44,22 +44,30 @@ Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and
   default) or "UK bank transfer". Card: saved in Skyfly, then the Package 1 Stripe link, exactly as before. Package 2
   shows no choice and goes to its Stripe link as before. The update id is `2026-12-20-package-1-bank-transfer-option`
   (the 16 Dec version, which removed the Package 1 Stripe link, was never deployed).
-- Bank transfer chosen: the order is saved in Skyfly as a bank transfer order (`payment_method = bank_transfer`, payment
-  status unpaid, shown as AWAITING PAYMENT) and the customer sees the order's private payment page: the Payoneer GBP
-  receiving details (Citibank, LAROSE SKINCARE LLC) with a Copy button each, the offer (1KG Halfcast Super Fort Herbal
-  Soap, £75, free gift ONE Glow Oil), the methods (only GBP local transfer marked available; international bank
-  transfer and money transfer marked "Not confirmed yet"), the "I HAVE PAID" form and WhatsApp. No Payoneer payment
-  link is added. No Paystack.
-- "I HAVE PAID" (name, order number, amount, payment reference, optional receipt) never changes the payment status.
-- Dashboard: order list banner and badges for submissions waiting for verification (filter `?transfer=submitted`);
-  on the order: the submissions, receipt, Confirm (requires ticking "the money has arrived") or Reject. Only owners and
-  managers (`verify_payments`) can confirm, reject or set a bank transfer order's payment status; staff can only view.
+- 20 Dec redesign (owner: one button, no re-typing, WhatsApp hand-over). Bank transfer chosen: the order is saved in
+  Skyfly (`payment_method = bank_transfer`, "Awaiting payment") and the customer goes straight to the order's private
+  payment page: order number, product (and free gift), £75, the Payoneer GBP receiving details (Citibank, LAROSE
+  SKINCARE LLC, sort code, account number, IBAN, BIC, bank address) and the payment reference (= order number), each
+  with a Copy button; only methods marked available (GBP local transfer); one short instruction and ONE button,
+  "I HAVE PAID — CONFIRM MY ORDER". No form fields (the old name / order number / amount / reference / receipt form,
+  its `payment_submissions` table and the long "How to pay" are removed; none of it was ever deployed).
+- The button records the request on the same order (payment status `pending`, shown as "Payment confirmation
+  requested", first-request time and press count; pressing again creates nothing new), then redirects to
+  `wa.me/447594801289` with the order number, name, product, amount and status. It never marks the order paid. The
+  page's Content-Security-Policy allows the WhatsApp redirect for this page only.
+- Statuses for bank transfer orders: Awaiting payment (unpaid), Payment confirmation requested (pending), Payment
+  verified (paid), Payment failed (failed), Refunded.
+- Dashboard: banner and filter `?transfer=requested`; on the order: customer, address, product, amount, order number,
+  payment method and status, request time; owners and managers (`verify_payments`) mark **Payment verified** (only after
+  ticking "I have checked the account and the money has arrived") or **Payment failed**. Staff can only view.
 - The page change ships as a one-time update in `landing-pages/install/larose-uk/manifest.json` (`updates`), applied at
   start-up to the published page only if its text still matches what was installed (an owner's later edits are never
   overwritten), checked by Skyfly's usual page checks, recorded in the audit log. Migration 097 (`097_bank_transfer.sql`) is additive and keeps every existing payment method, `paystack` included.
-- Tests (20 Dec): `test/larose-uk-bank-transfer.test.js` (8) pass; full suite 1084/1084; `test/e2e/bank-transfer.e2e.js`
-  17/17 checks (phone and desktop: choice shown only for Package 1, card default → £75 Stripe link, bank transfer →
-  payment page, Copy, I HAVE PAID, Package 2 → £120 Stripe link, owner review).
+- Tests (20 Dec, after the redesign): `test/larose-uk-bank-transfer.test.js` 8/8; full suite 1143/1143;
+  `test/e2e/bank-transfer.e2e.js` 17/17 (phone and desktop: choice only for Package 1, card default → £75 Stripe link;
+  bank transfer → payment page with exact details, no fields, Copy; the button → WhatsApp (stopped before leaving) with
+  the order details, order "Payment confirmation requested" not paid, second press no new order; Package 2 → £120
+  Stripe link; owner marks one Payment failed and one Payment verified).
 
 ## Deployment recovery (2026-12-05)
 
