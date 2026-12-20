@@ -19,6 +19,20 @@ server, not only in tests or by reading code.
   UNCONFIRMED. The owner needs to check them in the Paystack dashboard (Settings → Preferences/Payments; Compliance), or
   authorise read-only API checks.
 
+## Skill Forge Paystack key type and Larose Nigeria checkout (20 Dec 2026), READ-ONLY, NOTHING CHANGED
+
+- Key: the "Set a Skyfly server key" workflow (run 50638613726, 20 Dec 2026 14:38 UTC, started from main `b301fed` by the
+  repository owner's GitHub account) set `SCALEFORGE_PAYSTACK_SECRET_KEY` on the skyfly web service from the GitHub secret
+  of the same name (48 characters; Paystack accepted it with a check that reads no transaction; Render variables 15 → 16;
+  live commit redeployed). The installed value is a full live SECRET key (`sk_live_…`), not the restricted key
+  (`rk_live_…`) the 19 Dec change was written for. The workflow accepts either kind, so it did not stop it.
+  `SCALEFORGE_PAYSTACK_LIVE_APPROVED` is not set, so Skyfly ignores the key: Skill Forge checkout is off.
+  Which Paystack account the key belongs to was not checked (that would use the key). The key was not changed.
+- Larose Nigeria: the public checkout data for `larosenigeria` and `larose-skincare` (NGN) shows no online payment option
+  (`online: null`, `paystack: null`); the hosted `larose-skincare` page mentions Payment on Delivery and no Stripe,
+  Paystack, PayPal or bank transfer. The server refuses Stripe/PayPal without a connected gateway, Paystack outside the
+  ScaleForge Hub, and bank transfer on pages without transfer settings, so these pages take Payment on Delivery only.
+
 ## Larose UK page: UK bank transfer as an EXTRA way to pay for Package 1 (£75) (16 Dec 2026, revised 20 Dec), BUILT AND TESTED, NOT DEPLOYED
 
 Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and browser); not merged, not deployed, not verified live.
