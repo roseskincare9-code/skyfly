@@ -1,4 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Payment env var names on Skyfly services (no values).
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Public Larose pages: payment options offered (no sign-in).
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -24,10 +24,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: Payment env var names (no values)
-        run: node scripts/diag/diag-paynames.mjs
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Larose pages payment options (public, no sign-in)
+        run: node scripts/diag/diag-ngpay.mjs
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
