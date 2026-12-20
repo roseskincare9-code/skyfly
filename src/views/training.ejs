@@ -113,6 +113,7 @@
         <option value="revoked" <%= filters.status === 'revoked' ? 'selected' : '' %>>Access revoked</option>
       </select>
       <button type="submit">Filter</button>
+      <a class="btn secondary" href="<%= base %>/training/students.csv?product=<%= filters.product %>&amp;status=<%= filters.status %>" data-students-export>Export students (CSV)</a>
     </form>
     <% if (!enrolments.rows.length) { %>
       <div class="empty"><p class="muted">No enrolments<%= filters.product || filters.status ? ' match these filters' : ' yet' %>.</p></div>

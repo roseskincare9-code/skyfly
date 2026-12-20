@@ -637,7 +637,7 @@
         // Training (digital) pages: one of each, no delivery address.
         (cat.digital ? '<input type="hidden" id="sky-qty" name="qty" value="1">' : '<label for="sky-qty">Quantity</label><select id="sky-qty" name="qty">' + q + '</select>') +
         '<label for="sky-name">Full name *</label><input id="sky-name" name="name" autocomplete="name" value="' + esc(c.name) + '">' +
-        '<label for="sky-phone">Phone number *</label><input id="sky-phone" name="phone" type="tel" autocomplete="tel" value="' + esc(c.phone) + '">' +
+        '<label for="sky-phone">' + (cat.digital ? 'WhatsApp phone number *' : 'Phone number *') + '</label><input id="sky-phone" name="phone" type="tel" autocomplete="tel" value="' + esc(c.phone) + '">' +
         (cat.digital ? '<input type="hidden" name="address" value=""><input type="hidden" name="state" value="">' :
           '<label for="sky-address">Delivery address *</label><textarea id="sky-address" name="address" autocomplete="street-address">' + esc(c.address) + '</textarea>' +
           '<label for="sky-state">State / city</label><input id="sky-state" name="state" autocomplete="address-level1" value="' + esc(c.state) + '">') +
@@ -765,7 +765,7 @@
         (payingOnline() ? (cat.online.delivery ? '<div><span>Delivery</span><b>' + esc(usdText(cat.online.delivery)) + '</b></div>' : '') : cat.delivery && cat.delivery.fee ? '<div><span>Delivery</span><b>' + (delivery() ? esc(money(delivery(), cat.currency)) : 'Free') + '</b></div>' : '') +
         (addon() ? '<div><span>Add-on</span><b>' + esc(addon().name) + ' (' + esc(money(addon().price, cat.currency)) + ')</b></div>' : '') +
         '<div><span>Total</span><b data-review-total>' + esc(payingOnline() ? usdText(onlineUsd()) : money(sum(), cat.currency)) + '</b></div>' +
-        '<div><span>Name</span><b>' + esc(c.name) + '</b></div><div><span>Phone</span><b>' + esc(c.phone) + '</b></div>' +
+        '<div><span>Name</span><b>' + esc(c.name) + '</b></div><div><span>' + (cat.digital ? 'WhatsApp' : 'Phone') + '</span><b>' + esc(c.phone) + '</b></div>' +
         (cat.digital ? '' : '<div><span>Deliver to</span><b>' + esc(c.address + (c.state ? ', ' + c.state : '')) + '</b></div>') +
         (c.email ? '<div><span>Email</span><b>' + esc(c.email) + '</b></div>' : '') + '</div>' +
         payBlock() +

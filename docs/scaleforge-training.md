@@ -104,6 +104,35 @@ private access instructions and the link to their order page. It is sent once pe
 the payment, and never for an unpaid or refunded order. The owner can **Resend access email** from the order page
 (for example after adding or changing the access instructions).
 
+## Telegram access links
+
+- Each course has its own **Telegram access link** (Products → Digital product payments), set by the Hub owner only.
+  Only Telegram invitation links (`https://t.me/…` or `https://telegram.me/…`) are accepted, by the form and by
+  the database. Each course has its own link; a student only ever sees the link for the course they paid for.
+- After the verified payment the confirmation page shows **Payment successful**, the course, the amount paid, the
+  order reference, the student's name and a **JOIN YOUR TRAINING** button; the access email carries the same button.
+  Never on a public page or in the catalog, never before payment, and gone from the order page after a refund.
+- To replace a link, change it on the Products screen: order pages show the new link at once; emails already sent
+  keep the old one (resend from the order page if needed).
+- **Security:** an ordinary Telegram invitation link works for anyone who has it, so a student could pass it on,
+  and a refund cannot take back a link already opened. Skyfly does not control who joins Telegram. To control it,
+  create the link in Telegram with **Request admin approval** (you approve each join request) or a member limit,
+  and replace the link if it is shared.
+
+## Course pages: updates shipped with Skyfly
+
+Packaged pages are installed once; later changes shipped with Skyfly (manifest `update`) are applied at start-up
+only to the Hub's own page and only while its published version is still the packaged one (byte-for-byte, or every
+replaced text found exactly once). A page the owner has changed is never overwritten. Each update is a new page
+version (see the page's versions), published after the usual server checks, and applied once.
+Update `launch-1`: each page's original colours and fonts (AI Content: vermilion; WhatsApp Business: deep green;
+Facebook & Instagram Ads: ultramarine), "How the training is delivered", FAQ, and the price on the Enrol buttons.
+
+## Students export
+
+Training → Enrolments → **Export students (CSV)**: training, student, email, WhatsApp phone, access status, dates,
+order reference, amount paid and whether the access email was sent (this business only; no access links).
+
 ## Refunds
 
 - **From Skyfly:** order page → **Refund…** (business owner only). Skyfly asks Paystack to refund that payment in

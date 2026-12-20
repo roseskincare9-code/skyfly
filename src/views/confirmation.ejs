@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Order received · <%= order.reference %></title>
+  <% const paidDigital = order.digital && order.payment_status === 'paid'; %>
+  <title><%= paidDigital ? 'Payment successful' : 'Order received' %> · <%= order.reference %></title>
   <style>
     :root { --bg:#faf7fc; --card:#fff; --text:#24132b; --muted:#6f6278; --accent:#7b2d8b; --soft:#f3eaf6; --border:#ebe3ef; --wa:#1fa855; }
     * { box-sizing:border-box; }
@@ -26,6 +27,7 @@
     ol { margin:0; padding-left:20px; } ol li { margin:6px 0; }
     .wa { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; margin-top:18px; padding:16px; border-radius:14px; background:var(--wa); color:#fff; font-weight:700; font-size:1.05rem; text-decoration:none; box-shadow:0 6px 18px rgba(31,168,85,.3); }
     .wa svg { width:22px; height:22px; fill:#fff; }
+    .join { display:block; text-align:center; margin:14px 0 0; padding:16px; border-radius:14px; background:#ff5b2e; color:#fff; font-weight:800; font-size:1.05rem; letter-spacing:.02em; text-decoration:none; box-shadow:0 6px 18px rgba(255,91,46,.3); }
     .note { text-align:center; font-size:13px; color:var(--muted); margin-top:10px; }
   </style>
 </head>
@@ -33,8 +35,13 @@
 <main>
   <section class="hero">
     <div class="check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <% if (paidDigital) { %>
+    <h1 data-payment-successful>Payment successful</h1>
+    <p class="sub">Thank you, <%= firstName %>. You are enrolled in <strong><%= items.map((i) => i.product_name).join(', ') %></strong>.</p>
+    <% } else { %>
     <h1>Thank you, <%= firstName %>!</h1>
     <p class="sub">We have received your order at <%= order.business_name %>.</p>
+    <% } %>
     <div class="ref"><small>Order reference</small><span id="ref"><%= order.reference %></span></div>
   </section>
 
@@ -44,7 +51,7 @@
       <div class="line"><span><%= i.product_name %> <span class="muted">× <%= i.quantity %><%= i.is_upsell ? ' (add-on)' : '' %></span></span><span><%= formatMoney(i.line_total_minor, order.currency) %></span></div>
     <% }) %>
     <% if (Number(order.delivery_fee_minor) > 0) { %><div class="line"><span>Delivery</span><span id="delivery"><%= formatMoney(order.delivery_fee_minor, order.currency) %></span></div><% } %>
-    <div class="line total"><span>Total</span><span id="total"><%= formatMoney(order.total_minor, order.currency) %></span></div>
+    <div class="line total"><span><%= paidDigital ? 'Amount paid' : 'Total' %></span><span id="total"><%= formatMoney(order.total_minor, order.currency) %></span></div>
     <% if (order.payment_method === 'stripe' || order.payment_method === 'paypal') { %>
       <div data-payment="<%= order.payment_status %>" style="margin-top:10px">
         <% if (order.payment_status === 'paid') { %><p style="margin:0"><strong>Paid online</strong> (<%= order.payment_method === 'stripe' ? 'Stripe' : 'PayPal' %>, USD). Thank you!</p>
@@ -82,6 +89,8 @@
   <section class="card" data-access>
     <h2><%= d.product %>: your access</h2>
     <% if (d.message) { %><p style="margin:0 0 8px" data-confirmation-message><%- d.message %></p><% } %>
+    <% if (d.url) { %><a class="join" href="<%= d.url %>" target="_blank" rel="noopener noreferrer" data-join-training>JOIN YOUR TRAINING</a>
+    <p class="muted" style="font-size:12px;margin:8px 0 12px;text-align:center">Opens the private Telegram <%= d.product %> group. Please do not share this link.</p><% } %>
     <% if (d.access) { %><div style="padding:12px;border-radius:10px;background:#f2f4ff;overflow-wrap:anywhere" data-access-instructions><%- d.access %></div>
     <p class="muted" style="font-size:12px;margin:8px 0 0">These access details are private to you: please do not share them.</p><% } %>
   </section>
@@ -90,7 +99,7 @@
   <section class="card">
     <h2>What happens next</h2>
     <% if (order.digital) { %>
-    <p style="margin:0" data-thanks><% if (order.payment_status === 'paid' && (locals.delivery || []).some((d) => d.access)) { %>You are enrolled. Your access details are above, and we have emailed them to you.<% } else if (order.payment_status === 'paid') { %>You are enrolled. We will send your training access to the email and phone number you gave us.<% } else { %>As soon as your payment is confirmed, you are enrolled and we send your training access to the email and phone number you gave us.<% } %> Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
+    <p style="margin:0" data-thanks><% if (order.payment_status === 'paid' && (locals.delivery || []).some((d) => d.access || d.url)) { %>You are enrolled. Your access details are above, and we have emailed them to you.<% } else if (order.payment_status === 'paid') { %>You are enrolled. We will send your training access to the email and phone number you gave us.<% } else { %>As soon as your payment is confirmed, you are enrolled and we send your training access to the email and phone number you gave us.<% } %> Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
     <% } else { %>
     <p style="margin:0" data-thanks>Our team will contact you shortly to confirm the details and delivery. You can speak with our representative on WhatsApp using the button below. Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
     <% } %>
