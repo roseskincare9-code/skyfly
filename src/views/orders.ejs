@@ -6,7 +6,15 @@
     <div class="row"><a class="btn" href="<%= base %>/orders/new">+ Add order</a><a class="btn secondary" href="<%= base %>/orders/export.csv<%= qs ? '?' + qs : '' %>">Export CSV</a></div>
   </div>
 
+  <% if (transfersToVerify) { %>
+  <div class="card" data-transfers-banner style="border-left:4px solid #d97706">
+    <strong><%= transfersToVerify %> bank transfer<%= transfersToVerify === 1 ? '' : 's' %>: payment confirmation requested.</strong>
+    Customers pressed "I HAVE PAID — CONFIRM MY ORDER". Check the receiving account, then mark each order Payment verified or Payment failed.
+    <a href="<%= base %>/orders?transfer=requested"><%= filters.transfer ? 'Showing them below' : 'Show them' %></a>
+  </div>
+  <% } %>
   <form class="card filters" method="get" action="<%= base %>/orders">
+    <% if (filters.transfer) { %><input type="hidden" name="transfer" value="requested"><% } %>
     <div><label for="q">Search</label><input id="q" name="q" value="<%= filters.q %>" placeholder="Reference, name, phone, email or submission ID"></div>
     <div><label for="status">Status</label>
       <select id="status" name="status"><option value="">All statuses</option>
@@ -59,7 +67,7 @@
           <td><%= o.customer_name %><br><span data-address style="overflow-wrap:anywhere"><%= o.address %></span><% if (o.state) { %> · <span class="muted"><%= o.state %></span><% } %><br><a class="muted" href="tel:<%= o.phone %>"><%= o.phone %></a><% if (o.email) { %><br><span class="muted"><%= o.email %></span><% } %></td>
           <td><%= o.items %></td>
           <td><%= formatMoney(o.total_minor, o.currency) %></td>
-          <td><%- include('partials/pills', { o }) %><% if (o.notify_status) { %><br><span class="muted" data-notify="<%= o.notify_status %>" style="font-size:12px">Email: <%= { sent: 'sent ✓', failed: 'failed', queued: 'pending', sending: 'pending', skipped: 'not sent', cancelled: 'not sent' }[o.notify_status] %></span><% } %></td>
+          <td><%- include('partials/pills', { o }) %><% if (o.payment_method === 'bank_transfer' && o.payment_status === 'pending') { %><br><span class="pill pending" data-transfer-badge style="font-size:12px">Bank transfer: verify payment</span><% } else if (o.payment_method === 'bank_transfer' && o.payment_status === 'unpaid') { %><br><span class="muted" data-awaiting style="font-size:12px">Bank transfer</span><% } %><% if (o.notify_status) { %><br><span class="muted" data-notify="<%= o.notify_status %>" style="font-size:12px">Email: <%= { sent: 'sent ✓', failed: 'failed', queued: 'pending', sending: 'pending', skipped: 'not sent', cancelled: 'not sent' }[o.notify_status] %></span><% } %></td>
           <td class="muted"><%= o.source === 'manual' ? 'Manual' : (o.landing_page_name || '—') %><% if (o.utm_campaign) { %><br><%= o.utm_campaign %><% } %></td>
           <td class="muted"><%= formatDate(o.created_at) %></td>
         </tr>

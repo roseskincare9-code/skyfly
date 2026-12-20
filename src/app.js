@@ -35,7 +35,7 @@ import { createLoadControl } from './services/load.js';
 import { setGoogleAccess } from './services/googleSheetsApi.js';
 import { formatMoney } from './lib/money.js';
 import { lineChart, donut, shortMoney } from './lib/charts.js';
-import { STATUS_LABELS, PAYMENT_LABELS } from './lib/statuses.js';
+import { STATUS_LABELS, PAYMENT_LABELS, TRANSFER_PAYMENT_LABELS } from './lib/statuses.js';
 
 const srcDir = path.dirname(fileURLToPath(import.meta.url));
 const viewsDir = path.join(srcDir, 'views');
@@ -96,6 +96,7 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
     formatDate: (d) => (d ? dateFormat.format(new Date(d)) : ''),
     STATUS_LABELS,
     PAYMENT_LABELS,
+    TRANSFER_PAYMENT_LABELS,
   });
 
   // Migration files shipped with this version (names only), compared on /healthz with what the database applied.
