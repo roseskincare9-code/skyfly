@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meta Ads Mastery Academy</title>
+<meta name="claude:search" content="A sales landing page for the Meta Ads Mastery Academy by Skill Forge, a practical Facebook and Instagram advertising course priced at ₦15,000. Visitors read the ten-module curriculum, who the course is for, what is included and the December enrolment offer, then press Enrol now. Bold ultramarine and white design with an illustrated ad-campaign mock-up, like a course sales page or webinar landing page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0c0f24);--ink:light-dark(#0f1330,#eef0ff);--soft:light-dark(#4a5072,#aab0d6);
+--blue:#1d2bd8;--deep:light-dark(#141e9e,#0a1066);--hot:#ff5b2e;--pale:light-dark(#eef0ff,#151a3d);--line:light-dark(#d9dcf2,#262c5a);--card:light-dark(#fff,#12163a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+h1{font-size:clamp(34px,5.4vw,56px)}
+h2{font-size:clamp(30px,4vw,46px);max-width:22ch}
+h3{font-size:20px;line-height:1.2;font-weight:700}
+p{margin:0 0 14px;max-width:62ch}
+a{color:inherit}
+.band{padding-block:clamp(44px,6vw,96px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 28px;border-radius:999px;background:var(--hot);color:#fff;font-weight:700;font-size:17px;text-decoration:none;border:0;cursor:pointer;font-family:inherit}
+.btn:hover{background:#e84a1f}
+.btn:focus-visible,a:focus-visible{outline:3px solid #ffd2c4;outline-offset:3px}
+.ghost{background:transparent;border:2px solid currentColor;color:inherit}
+.ghost:hover{background:rgba(255,255,255,.12)}
+
+/* nav */
+nav{position:sticky;top:0;z-index:5;background:var(--blue);color:#fff;padding:10px max(5vw,16px)}
+nav .wrap{display:flex;align-items:center;gap:16px;justify-content:space-between}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;text-decoration:none}
+.logo svg{flex:none}
+nav .btn{min-height:44px;padding:0 20px;font-size:15px}
+.links{display:flex;gap:22px;font-weight:500;font-size:15px}
+.links a{text-decoration:none;opacity:.85}.links a:hover{opacity:1}
+@media(max-width:820px){.links{display:none}}
+
+/* hero */
+.hero{background:var(--blue);color:#fff;padding-top:clamp(28px,4vw,56px)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:center}
+.hero p{font-size:19px;color:#dfe2ff}
+.kicker{display:inline-block;background:rgba(255,255,255,.14);padding:6px 14px;border-radius:999px;font-size:15px;font-weight:500;margin-bottom:20px}
+.hero .ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px;align-items:center}
+.pricepill{font-weight:700;font-size:15px;color:#fff;opacity:.9}
+.art{width:100%;height:auto;display:block}
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.art{max-width:520px;margin:0 auto}}
+
+/* questions */
+.qs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(28px,5vw,80px);align-items:start}
+.qs ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.qs li{background:var(--pale);border-radius:14px;padding:16px 20px 16px 56px;position:relative;font-weight:500}
+.qs li::before{content:"?";position:absolute;left:16px;top:14px;width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800;font-size:16px}
+.lead{font-size:20px;font-weight:500;margin-top:22px}
+@media(max-width:820px){.qs{grid-template-columns:minmax(0,1fr)}}
+
+/* boost vs strategy */
+.vs{background:var(--deep);color:#fff}
+.vs p{color:#d4d8ff}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:36px}
+.col{border-radius:20px;padding:28px}
+.col.a{background:rgba(255,255,255,.07);border:1px dashed rgba(255,255,255,.35)}
+.col.b{background:#fff;color:#0f1330}
+.col h3{margin-bottom:16px}
+.col ol{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+.col li{display:flex;gap:12px;align-items:flex-start}
+.col li b{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px}
+.col.a li b{background:rgba(255,255,255,.15)}
+.col.b li b{background:var(--hot);color:#fff}
+.col.b .tag{color:var(--blue)}
+.tag{font-size:14px;font-weight:700;margin-bottom:6px;display:block;opacity:.85}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+
+/* modules */
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px;margin-bottom:36px}
+.head p{color:var(--soft);margin:0}
+.mods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;counter-reset:m}
+.mod{display:grid;grid-template-columns:64px minmax(0,1fr);gap:16px;padding:22px 0;border-top:2px solid var(--line)}
+.mod .n{font-size:40px;font-weight:800;color:var(--blue);line-height:1}
+:root[data-theme=dark] .mod .n{color:#8f99ff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .mod .n{color:#8f99ff}}
+.mod small{display:block;font-size:14px;color:var(--soft);font-weight:500;margin-bottom:2px}
+.mod p{margin:8px 0 0;color:var(--soft);font-size:16px}
+.mod.cap{background:var(--hot);color:#fff;border:0;border-radius:18px;padding:22px;margin-top:10px}
+.mod.cap .n,.mod.cap small,.mod.cap p{color:#fff}
+@media(max-width:820px){.mods{grid-template-columns:minmax(0,1fr)}}
+
+/* audience */
+.aud{background:var(--pale)}
+.who{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.who div{background:var(--card);border-radius:18px;padding:24px}
+.who svg{display:block;margin-bottom:14px}
+.who p{margin:8px 0 0;color:var(--soft);font-size:16px}
+@media(max-width:900px){.who{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.who{grid-template-columns:minmax(0,1fr)}}
+
+/* included */
+.inc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(28px,5vw,80px);align-items:start}
+.inc ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.inc li{display:flex;gap:12px;align-items:flex-start;padding:16px;border:2px solid var(--line);border-radius:14px;font-weight:500}
+.inc li svg{flex:none;margin-top:2px}
+.why{margin-top:22px}
+.why p{color:var(--soft)}
+@media(max-width:860px){.inc{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.inc ul{grid-template-columns:minmax(0,1fr)}}
+
+/* offer */
+.offer{background:var(--blue);color:#fff;text-align:center}
+.offer h2{margin:0 auto;max-width:20ch}
+.ticket{max-width:620px;margin:36px auto 0;background:#fff;color:#0f1330;border-radius:24px;padding:clamp(24px,4vw,40px);position:relative}
+.ticket::before,.ticket::after{content:"";position:absolute;top:50%;width:28px;height:28px;border-radius:50%;background:var(--blue);transform:translateY(-50%)}
+.ticket::before{left:-14px}.ticket::after{right:-14px}
+.month{display:inline-block;background:var(--hot);color:#fff;font-weight:700;font-size:15px;padding:6px 14px;border-radius:999px}
+.price{font-size:clamp(52px,9vw,84px);font-weight:800;line-height:1;margin:18px 0 6px;color:var(--blue)}
+.price span{font-size:.36em;font-weight:700;color:#4a5072;margin-left:6px}
+.ticket p{margin:0 auto 22px;color:#4a5072}
+.ticket .btn{width:100%;font-size:19px;min-height:58px}
+#note{margin:14px auto 0;font-size:15px;color:#4a5072;display:none}
+.offer .sub{color:#dfe2ff;margin:18px auto 0}
+.fine{max-width:720px;margin:28px auto 0;font-size:14px;color:#c9cdf9;line-height:1.55}
+footer{background:#0a0e3d;color:#aab0d6;padding:28px max(5vw,16px);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+footer .logo{color:#fff;font-size:16px}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Skill Forge home">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#ff5b2e"/><path d="M7 19h16l-2 4H9zM9 12h12v5H9z" fill="#fff"/><path d="M15 4l1.6 4-1.6 1.6L13.4 8z" fill="#fff"/></svg>
+      Skill Forge
+    </a>
+    <div class="links"><a href="#modules">Curriculum</a><a href="#who">Who it's for</a><a href="#included">What you get</a></div>
+    <a class="btn" href="#enrol">Enrol · ₦15,000</a>
+  </div>
+</nav>
+
+<header class="hero band" id="top">
+  <div class="wrap">
+    <div>
+      <span class="kicker">Meta Ads Mastery Academy by Skill Forge</span>
+      <h1>Stop boosting posts and hoping for customers.</h1>
+      <p style="margin-top:20px">Learn how to run strategic Facebook and Instagram advertising campaigns. Use Meta Ads Manager to reach potential customers, promote products and services, generate qualified enquiries and build campaigns with a clear business objective.</p>
+      <div class="ctas">
+        <a class="btn" href="#enrol">Enrol now</a>
+        <a class="btn ghost" href="#modules">See the 10 modules</a>
+      </div>
+    </div>
+
+    <!-- illustration: a boost button vs a structured campaign -->
+    <svg class="art" viewBox="0 0 520 460" role="img" aria-label="Illustration: a single Boost post button compared with a structured campaign of objective, ad set and ads, feeding a phone showing a sponsored ad and a results panel">
+      <defs>
+        <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b49ff"/><stop offset="1" stop-color="#1622b8"/></linearGradient>
+        <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5e"/><stop offset="1" stop-color="#ff5b2e"/></linearGradient>
+      </defs>
+      <circle cx="330" cy="220" r="200" fill="url(#g1)"/>
+      <!-- boost (left, faded) -->
+      <g opacity=".75">
+        <rect x="8" y="30" width="150" height="54" rx="27" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="6 6"/>
+        <text x="83" y="63" text-anchor="middle" fill="#fff" font-size="17" font-weight="700" font-family="Schibsted Grotesk, sans-serif">Boost post</text>
+        <path d="M83 92 q-30 40 -10 90" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 6"/>
+        <text x="20" y="208" fill="#cfd3ff" font-size="15" font-family="Schibsted Grotesk, sans-serif">…and hope</text>
+      </g>
+      <!-- campaign tree -->
+      <g font-family="Schibsted Grotesk, sans-serif">
+        <rect x="16" y="252" width="190" height="52" rx="12" fill="#fff"/>
+        <circle cx="40" cy="278" r="9" fill="#ff5b2e"/>
+        <text x="58" y="275" fill="#0f1330" font-size="15" font-weight="800">Campaign</text>
+        <text x="58" y="293" fill="#4a5072" font-size="13">Objective: Leads</text>
+        <path d="M40 304v26h24M40 330v44h24" fill="none" stroke="#fff" stroke-width="2.5"/>
+        <rect x="64" y="312" width="160" height="40" rx="10" fill="#fff"/>
+        <text x="80" y="337" fill="#0f1330" font-size="14" font-weight="700">Ad set · Audience</text>
+        <rect x="64" y="358" width="160" height="40" rx="10" fill="#fff"/>
+        <text x="80" y="383" fill="#0f1330" font-size="14" font-weight="700">Ads · Creative</text>
+        <path d="M224 332 C 260 332, 262 300, 286 296" fill="none" stroke="#ff5b2e" stroke-width="3"/>
+      </g>
+      <!-- phone -->
+      <g>
+        <rect x="290" y="44" width="196" height="372" rx="30" fill="#0a0e3d"/>
+        <rect x="300" y="56" width="176" height="348" rx="22" fill="#fff"/>
+        <rect x="364" y="64" width="48" height="8" rx="4" fill="#0a0e3d"/>
+        <circle cx="320" cy="96" r="12" fill="url(#g2)"/>
+        <rect x="338" y="88" width="70" height="8" rx="4" fill="#0f1330"/>
+        <rect x="338" y="100" width="46" height="6" rx="3" fill="#9aa0c4"/>
+        <text x="338" y="118" fill="#4a5072" font-size="10" font-family="Schibsted Grotesk, sans-serif">Sponsored</text>
+        <rect x="300" y="128" width="176" height="150" fill="#ffe3d8"/>
+        <!-- product: shopping bag -->
+        <path d="M352 170h72l8 92h-88z" fill="url(#g2)"/>
+        <path d="M352 170h72l-4 8h-64z" fill="#e84a1f"/>
+        <path d="M372 172v-12a16 16 0 0 1 32 0v12" fill="none" stroke="#0a0e3d" stroke-width="4" stroke-linecap="round"/>
+        <rect x="392" y="196" width="26" height="56" fill="#fff" opacity=".22"/>
+        <rect x="312" y="290" width="120" height="9" rx="4" fill="#0f1330"/>
+        <rect x="312" y="305" width="90" height="7" rx="3" fill="#9aa0c4"/>
+        <rect x="312" y="324" width="152" height="34" rx="10" fill="#1d2bd8"/>
+        <text x="388" y="346" text-anchor="middle" fill="#fff" font-size="14" font-weight="700" font-family="Schibsted Grotesk, sans-serif">Send message</text>
+      </g>
+      <!-- results card -->
+      <g font-family="Schibsted Grotesk, sans-serif">
+        <rect x="122" y="96" width="164" height="104" rx="14" fill="#fff" stroke="#0a0e3d" stroke-opacity=".08"/>
+        <text x="136" y="122" fill="#4a5072" font-size="12" font-weight="500">What you'll measure</text>
+        <text x="136" y="144" fill="#0f1330" font-size="14" font-weight="700">Reach · CPM · CPC</text>
+        <text x="136" y="164" fill="#0f1330" font-size="14" font-weight="700">Cost per result</text>
+        <text x="136" y="184" fill="#ff5b2e" font-size="14" font-weight="800">Return on ad spend</text>
+      </g>
+    </svg>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap qs">
+    <div>
+      <h2>Have you ever paid to promote a post without knowing what you were paying for?</h2>
+      <p class="lead">If these questions sound familiar, this training is for you.</p>
+    </div>
+    <ul>
+      <li>Why do some businesses get customers from Facebook advertising while others struggle?</li>
+      <li>Why do some adverts generate messages but very few actual purchases?</li>
+      <li>How do you identify the right audience for your products?</li>
+      <li>How do you create advertisements that attract the right people?</li>
+      <li>How do you know whether your advertising money is producing results?</li>
+    </ul>
+  </div>
+</section>
+
+<section class="vs band">
+  <div class="wrap">
+    <h2>Your business needs more than visibility. It needs a customer acquisition strategy.</h2>
+    <p style="margin-top:20px">A beautiful Instagram page is great, and posting consistently matters. But to reach thousands of potential customers beyond your existing followers, you need paid advertising — and you need to understand the system behind it.</p>
+    <div class="cols">
+      <div class="col a">
+        <span class="tag">Boosting a post</span>
+        <h3>Spend, then wait</h3>
+        <ol>
+          <li><b>1</b>Pick a post that did well</li>
+          <li><b>2</b>Choose an amount and press boost</li>
+          <li><b>3</b>Hope the right people see it</li>
+          <li><b>4</b>Unsure what the money achieved</li>
+        </ol>
+      </div>
+      <div class="col b">
+        <span class="tag">A structured campaign</span>
+        <h3>Plan, launch, measure</h3>
+        <ol>
+          <li><b>1</b>Know what you're trying to achieve</li>
+          <li><b>2</b>Decide who you're trying to reach</li>
+          <li><b>3</b>Craft the message you'll communicate</li>
+          <li><b>4</b>Measure the results and adjust</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="modules">
+  <div class="wrap">
+    <div class="head">
+      <h2>What you will learn</h2>
+      <p>Ten modules, from first setup to a full practice campaign.</p>
+    </div>
+    <div class="mods" id="mods"></div>
+  </div>
+</section>
+
+<section class="aud band" id="who">
+  <div class="wrap">
+    <div class="head">
+      <h2>Who this training is for</h2>
+      <p>No previous professional advertising experience required.</p>
+    </div>
+    <div class="who" id="whoList"></div>
+  </div>
+</section>
+
+<section class="band" id="included">
+  <div class="wrap inc">
+    <div>
+      <h2>What you will receive</h2>
+      <div class="why">
+        <h3>Why learn Meta Ads now?</h3>
+        <p style="margin-top:10px">Businesses are competing for attention online. The ability to create an advertisement, reach an appropriate audience, monitor performance and understand campaign results is a valuable business and marketing skill.</p>
+        <p>Apply it to your own business or develop it into a service for other businesses. And you don't need a massive budget to start learning: learn the fundamentals, practise with carefully controlled budgets and build your understanding step by step.</p>
+      </div>
+    </div>
+    <ul id="incList"></ul>
+  </div>
+</section>
+
+<section class="offer band" id="enrol">
+  <div class="wrap">
+    <h2>Ready to become more confident with Meta advertising?</h2>
+    <p class="sub">Don't just learn how to create advertisements. Learn how to understand what happens after you launch them.</p>
+    <div class="ticket">
+      <span class="month">December enrolment</span>
+      <div class="price">₦15,000<span>only</span></div>
+      <p>Practical Facebook and Instagram advertising training covering the entire campaign process — from strategy and setup to measurement and optimisation.</p>
+      <a class="btn" id="enrolBtn" href="#enrol">Enrol now</a>
+      <p id="note" role="status">Enrolment details will be shared here shortly.</p>
+    </div>
+    <p class="fine"><b>Important:</b> Advertising results are not guaranteed. Meta advertising requires an advertising budget separate from the course fee. Actual performance depends on the product, offer, audience, creative, website or sales process, market conditions and campaign management.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span class="logo">Skill Forge</span>
+    <span>Meta Ads Mastery Academy · Investment: ₦15,000</span>
+  </div>
+</footer>
+
+<script>
+{
+  // Paste the payment or WhatsApp enrolment link here.
+  const ENROL_URL = "";
+
+  const mods = [
+    ["Introduction to Meta Advertising","Understand how Facebook and Instagram advertising work and the difference between boosting posts and managing structured advertising campaigns."],
+    ["Meta Business Suite and Business Portfolio Setup","Learn the fundamentals of setting up and organising your business advertising environment."],
+    ["Meta Ads Manager: From Beginner to Practical User","Understand the Ads Manager interface, campaign structure, objectives, ad sets, advertisements and essential campaign settings."],
+    ["Campaign Objectives and Advertising Strategy","Select suitable objectives for awareness, engagement, leads, messaging and website sales based on your business goals."],
+    ["Audience Research and Targeting","Understand audience research, location targeting, custom audiences, retargeting and other available audience options."],
+    ["Creating High-Converting Advertising Creatives","Develop advertising concepts, video adverts, product creatives, hooks, headlines and compelling advertising copy."],
+    ["Budgeting and Campaign Management","Understand daily and lifetime budgets, campaign spending, budget allocation and how to manage advertising costs."],
+    ["Pixel, Conversion Tracking and Website Sales","Learn the fundamentals of Meta Pixel, conversion events, website tracking and how to measure important customer actions."],
+    ["Campaign Analysis and Optimisation","Understand impressions, reach, clicks, CPM, CPC, cost per result, cost per purchase and return on ad spend. Identify weak advertisements, evaluate performance and make informed adjustments."],
+    ["Practical Advertising Campaign","Bring your knowledge together by planning and building a sample advertising campaign for a business."]
+  ];
+  document.getElementById("mods").innerHTML = mods.map(([t,d],i)=>
+    `<div class="mod${i===9?" cap":""}"><span class="n">${i+1}</span><div><small>Module ${i+1}</small><h3>${t}</h3><p>${d}</p></div></div>`).join("");
+
+  const ic = {
+    shop:'<path d="M6 14h28l-2 20H8z" fill="#ff5b2e"/><path d="M13 14v-3a7 7 0 0 1 14 0v3" fill="none" stroke="#1d2bd8" stroke-width="3"/>',
+    cart:'<path d="M4 8h6l4 18h18l3-12H12" fill="none" stroke="#1d2bd8" stroke-width="3" stroke-linejoin="round"/><circle cx="16" cy="32" r="3" fill="#ff5b2e"/><circle cx="29" cy="32" r="3" fill="#ff5b2e"/>',
+    chart:'<rect x="6" y="22" width="7" height="12" rx="2" fill="#1d2bd8"/><rect x="17" y="14" width="7" height="20" rx="2" fill="#1d2bd8"/><rect x="28" y="6" width="7" height="28" rx="2" fill="#ff5b2e"/>',
+    lap:'<rect x="8" y="8" width="24" height="17" rx="2" fill="#1d2bd8"/><path d="M4 30h32l-3-4H7z" fill="#ff5b2e"/>',
+    rocket:'<path d="M20 4c7 5 9 13 6 22h-12C11 17 13 9 20 4z" fill="#1d2bd8"/><circle cx="20" cy="15" r="3" fill="#fff"/><path d="M14 26l-5 6h8zM26 26l5 6h-8z" fill="#ff5b2e"/>',
+    seed:'<circle cx="20" cy="20" r="14" fill="none" stroke="#1d2bd8" stroke-width="3"/><path d="M20 12v16M12 20h16" stroke="#ff5b2e" stroke-width="3.5" stroke-linecap="round"/>'
+  };
+  const who = [
+    ["shop","Business owners","Advertise your products and services more strategically instead of relying only on organic reach."],
+    ["cart","Online vendors","Use Facebook and Instagram advertising to reach potential buyers."],
+    ["chart","Aspiring digital marketers","Develop practical Meta advertising skills you can use to manage campaigns for businesses."],
+    ["lap","Freelancers","Learn how to package advertising management as a professional service."],
+    ["rocket","Entrepreneurs","Understand how paid advertising can become part of your customer acquisition strategy."],
+    ["seed","Beginners","No previous professional advertising experience is required."]
+  ];
+  document.getElementById("whoList").innerHTML = who.map(([k,t,d])=>
+    `<div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">${ic[k]}</svg><h3>${t}</h3><p>${d}</p></div>`).join("");
+
+  const inc = ["Practical Meta Ads Manager lessons","Campaign setup demonstrations","Advertising copywriting guidance","Creative strategy resources","Audience research frameworks","Budget planning guidance","Campaign performance analysis templates","Practical campaign exercises"];
+  const tick = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  document.getElementById("incList").innerHTML = inc.map(t=>`<li>${tick}<span>${t}</span></li>`).join("");
+
+  const btn = document.getElementById("enrolBtn");
+  if (ENROL_URL) { btn.href = ENROL_URL; btn.target = "_blank"; btn.rel = "noopener"; }
+  else btn.addEventListener("click", e => { e.preventDefault(); document.getElementById("note").style.display = "block"; });
+}
+</script>
+</body>
+</html>

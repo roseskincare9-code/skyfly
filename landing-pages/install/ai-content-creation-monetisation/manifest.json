@@ -1,0 +1,29 @@
+{
+  "about": "Skill Forge sales page for AI Content Creation & Monetisation Academy (₦7,500), written by Claude in the Meta Ads Mastery Academy page's design for the owner's review, installed into ScaleForge Business Hub only (found by its creation record; its address name must match). NGN. The page already contains Skyfly's checkout (Enrol buttons open it), so version 2 equals version 1 ('connect' is empty). Paid with Paystack on the Hub's own account: on the training's own fixed-price payment link once one is set (Products → Paystack payment link), otherwise a payment Skyfly opens. Never shares the Meta Ads link.",
+  "business": {
+    "hub": "scaleforge",
+    "slug": "scaleforge-business-hub",
+    "name": "ScaleForge Business Hub",
+    "currency": "NGN"
+  },
+  "page": {
+    "name": "AI Content Creation & Monetisation Academy",
+    "slug": "ai-content-creation-monetisation",
+    "orderDestination": "checkout",
+    "currency": "NGN",
+    "digital": true,
+    "purchaseOn": "payment",
+    "notes": "Training sales page (AI Content Creation & Monetisation Academy, ₦7,500). The order becomes Paid only from Paystack's verified confirmation, and the customer is then enrolled. Purchase is sent once, only for Paid orders."
+  },
+  "products": [
+    {
+      "code": "ai-content-creation-monetisation",
+      "name": "AI Content Creation & Monetisation Academy",
+      "price": 7500,
+      "sortOrder": 1,
+      "description": "AI Content Creation & Monetisation Academy: 8 practical modules on creating content with AI tools (writing, visuals, short-form video, planning) and ways to earn from content skills."
+    }
+  ],
+  "pixels": [],
+  "connect": []
+}

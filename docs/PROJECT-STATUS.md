@@ -42,7 +42,7 @@ Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and
   managers (`verify_payments`) can confirm, reject or set a bank transfer order's payment status; staff can only view.
 - The page change ships as a one-time update in `landing-pages/install/larose-uk/manifest.json` (`updates`), applied at
   start-up to the published page only if its text still matches what was installed (an owner's later edits are never
-  overwritten), checked by Skyfly's usual page checks, recorded in the audit log. Migration 094 is additive.
+  overwritten), checked by Skyfly's usual page checks, recorded in the audit log. Migration 097 (`097_bank_transfer.sql`) is additive and keeps every existing payment method, `paystack` included.
 - Tests (20 Dec): `test/larose-uk-bank-transfer.test.js` (8) pass; full suite 1084/1084; `test/e2e/bank-transfer.e2e.js`
   17/17 checks (phone and desktop: choice shown only for Package 1, card default → £75 Stripe link, bank transfer →
   payment page, Copy, I HAVE PAID, Package 2 → £120 Stripe link, owner review).

@@ -32,6 +32,7 @@ import { metaLoginReady } from '../services/metaLogin.js';
 import { PLANS } from '../lib/plans.js';
 import { billingMode, canPayOnline, startCheckout, BillingError, payCurrencies } from '../services/billing.js';
 import { checkoutRoutes } from './checkouts.js';
+import { trainingRoutes } from './training.js';
 import { emailRoutes, emailContactRoutes } from './email.js';
 
 // Everything under /businesses/:businessId is only visible to that business's members
@@ -84,6 +85,9 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
     if (req.method === 'GET') {
       const { rows: [p] } = await pool.query("SELECT count(*)::int AS n FROM orders WHERE business_id = $1 AND status = 'pending' AND NOT is_test", [b.id]);
       res.locals.pendingCount = p.n;
+      // The Training section is shown to businesses that sell training (a digital landing page).
+      const { rows: [t] } = await pool.query('SELECT EXISTS (SELECT 1 FROM landing_pages WHERE business_id = $1 AND digital) AS yes', [b.id]);
+      res.locals.hasTraining = t.yes;
     }
     next();
   }));
@@ -176,6 +180,8 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
   scoped.use('/orders', need('orders'), ordersRoutes({ pool, config, onPaid, onOrderSaved }));
   // Abandoned checkouts: separate from orders (never counted as sales).
   scoped.use('/checkouts', need('orders'), checkoutRoutes({ pool, config }));
+  // Training: course sales and enrolments (revenue figures need the Analytics permission, as on Analytics).
+  scoped.use('/training', need('orders'), trainingRoutes({ pool }));
   scoped.use('/google-sheets', need('integrations'), googleSheetsRoutes({ pool, config, onOrderSaved }));
   // Old address of the Google Sheets screen.
   scoped.get(['/sheet-backup', '/sheet-backup/*'], (req, res) => {

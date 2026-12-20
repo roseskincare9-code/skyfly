@@ -50,15 +50,27 @@
       <textarea name="note" maxlength="1000" placeholder="e.g. Confirmed by phone, delivery Friday"></textarea>
       <p style="margin-bottom:0"><button type="submit">Save order status</button></p>
     </form>
-<% if (['stripe', 'paypal'].includes(order.payment_method)) { %>
+<% if ((enrolments || []).length) { %>
+    <div class="card" style="margin:0" data-enrolments>
+      <h2>Training access</h2>
+      <% enrolments.forEach((e) => { %><p style="margin:4px 0"><span class="pill <%= e.status === 'active' ? 'delivered' : 'cancelled' %>"><%= e.status === 'active' ? 'Enrolled' : 'Access revoked' %></span> <%= e.product_name %> <span class="muted" style="font-size:13px">· <%= e.status === 'active' ? `since ${formatDate(e.granted_at)}` : `${formatDate(e.revoked_at)}${e.revoked_reason ? ` · ${e.revoked_reason}` : ''}` %></span></p><% }) %>
+      <p class="muted" style="font-size:13px;margin-bottom:0">Created automatically when the payment is confirmed; never for an unpaid order.<% if (order.access_emailed_at) { %> Access email sent <%= formatDate(order.access_emailed_at) %>.<% } %></p>
+      <% if (order.payment_status === 'paid' && order.email && enrolments.some((e) => e.status === 'active') && can('payments')) { %>
+      <form method="post" action="<%= base %>/orders/<%= order.id %>/access-email" style="margin:8px 0 0" data-resend-access><%- include('partials/csrf') %><button class="secondary" type="submit"><%= order.access_emailed_at ? 'Resend access email' : 'Send access email' %></button></form>
+      <% } %>
+    </div>
+<% } %>
+<% if (['stripe', 'paypal', 'paystack'].includes(order.payment_method)) { %>
     <div class="card" style="margin:0" data-online-payment>
       <h2>Payment</h2>
       <p><span class="pill <%= order.payment_status === 'paid' ? 'delivered' : ['failed','refunded'].includes(order.payment_status) ? 'cancelled' : 'pending' %>" data-payment-status><%= PAYMENT_LABELS[order.payment_status] %></span> · <%= PAYMENT_METHOD_LABELS[order.payment_method] %></p>
-      <p class="muted" style="font-size:13px">Set only by <%= order.payment_method === 'stripe' ? 'Stripe' : 'PayPal' %>'s verified confirmation, never by hand or by the customer's browser.</p>
-      <% (payments || []).forEach((t) => { %><p class="muted" style="font-size:13px;margin:4px 0" data-payment-tx><%= t.kind === 'refund' ? 'Refund' : 'Payment' %> <%= t.provider_payment_id || t.provider_ref %> · <%= formatMoney(t.amount_minor, t.currency) %> · <strong><%= t.status %></strong><%= t.failure_reason ? ` · ${t.failure_reason}` : '' %> · <%= formatDate(t.updated_at) %></p><% }) %>
+      <p class="muted" style="font-size:13px">Set only by <%= { stripe: 'Stripe', paypal: 'PayPal', paystack: 'Paystack' }[order.payment_method] %>'s verified confirmation, never by hand or by the customer's browser.</p>
+      <% (payments || []).forEach((t) => { %><p class="muted" style="font-size:13px;margin:4px 0" data-payment-tx><%= t.kind === 'refund' ? 'Refund' : 'Payment' %> <%= t.provider_payment_id ? `${t.provider_payment_id} (transaction reference ${t.provider_ref})` : t.provider_ref %> · <%= formatMoney(t.amount_minor, t.currency) %> · <strong><%= t.status %></strong><%= t.failure_reason ? ` · ${t.failure_reason}` : '' %> · <%= formatDate(t.updated_at) %></p><% }) %>
       <div class="row" style="gap:8px;margin-top:8px">
         <% if (['pending', 'failed'].includes(order.payment_status)) { %><form method="post" action="<%= base %>/orders/<%= order.id %>/payment/check" style="margin:0"><%- include('partials/csrf') %><button class="secondary" type="submit">Check payment status</button></form><% } %>
-        <% if (order.payment_status === 'paid' && can('payments')) { %><details data-refund style="display:inline-block"><summary class="btn secondary">Refund…</summary><p class="muted" style="font-size:13px;margin:6px 0">Refund the full amount to the customer through <%= order.payment_method === 'stripe' ? 'Stripe' : 'PayPal' %>? This cannot be undone.</p><form method="post" action="<%= base %>/orders/<%= order.id %>/payment/refund" style="margin:0"><%- include('partials/csrf') %><button class="secondary" type="submit">Yes, refund</button></form></details><% } %>
+        <% const refundPending = (payments || []).some((t) => t.kind === 'refund' && t.status === 'pending'); %>
+        <% if (refundPending) { %><p class="muted" style="font-size:13px;margin:0" data-refund-pending>Refund requested: waiting for <%= { stripe: 'Stripe', paypal: 'PayPal', paystack: 'Paystack' }[order.payment_method] %> to process it. The order shows Refunded<%= order.payment_method === 'paystack' ? ' and access is removed' : '' %> once it is processed.</p><% } %>
+        <% if (order.payment_status === 'paid' && can('payments') && !refundPending) { %><details data-refund style="display:inline-block"><summary class="btn secondary">Refund…</summary><p class="muted" style="font-size:13px;margin:6px 0">Refund the full amount to the customer through <%= { stripe: 'Stripe', paypal: 'PayPal', paystack: 'Paystack' }[order.payment_method] %>?<%= order.payment_method === 'paystack' ? ' Their course access is removed when Paystack processes the refund.' : '' %> This cannot be undone.</p><form method="post" action="<%= base %>/orders/<%= order.id %>/payment/refund" style="margin:0"><%- include('partials/csrf') %><button class="secondary" type="submit">Yes, refund</button></form></details><% } %>
       </div>
     </div>
     <% } else if (order.payment_method === 'bank_transfer' && !can('verify_payments')) { %>

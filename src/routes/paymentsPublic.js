@@ -1,6 +1,7 @@
 // Public payment routes: the customer's return from Stripe / PayPal, "pay again" for an unpaid online
 // order, and the gateways' webhooks. The return pages never mark an order paid on their own: they ask
 // the gateway server-to-server (Stripe session / PayPal capture) and only that answer counts.
+import rateLimit from 'express-rate-limit';
 import express, { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
 import { verifyWebhook as verifyPaystack, applyPayment as applyPlanPayment, refundPayment as refundPlanPayment } from '../services/billing.js';
@@ -8,6 +9,7 @@ import {
   stripe, paypal, markPaid, markFailed, markRefunded, checkTransaction, capturePaypal, startPayment, firstDelivery, noteOutcome, PaymentError,
 } from '../services/payments.js';
 import { handleLinkWebhook } from '../services/stripeLinks.js';
+import { handlePaystackOrderWebhook, startPaystackPayment, checkPaystack, PaystackOrderError } from '../services/paystackOrders.js';
 
 const baseUrl = (req, config) => config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
 
@@ -36,6 +38,12 @@ export function paymentWebhookRoutes({ pool, config, onPaid = null }) {
       }
     }
     return res.json({ received: true, outcome: 'ignored' });
+  }));
+  // ScaleForge Business Hub's course sales, on the Hub's OWN Paystack account (a different account and secret
+  // from Skyfly's billing above): signature = HMAC-SHA512 of the raw body with the Hub's secret key.
+  router.post('/webhooks/paystack/orders', raw, asyncHandler(async (req, res) => {
+    const r = await handlePaystackOrderWebhook(pool, config, { rawBody: Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '', signature: req.get('x-paystack-signature'), onPaid });
+    res.status(r.status).json(r.body);
   }));
   router.post('/webhooks/stripe', raw, asyncHandler(async (req, res) => {
     const body = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
@@ -118,6 +126,40 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     toConfirmation(res, o);
   }));
 
+  // Back from Paystack (paid, cancelled or closed), and the "Confirming your payment" page's re-checks: Skyfly asks
+  // Paystack itself (server to server); the visit alone changes nothing. A payment Paystack reports as not completed
+  // (abandoned: the customer cancelled or closed the payment page) is closed as not completed; it is still applied
+  // if Paystack later confirms it. Each visit asks Paystack: limited per network.
+  const returnLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    handler: (req, res) => res.status(429).render('notice', { title: 'Please wait a moment', message: 'Too many checks from this network. If you have paid, you will receive your confirmation by email as soon as Paystack confirms the payment.' }) });
+  router.get('/pay/paystack/return', returnLimit, asyncHandler(async (req, res) => {
+    const o = await orderFor(req);
+    if (!o) return res.status(404).render('error', { message: 'Order not found.' });
+    // Open attempts, and attempts closed as not completed in the last 2 days: a customer can still pay on an older
+    // Paystack page left open in another tab, and that payment must be found here too (not only by the webhook).
+    const { rows } = await pool.query(
+      `SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment'
+          AND (status IN ('created', 'pending') OR (status = 'canceled' AND created_at > now() - interval '48 hours'))
+        ORDER BY id DESC LIMIT 10`, [o.id]);
+    for (const t of rows) {
+      const r = await checkPaystack(pool, config, t, { onPaid }).catch((err) => { console.error('Paystack return check failed:', err.message); return { outcome: 'error' }; });
+      if (r.outcome === 'pending' && r.paystackStatus === 'abandoned' && t.status !== 'canceled') {
+        await markFailed(pool, { provider: 'paystack', ref: t.provider_ref, status: 'canceled', reason: 'Not completed on Paystack (cancelled or closed by the customer)' });
+      }
+    }
+    const n = parseInt(String(req.query.n ?? ''), 10);
+    res.redirect(`/o/${o.reference}?t=${o.access_token}${Number.isInteger(n) && n > 0 ? `&n=${Math.min(n, 99)}` : ''}`);
+  }));
+
+  // The removed payment-link mode's return address. Skyfly no longer asks Paystack about a reference it did not
+  // create (the Paystack account is shared with another business), so this page only reassures the customer.
+  router.get('/pay/paystack/link-return', (req, res) => {
+    res.status(200).render('notice', {
+      title: 'Thank you',
+      message: 'If your payment went through, your enrolment is confirmed by email once it has been verified. You can close this page.',
+    });
+  });
+
   router.get('/pay/:provider(stripe|paypal)/cancel', asyncHandler(async (req, res) => {
     const o = await orderFor(req);
     if (!o) return res.status(404).render('error', { message: 'Order not found.' });
@@ -136,10 +178,11 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     if (!o) return res.status(404).render('error', { message: 'Order not found.' });
     if (o.payment_status === 'paid') return toConfirmation(res, o);
     try {
-      const { redirectUrl } = await startPayment(pool, config, o.id, { baseUrl: baseUrl(req, config) });
+      const start = o.payment_method === 'paystack' ? startPaystackPayment : startPayment;
+      const { redirectUrl } = await start(pool, config, o.id, { baseUrl: baseUrl(req, config), onPaid });
       res.redirect(303, redirectUrl);
     } catch (err) {
-      if (err instanceof PaymentError) return res.status(err.status).render('error', { message: err.message });
+      if (err instanceof PaymentError || err instanceof PaystackOrderError) return res.status(err.status).render('error', { message: err.message });
       throw err;
     }
   }));

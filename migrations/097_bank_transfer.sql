@@ -8,7 +8,7 @@
 --   * Each "I have paid" submission is kept (name, order number as typed, amount, reference, optional receipt),
 --     with who confirmed or rejected it and when.
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_method_check;
-ALTER TABLE orders ADD CONSTRAINT orders_payment_method_check CHECK (payment_method IN ('cod', 'stripe', 'paypal', 'bank_transfer'));
+ALTER TABLE orders ADD CONSTRAINT orders_payment_method_check CHECK (payment_method IN ('cod', 'stripe', 'paypal', 'paystack', 'bank_transfer'));
 
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS bank_transfer JSONB;
 

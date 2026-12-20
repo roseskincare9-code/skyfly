@@ -8,13 +8,15 @@
 // It never prints, writes or returns the value: only its name, length and status codes.
 const API = 'https://api.render.com/v1';
 const SERVICE_ID = 'srv-db8dgdhsrm7s73e959qg';
-const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN', 'PAYSTACK_SECRET_KEY'];
+const ALLOWED = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'META_APP_ID', 'META_APP_SECRET', 'META_LOGIN_CONFIG_ID', 'RESEND_API_KEY', 'CLOUDFLARE_API_TOKEN', 'PAYSTACK_SECRET_KEY', 'SCALEFORGE_PAYSTACK_SECRET_KEY', 'SCALEFORGE_PAYSTACK_SUBACCOUNT'];
 const NAME = String(process.env.SECRET_NAME ?? '');
 const VALUE = String(process.env.SECRET_VALUE ?? '').trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Non-secret rollout switches with one fixed value each, set by this code (never from a form or a secret).
 // SKYFLY_CREDENTIAL_WRITE=v1: W6 rollout step 0 (docs/credential-encryption.md §6 and §11).
-const FIXED = { SKYFLY_CREDENTIAL_WRITE: 'v1' };
+// SCALEFORGE_PAYSTACK_LIVE_APPROVED=yes: the owner's deliberate approval for ScaleForge Business Hub to take real
+// (live) Paystack payments for its training orders. Without it a live key is ignored and only test orders can pay.
+const FIXED = { SKYFLY_CREDENTIAL_WRITE: 'v1', SCALEFORGE_PAYSTACK_LIVE_APPROVED: 'yes' };
 // Must stay absent while the fixed switch is set (W6: v1 reading on, no key rotation).
 const MUST_STAY_UNSET = { SKYFLY_CREDENTIAL_WRITE: ['SKYFLY_LEGACY_CREDENTIALS', 'SKYFLY_ENCRYPTION_KEYS_PREVIOUS'] };
 
@@ -36,6 +38,14 @@ async function providerCheck(name, value) {
   if (name === 'RESEND_API_KEY') return { provider: 'Resend', status: await get('https://api.resend.com/domains', { Authorization: `Bearer ${value}` }) };
   // Paystack: lists one transaction with the key (read-only); 401 means the key is wrong.
   if (name === 'PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/transaction?perPage=1', { Authorization: `Bearer ${value}` }) };
+  // ScaleForge: the Paystack account is shared with Larose Skincare, so the check reads no transaction at all. It asks
+  // Paystack to verify a reference that cannot exist: a valid key with the "verify transaction" permission gets 400
+  // ("Transaction reference not found"); a wrong key gets 401, and a restricted key without that permission 401/403.
+  if (name === 'SCALEFORGE_PAYSTACK_SECRET_KEY') {
+    const { randomBytes } = await import('node:crypto');
+    const status = await get(`https://api.paystack.co/transaction/verify/skyfly-key-check-${randomBytes(8).toString('hex')}`, { Authorization: `Bearer ${value}` });
+    return { provider: 'Paystack', status, accepted: status === 400 || status === 404 || status === 200 };
+  }
   if (name === 'CLOUDFLARE_API_TOKEN') return { provider: 'Cloudflare', status: await get('https://api.cloudflare.com/client/v4/user/tokens/verify', { Authorization: `Bearer ${value}` }) };
   return null;
 }
@@ -52,6 +62,19 @@ if (!VALUE) {
 if (NAME === 'PAYSTACK_SECRET_KEY') {
   if (/^sk_live_/.test(VALUE)) { console.log('REFUSED: this is a Paystack LIVE secret key. Only a test key (sk_test_…) can be set until live billing is approved. Nothing was changed.'); process.exit(1); }
   if (!/^sk_test_[A-Za-z0-9]+$/.test(VALUE)) { console.log(`REFUSED: PAYSTACK_SECRET_KEY must be the Paystack TEST secret key (starts with "sk_test_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`); process.exit(1); }
+}
+// ScaleForge Business Hub's Paystack key for production: only a LIVE key, either a restricted key (rk_live_…,
+// recommended: limited to the calls Skyfly makes) or a secret key (sk_live_…). Test keys are for development and
+// test environments, never the production service. A live key only takes real payments once
+// SCALEFORGE_PAYSTACK_LIVE_APPROVED is set to yes (a separate, deliberate step); until then it is ignored.
+if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^(sk|rk)_live_[A-Za-z0-9_]+$/.test(VALUE)) {
+  console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be a Paystack LIVE key (starts with "rk_live_" or "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : /^(sk|rk)_test_/.test(VALUE) ? '; this is a test key' : ''}. Nothing was changed.`);
+  process.exit(1);
+}
+// The Paystack subaccount the Hub's checkouts settle into (not a secret; an ACCT_ code).
+if (NAME === 'SCALEFORGE_PAYSTACK_SUBACCOUNT' && !/^ACCT_[A-Za-z0-9]+$/.test(VALUE)) {
+  console.log('REFUSED: SCALEFORGE_PAYSTACK_SUBACCOUNT must be a Paystack subaccount code (starts with "ACCT_"). Nothing was changed.');
+  process.exit(1);
 }
 if (/\s/.test(VALUE)) throw new Error(`${NAME} contains spaces or line breaks; save it again without them. Nothing was changed.`);
 // Shape hints only (never the value): help the owner fix a mis-pasted secret. The provider decides validity.
@@ -70,7 +93,12 @@ if (check) {
     console.log(`${check.provider} rejected the key (HTTP ${check.status}). Nothing was changed on Render.${hints.length ? ' Likely cause: the saved secret ' + hints[0] + '.' : ' Create a new key and save it again as the secret.'}`);
     process.exit(1);
   }
-  if (check.status >= 400) console.log(`Note: ${check.provider} answered ${check.status}; the key is set anyway (it was not rejected as invalid).`);
+  if (check.accepted === false) {
+    console.log(`${check.provider} did not confirm the key (HTTP ${check.status}). Nothing was changed on Render; run the workflow again later.`);
+    process.exit(1);
+  }
+  if (check.accepted) console.log(`${check.provider} accepted the key (a made-up reference was reported as not found; no transaction was read).`);
+  else if (check.status >= 400) console.log(`Note: ${check.provider} answered ${check.status}; the key is set anyway (it was not rejected as invalid).`);
 }
 
 // CHECK_ONLY=1: stop after the provider check (used by "Configure Skyfly" in check mode). Nothing on Render changes.
@@ -86,9 +114,17 @@ console.log(`Render: ${NAME} ${before.includes(NAME) ? 'updated' : 'added'} on t
 
 // SKIP_DEPLOY=1: set the variable only; a later step redeploys (used to set META_APP_ID and META_APP_SECRET together).
 if (process.env.SKIP_DEPLOY === '1') { console.log('Not redeployed yet (a later step redeploys).'); process.exit(0); }
-const deploy = await render(`/services/${SERVICE_ID}/deploys`, { method: 'POST', body: { clearCache: 'do_not_clear' } });
+// ScaleForge settings redeploy the commit that is already live, so setting the key never ships code that is merged
+// into main but not yet approved for deployment.
+let liveCommit = null;
+if (NAME.startsWith('SCALEFORGE_')) {
+  const recent = (await render(`/services/${SERVICE_ID}/deploys?limit=5`)).map((x) => x.deploy ?? x);
+  liveCommit = recent.find((x) => x.status === 'live')?.commit?.id ?? null;
+  if (!liveCommit) { console.log('No live deploy with a commit was found: the variable is saved but NOT redeployed. Redeploy the live commit from Render.'); process.exit(1); }
+}
+const deploy = await render(`/services/${SERVICE_ID}/deploys`, { method: 'POST', body: { clearCache: 'do_not_clear', ...(liveCommit ? { commitId: liveCommit } : {}) } });
 const id = (deploy.deploy ?? deploy).id;
-console.log(`Redeploying (deploy ${id})…`);
+console.log(`Redeploying${liveCommit ? ` the live commit ${liveCommit.slice(0, 7)}` : ''} (deploy ${id})…`);
 let status = '';
 for (let i = 0; i < 90 && !['live', 'build_failed', 'update_failed', 'canceled', 'deactivated'].includes(status); i += 1) {
   await sleep(10000);
