@@ -72,7 +72,7 @@ after(async () => { app.close(); mock.close(); await pool.end(); });
 test('Enrol goes straight to a Paystack checkout for that training, at its own price; no thank-you before payment', async () => {
   for (const [slug, amount] of Object.entries(COURSES)) {
     const cat = (await request(app).get(`/api/public/pages/${slug}/catalog`).set('Origin', 'null')).body;
-    assert.deepEqual(cat.paystack, { currency: 'NGN', links: [] }, 'test mode: no payment link, Skyfly opens the checkout');
+    assert.deepEqual(cat.paystack, { currency: 'NGN' }, 'Skyfly opens the checkout (no payment links)');
     const before = ps.init.length;
     const r = await enrol(slug, { email: `first-${slug}@example.com` });
     assert.equal(r.status, 201, JSON.stringify(r.body));

@@ -115,10 +115,8 @@ test('installs into ScaleForge Business Hub only: the page (digital, Purchase on
     ['whatsapp-business-sales-mastery', 'WhatsApp Business & Sales Mastery', 750000],
     ['meta-ads-mastery', 'Facebook & Instagram Ads Mastery', 1500000],
   ]);
-  // The owner's ₦15,000 Paystack payment link comes with the package. These tests cover the API checkout (used for a
-  // training without a link), so the link is cleared here; test/training-links.test.js covers the link.
-  assert.equal((await one("SELECT payment_link FROM products WHERE business_id = $1 AND code = 'meta-ads-mastery'", [hub.id])).payment_link, 'https://paystack.shop/pay/nuohd66fo4');
-  await pool.query("UPDATE products SET payment_link = NULL WHERE business_id = $1", [hub.id]);
+  // No payment link comes with the package: every training pays on a checkout Skyfly opens.
+  assert.equal((await one("SELECT payment_link FROM products WHERE business_id = $1 AND code = 'meta-ads-mastery'", [hub.id])).payment_link, null);
   // Only the Meta Ads training is sold on this page.
   const { rows: onPage } = await pool.query('SELECT p.code FROM landing_page_products l JOIN products p ON p.id = l.product_id WHERE l.landing_page_id = $1', [pageId]);
   assert.deepEqual(onPage.map((x) => x.code), ['meta-ads-mastery']);
@@ -150,7 +148,7 @@ test('the hosted page loads with the original design, Skyfly\'s SDK and the chec
   assert.match(res.text, /sdk\/skyfly\.js/);
   const cat = (await request(app).get('/api/public/pages/meta-ads-mastery/catalog').expect(200)).body;
   assert.equal(cat.digital, true);
-  assert.deepEqual(cat.paystack, { currency: 'NGN', links: [] });
+  assert.deepEqual(cat.paystack, { currency: 'NGN' });
   assert.deepEqual(cat.products.map((p) => [p.code, p.price]), [['meta-ads-mastery', 15000]]);
   assert.deepEqual(cat.delivery, { fee: 0, freeFrom: null });
 });

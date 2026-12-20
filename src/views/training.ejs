@@ -28,7 +28,7 @@
           <td><a href="<%= base %>/orders?product=<%= p.code %>"><%= p.name %></a></td>
           <td><%= formatMoney(p.price_minor, p.currency) %></td>
           <td><span class="pill <%= p.active ? 'delivered' : 'cancelled' %>"><%= p.active ? 'On sale' : 'Hidden' %></span></td>
-          <td><%= p.pages || 'Not on a page yet' %><% if (p.payment_link) { %><br><span class="muted" style="font-size:12px" data-payment-link>Paid on Paystack link <%= p.payment_link.replace('https://', '') %></span><% } %></td>
+          <td><%= p.pages || 'Not on a page yet' %></td>
           <td><%= p.orders %></td><td><%= p.paid %></td><td><%= p.pending %></td><td><%= p.cancelled %></td>
           <% if (showMoney) { %><td><%= formatMoney(p.revenue, p.currency) %></td><% } %>
           <td><a href="<%= base %>/training?product=<%= p.code %>#enrolments"><%= p.enrolled %></a></td>

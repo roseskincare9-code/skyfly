@@ -75,7 +75,7 @@ test('test key: a TEST ORDER on any training (Meta Ads included) uses a Paystack
     clearOriginCache();
     for (const slug of SLUGS) {
       const cat = (await request(s.app).get(`/api/public/pages/${slug}/catalog`).set('Origin', 'null')).body;
-      assert.deepEqual(cat.paystack, { currency: 'NGN', links: [] }, slug);
+      assert.deepEqual(cat.paystack, { currency: 'NGN' }, slug);
       calls.length = 0;
       const r = await order(s.app, slug, 'paystack', 'TEST ORDER Ada');
       assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -89,23 +89,45 @@ test('test key: a TEST ORDER on any training (Meta Ads included) uses a Paystack
   } finally { await s.close(); }
 });
 
-test('live key: Meta Ads keeps its own payment link; each ₦7,500 training gets a checkout for that one order', async () => {
+test('live key: every training, Meta Ads included, gets a Paystack checkout opened by Skyfly for that one order; an old stored payment link is never used', async () => {
   const s = await launch({ secretKey: 'sk_live_go_live_only', mode: 'live' });
   try {
-    const links = (await s.pool.query('SELECT code, payment_link FROM products WHERE business_id = $1 ORDER BY code', [s.hub])).rows;
-    assert.deepEqual(links.map((p) => [p.code, p.payment_link]), [
-      ['ai-content-creation-monetisation', null], ['meta-ads-mastery', META_LINK], ['whatsapp-business-sales-mastery', null]]);
+    // A payment link still stored on a product (as production has for Meta Ads): kept in the data, never used.
+    await s.pool.query("UPDATE products SET payment_link = $2 WHERE business_id = $1 AND code = 'meta-ads-mastery'", [s.hub, META_LINK]);
+    const cat = (await request(s.app).get('/api/public/pages/meta-ads-mastery/catalog').set('Origin', 'null')).body;
+    assert.deepEqual(cat.paystack, { currency: 'NGN' });
     const refs = new Set();
+    const prices = { 'ai-content-creation-monetisation': 750000, 'whatsapp-business-sales-mastery': 750000, 'meta-ads-mastery': 1500000 };
     for (const slug of SLUGS) {
       calls.length = 0;
       const r = await order(s.app, slug, 'paystack');
       assert.equal(r.status, 201, JSON.stringify(r.body));
-      if (slug === 'meta-ads-mastery') { assert.equal(r.body.payment.redirectUrl, META_LINK); assert.equal(calls.length, 0); continue; }
+      assert.notEqual(r.body.payment.redirectUrl, META_LINK, slug);
       assert.equal(calls.length, 1);
-      assert.equal(calls[0].body.amount, 750000);
+      assert.equal(calls[0].path, '/transaction/initialize');
+      assert.equal(calls[0].body.amount, prices[slug]);
+      assert.equal(calls[0].body.currency, 'NGN');
       assert.equal(calls[0].body.metadata.skyfly_order, r.body.reference);
+      assert.equal(calls[0].body.channels, undefined, 'payment methods are not restricted: Paystack shows what the account has enabled');
+      assert.equal(calls[0].body.subaccount, undefined, 'no settlement subaccount unless one is configured');
       assert.ok(!refs.has(calls[0].body.reference)); refs.add(calls[0].body.reference);
       assert.equal(r.body.payment.redirectUrl, `https://checkout.paystack.com/${calls[0].body.reference}`);
     }
+    // The old payment-link return address asks Paystack about nothing (it could name another business's payment).
+    calls.length = 0;
+    const back = await request(s.app).get('/pay/paystack/link-return?reference=T123456larose');
+    assert.equal(back.status, 200);
+    assert.equal(calls.length, 0);
+  } finally { await s.close(); }
+});
+
+test('live key with a settlement subaccount: each checkout settles to it', async () => {
+  const s = await launch({ secretKey: 'sk_live_go_live_only', mode: 'live', subaccount: 'ACCT_skillforge1' });
+  try {
+    calls.length = 0;
+    const r = await order(s.app, 'whatsapp-business-sales-mastery', 'paystack');
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(calls[0].body.subaccount, 'ACCT_skillforge1');
+    assert.equal(calls[0].body.amount, 750000);
   } finally { await s.close(); }
 });

@@ -78,10 +78,19 @@
     <div class="line"><span class="muted">Placed</span><span><%= formatDate(order.created_at) %></span></div>
   </section>
 
+  <% (locals.delivery || []).forEach((d) => { %>
+  <section class="card" data-access>
+    <h2><%= d.product %>: your access</h2>
+    <% if (d.message) { %><p style="margin:0 0 8px" data-confirmation-message><%- d.message %></p><% } %>
+    <% if (d.access) { %><div style="padding:12px;border-radius:10px;background:#f2f4ff;overflow-wrap:anywhere" data-access-instructions><%- d.access %></div>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">These access details are private to you: please do not share them.</p><% } %>
+  </section>
+  <% }) %>
+
   <section class="card">
     <h2>What happens next</h2>
     <% if (order.digital) { %>
-    <p style="margin:0" data-thanks><% if (order.payment_status === 'paid') { %>You are enrolled. We will send your training access to the email and phone number you gave us.<% } else { %>As soon as your payment is confirmed, you are enrolled and we send your training access to the email and phone number you gave us.<% } %> Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
+    <p style="margin:0" data-thanks><% if (order.payment_status === 'paid' && (locals.delivery || []).some((d) => d.access)) { %>You are enrolled. Your access details are above, and we have emailed them to you.<% } else if (order.payment_status === 'paid') { %>You are enrolled. We will send your training access to the email and phone number you gave us.<% } else { %>As soon as your payment is confirmed, you are enrolled and we send your training access to the email and phone number you gave us.<% } %> Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
     <% } else { %>
     <p style="margin:0" data-thanks>Our team will contact you shortly to confirm the details and delivery. You can speak with our representative on WhatsApp using the button below. Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
     <% } %>

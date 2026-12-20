@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { checkTransaction, refundOrder, PaymentError } from '../services/payments.js';
-import { grantEnrolments, revokeEnrolments } from '../services/enrolments.js';
+import { grantEnrolments, revokeEnrolments, sendAccessEmail } from '../services/enrolments.js';
 import { asyncHandler } from '../lib/http.js';
 import { toCsv } from '../lib/csv.js';
 import { ORDER_STATUSES, PAYMENT_STATUSES, STATUS_LABELS, STATUS_VALUES, PAYMENT_LABELS, PAYMENT_VALUES, PAYMENT_METHOD_LABELS } from '../lib/statuses.js';
@@ -319,6 +319,18 @@ export function ordersRoutes({ pool, config, onPaid = null, onOrderSaved = () =>
     const { rows } = await pool.query("SELECT * FROM payment_transactions WHERE order_id = $1 AND business_id = $2 AND kind = 'payment' AND status IN ('created', 'pending') ORDER BY id DESC", [order.id, req.business.id]);
     for (const t of rows) await checkTransaction(pool, config, t, { onPaid }).catch((err) => console.error('Payment check failed:', err.message));
     await audit(pool, req, { action: 'payment.checked', businessId: req.business.id, entityType: 'order', entityId: order.reference });
+    res.redirect(`${res.locals.base}/orders/${order.id}?saved=1`);
+  }));
+  // The customer's access email again (for example after the access instructions were added or changed).
+  router.post('/:orderId/access-email', asyncHandler(async (req, res) => {
+    const order = await loadOrder(req);
+    if (!order) return res.status(404).render('error', { message: 'Order not found.' });
+    if (!res.locals.can('payments')) return res.status(403).render('error', { message: 'Only the business owner can send access emails.' });
+    if (order.payment_status !== 'paid') return res.status(409).render('error', { message: 'Access is sent only for a paid order.' });
+    await pool.query('UPDATE orders SET access_emailed_at = NULL WHERE id = $1 AND business_id = $2', [order.id, req.business.id]);
+    const r = await sendAccessEmail(pool, config, order.id).catch((err) => ({ sent: false, reason: err.message }));
+    await audit(pool, req, { action: 'enrolment.access_email_requested', businessId: req.business.id, entityType: 'order', entityId: order.reference, details: { sent: r.sent } });
+    if (!r.sent) return res.status(409).render('error', { message: `The access email was not sent (${r.reason}).` });
     res.redirect(`${res.locals.base}/orders/${order.id}?saved=1`);
   }));
   router.post('/:orderId/payment/refund', asyncHandler(async (req, res) => {
