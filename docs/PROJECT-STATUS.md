@@ -4,6 +4,21 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
+## Larose UK page: Paystack international payment check (20 Dec 2026), READ-ONLY, NOTHING CHANGED
+
+- Skyfly's Render web service has one Paystack key: `SCALEFORGE_PAYSTACK_SECRET_KEY` (a full live secret key, `sk_live_`, not a
+  restricted key). `SCALEFORGE_PAYSTACK_LIVE_APPROVED` is not set, so Skyfly ignores the key and Skill Forge checkout is off.
+  There is no `PAYSTACK_SECRET_KEY` and no Larose-specific Paystack key. The video worker has no payment settings.
+- docs/scaleforge-training.md says Skill Forge and Larose share one Paystack business account. Using that key to read the
+  account's settings would be using the Skill Forge key for Larose, which the owner has not authorised, so no Paystack API
+  call was made.
+- Paystack's website could not be reached from the work environment, so its published currency rules were not read.
+- The Larose pages (Skyfly UK page and the owner's GitHub Pages copy) contain no Paystack code. The UK page still uses the
+  Stripe payment links; nothing was changed.
+- Result: international payments, UK Visa and Mastercard, and GBP, USD and NGN checkout on the Larose account are all
+  UNCONFIRMED. The owner needs to check them in the Paystack dashboard (Settings → Preferences/Payments; Compliance), or
+  authorise read-only API checks.
+
 ## Larose UK page: Package 1 (£75) by UK bank transfer (16 Dec 2026), BUILT AND TESTED, NOT DEPLOYED
 
 Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and browser); not merged, not deployed, not verified live.
