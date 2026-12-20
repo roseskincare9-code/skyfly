@@ -110,11 +110,11 @@ before(async () => {
 after(async () => { app.close(); paystack.close(); emailApi.close(); await pool.end(); });
 
 test('the three courses keep their prices; payment settings default to Paystack on, nothing private set', async () => {
-  const { rows } = await pool.query('SELECT code, price_minor, paystack_enabled, payoneer_enabled, confirmation_message, access_instructions, payment_link FROM products WHERE business_id = $1 ORDER BY sort_order', [hub]);
-  assert.deepEqual(rows.map((r) => [r.code, Number(r.price_minor), r.paystack_enabled, r.payoneer_enabled, r.confirmation_message, r.access_instructions, r.payment_link]), [
-    ['ai-content-creation-monetisation', 750000, true, false, null, null, null],
-    ['whatsapp-business-sales-mastery', 750000, true, false, null, null, null],
-    ['meta-ads-mastery', 1500000, true, false, null, null, null],
+  const { rows } = await pool.query('SELECT code, price_minor, paystack_enabled, confirmation_message, access_instructions, payment_link FROM products WHERE business_id = $1 ORDER BY sort_order', [hub]);
+  assert.deepEqual(rows.map((r) => [r.code, Number(r.price_minor), r.paystack_enabled, r.confirmation_message, r.access_instructions, r.payment_link]), [
+    ['ai-content-creation-monetisation', 750000, true, null, null, null],
+    ['whatsapp-business-sales-mastery', 750000, true, null, null, null],
+    ['meta-ads-mastery', 1500000, true, null, null, null],
   ]);
 });
 

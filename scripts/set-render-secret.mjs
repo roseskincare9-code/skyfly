@@ -38,7 +38,9 @@ async function providerCheck(name, value) {
   if (name === 'RESEND_API_KEY') return { provider: 'Resend', status: await get('https://api.resend.com/domains', { Authorization: `Bearer ${value}` }) };
   // Paystack: lists one transaction with the key (read-only); 401 means the key is wrong.
   if (name === 'PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/transaction?perPage=1', { Authorization: `Bearer ${value}` }) };
-  if (name === 'SCALEFORGE_PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/transaction?perPage=1', { Authorization: `Bearer ${value}` }) };
+  // ScaleForge: the Paystack account is shared with Larose Skincare, so the check reads no transaction at all, only
+  // Paystack's list of Nigerian banks (any valid secret key gets 200; a wrong key gets 401).
+  if (name === 'SCALEFORGE_PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/bank?country=nigeria&perPage=1', { Authorization: `Bearer ${value}` }) };
   if (name === 'CLOUDFLARE_API_TOKEN') return { provider: 'Cloudflare', status: await get('https://api.cloudflare.com/client/v4/user/tokens/verify', { Authorization: `Bearer ${value}` }) };
   return null;
 }
@@ -56,10 +58,11 @@ if (NAME === 'PAYSTACK_SECRET_KEY') {
   if (/^sk_live_/.test(VALUE)) { console.log('REFUSED: this is a Paystack LIVE secret key. Only a test key (sk_test_…) can be set until live billing is approved. Nothing was changed.'); process.exit(1); }
   if (!/^sk_test_[A-Za-z0-9]+$/.test(VALUE)) { console.log(`REFUSED: PAYSTACK_SECRET_KEY must be the Paystack TEST secret key (starts with "sk_test_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`); process.exit(1); }
 }
-// ScaleForge Business Hub's own Paystack account (training orders in naira). Test or live secret key; a live key
-// only takes real payments once SCALEFORGE_PAYSTACK_LIVE_APPROVED is set to yes (a separate, deliberate step).
-if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^sk_(test|live)_[A-Za-z0-9]+$/.test(VALUE)) {
-  console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be a Paystack secret key (starts with "sk_test_" or "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`);
+// ScaleForge Business Hub's Paystack key for production: only the LIVE secret key (test keys are for development
+// and test environments, never the production service). A live key only takes real payments once
+// SCALEFORGE_PAYSTACK_LIVE_APPROVED is set to yes (a separate, deliberate step); until then it is ignored.
+if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^sk_live_[A-Za-z0-9]+$/.test(VALUE)) {
+  console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be the Paystack LIVE secret key (starts with "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : /^sk_test_/.test(VALUE) ? '; this is a test key' : ''}. Nothing was changed.`);
   process.exit(1);
 }
 // The Paystack subaccount the Hub's checkouts settle into (not a secret; an ACCT_ code).
@@ -100,9 +103,17 @@ console.log(`Render: ${NAME} ${before.includes(NAME) ? 'updated' : 'added'} on t
 
 // SKIP_DEPLOY=1: set the variable only; a later step redeploys (used to set META_APP_ID and META_APP_SECRET together).
 if (process.env.SKIP_DEPLOY === '1') { console.log('Not redeployed yet (a later step redeploys).'); process.exit(0); }
-const deploy = await render(`/services/${SERVICE_ID}/deploys`, { method: 'POST', body: { clearCache: 'do_not_clear' } });
+// ScaleForge settings redeploy the commit that is already live, so setting the key never ships code that is merged
+// into main but not yet approved for deployment.
+let liveCommit = null;
+if (NAME.startsWith('SCALEFORGE_')) {
+  const recent = (await render(`/services/${SERVICE_ID}/deploys?limit=5`)).map((x) => x.deploy ?? x);
+  liveCommit = recent.find((x) => x.status === 'live')?.commit?.id ?? null;
+  if (!liveCommit) { console.log('No live deploy with a commit was found: the variable is saved but NOT redeployed. Redeploy the live commit from Render.'); process.exit(1); }
+}
+const deploy = await render(`/services/${SERVICE_ID}/deploys`, { method: 'POST', body: { clearCache: 'do_not_clear', ...(liveCommit ? { commitId: liveCommit } : {}) } });
 const id = (deploy.deploy ?? deploy).id;
-console.log(`Redeploying (deploy ${id})…`);
+console.log(`Redeploying${liveCommit ? ` the live commit ${liveCommit.slice(0, 7)}` : ''} (deploy ${id})…`);
 let status = '';
 for (let i = 0; i < 90 && !['live', 'build_failed', 'update_failed', 'canceled', 'deactivated'].includes(status); i += 1) {
   await sleep(10000);

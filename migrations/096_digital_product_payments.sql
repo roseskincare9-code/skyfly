@@ -2,11 +2,9 @@
 -- refund tracking for Paystack payments without the account's webhook (the Paystack account is shared with Larose
 -- Skincare, whose webhook is not changed). Additive only: new columns with safe defaults; nothing is rewritten.
 
--- Per product: which payment methods the checkout offers (Paystack on by default, as today; Payoneer off until it
--- is set up), a confirmation message, and the private access instructions (a course link or how to join) shown to
+-- Per product: whether the Paystack checkout is offered (on by default, as today), a confirmation message, and the private access instructions (a course link or how to join) shown to
 -- the customer only after the payment is verified, never on a public page.
 ALTER TABLE products ADD COLUMN IF NOT EXISTS paystack_enabled BOOLEAN NOT NULL DEFAULT true;
-ALTER TABLE products ADD COLUMN IF NOT EXISTS payoneer_enabled BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS confirmation_message TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS access_instructions TEXT;
 DO $$ BEGIN

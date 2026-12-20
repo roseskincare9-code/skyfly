@@ -95,7 +95,7 @@ Each product has a **Digital product payments** box:
   in it become clickable; everything else is shown as plain text.
 
 New digital products are added the same way (Products → Add product, then put it on a digital page). Nothing is
-tied to the three current courses. (Payoneer bank transfers are Phase 3.)
+tied to the three current courses.
 
 ## Access email
 
@@ -118,20 +118,18 @@ the payment, and never for an unpaid or refunded order. The owner can **Resend a
 
 1. **Do not change anything under Paystack → Settings → API Keys & Webhooks.** The account is shared with Larose
    Skincare and its webhook stays as it is (Option A above). No payment links or redirect URLs are needed.
-2. In GitHub, add a repository secret named `SCALEFORGE_PAYSTACK_SECRET_KEY` holding the Paystack secret key (`sk_test_…` first).
-   It is the secret key of the shared Paystack account. Enter it only in GitHub's encrypted secrets form (or
-   Render → skyfly → Environment), never in chat, code or a document. `PAYSTACK_SECRET_KEY` (Skyfly's own billing)
-   is a different setting and is not touched.
+2. In GitHub, add a repository secret named `SCALEFORGE_PAYSTACK_SECRET_KEY` holding the Paystack **live** secret
+   key (`sk_live_…`) of the shared account. Enter it only in GitHub's encrypted secrets form, never in chat, code or a
+   document. `PAYSTACK_SECRET_KEY` and `PAYSTACK_LIVE_APPROVED` (Skyfly's own billing) are different settings and are
+   not touched. Test keys are used only in development and test environments, never on the production service.
 3. Run the **Set a Skyfly server key** workflow with `SCALEFORGE_PAYSTACK_SECRET_KEY`.
-   - With a test key, only test orders (customer name containing "TEST ORDER", or a page in test mode) can pay.
-   - With a test key, every product pays on a Paystack test checkout opened by Skyfly: never a real charge.
-   - Without a key, or with a test key only, real customers are not offered Paystack: the course pages show
-     "Online enrolment opens soon" and take no order at all (no unpaid order, no confirmation, no access), so the
-     pages can be published before payments go live.
-4. To take real payments:
-   - Save the live key (`sk_live_…`) as the same secret and run the workflow again.
-   - Then run the workflow with `SCALEFORGE_PAYSTACK_LIVE_APPROVED`, which sets it to `yes`.
-   - Without that approval, a live key is ignored.
+   - It refuses anything that is not `sk_live_…`.
+   - It checks the key with Paystack without reading any transaction.
+   - It redeploys the commit that is already live, so no merged-but-unapproved code goes out.
+   - Until step 4, the live key is ignored: real customers are not offered Paystack, and the course pages show
+     "Online enrolment opens soon" and take no order at all (no unpaid order, no confirmation, no access).
+4. To take real payments, after the readiness checks, run the workflow with `SCALEFORGE_PAYSTACK_LIVE_APPROVED`.
+   It sets that setting to `yes` and redeploys the live commit.
 5. Optional: to settle Skill Forge's money to its own bank account, create a Paystack subaccount for Scale Forge
    (Paystack → Subaccounts), save its `ACCT_…` code as the GitHub secret `SCALEFORGE_PAYSTACK_SUBACCOUNT` and run the
    workflow with that name. Each checkout then settles to it.
