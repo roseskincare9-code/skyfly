@@ -191,6 +191,7 @@ export async function applyPackagedUpdate(pool, config, m, pageId, userId, log =
     [page.business_id, userId, String(pageId), JSON.stringify({ versionId, packaged: true, update: u.id, from: v.id })]);
   log.log(`${P} "${m.page.slug}" update ${u.id} published (version ${versionId}, from ${v.id}).`);
   return { status: 'updated', versionId };
+}
 
 // Later changes shipped for a packaged page (manifest "updates"), each applied once, in order. An update is a new
 // version made from the page's CURRENTLY PUBLISHED version with exact text edits (each text must occur exactly once,
