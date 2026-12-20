@@ -62,7 +62,7 @@ if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^sk_(test|live)_[A-Za-z0-9]+$
   console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be a Paystack secret key (starts with "sk_test_" or "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`);
   process.exit(1);
 }
-// The Paystack subaccount the Hub's payment links pay into (not a secret; an ACCT_ code).
+// The Paystack subaccount the Hub's checkouts settle into (not a secret; an ACCT_ code).
 if (NAME === 'SCALEFORGE_PAYSTACK_SUBACCOUNT' && !/^ACCT_[A-Za-z0-9]+$/.test(VALUE)) {
   console.log('REFUSED: SCALEFORGE_PAYSTACK_SUBACCOUNT must be a Paystack subaccount code (starts with "ACCT_"). Nothing was changed.');
   process.exit(1);

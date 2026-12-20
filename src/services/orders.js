@@ -145,7 +145,7 @@ export async function loadLandingPage(client, slug) {
 export async function loadPricedItems(client, page, items, { usd = false } = {}) {
   const codes = items.map((i) => i.code);
   const { rows } = await client.query(
-    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, (lpp.product_id IS NOT NULL) AS on_page,
+    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, p.paystack_enabled, (lpp.product_id IS NOT NULL) AS on_page,
             coalesce(p.currency, b.currency) AS currency
        FROM products p JOIN businesses b ON b.id = p.business_id
        LEFT JOIN landing_page_products lpp ON lpp.product_id = p.id AND lpp.landing_page_id = $1
@@ -194,6 +194,7 @@ export async function loadPricedItems(client, page, items, { usd = false } = {})
       quantity: item.quantity,
       lineTotal: unit * item.quantity,
       isUpsell: item.upsell === true,
+      paystackEnabled: product.paystack_enabled !== false,
     };
   });
 }
@@ -320,6 +321,12 @@ export async function createOrder(pool, input, auth, config) {
     }
     if (!page.digital && !input.customer.address) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details and try again.', { fields: { address: 'Enter your full delivery address.' } });
     const items = await loadPricedItems(client, page, input.items, { usd: online });
+    // Each product's own payment settings (Products screen): Paystack can be turned off for one product.
+    if (paystack && items.some((i) => !i.paystackEnabled)) {
+      throw new OrderError(409, page.digital ? 'PAYMENT_REQUIRED' : 'GATEWAY_UNAVAILABLE', page.digital
+        ? 'Online payment for this product is not open yet. Please try again later.'
+        : 'This payment option is not available right now. Please choose another one.');
+    }
     // Training pages: one open (unpaid) enrolment per person and training. Coming back to pay again (after closing
     // or cancelling Paystack) reuses that order, with a new payment attempt, instead of creating a second order.
     // The same email AND phone number are required: the reply carries the order's private link, so someone who

@@ -1,8 +1,7 @@
 // The three Skill Forge training pages in ScaleForge Business Hub, installed at start-up the way production does it
 // (every package in landing-pages/install): each opens at its own public address (/p/<slug>/, HTTP 200), shows its
 // own course and price, its Enrol buttons open Skyfly's checkout for its own training, and the payment goes to
-// its own Paystack link (Meta Ads: https://paystack.shop/pay/nuohd66fo4; the two ₦7,500 trainings: never that link,
-// a Skyfly-opened Paystack payment until their own links are set). No Larose data on any of them.
+// a Paystack checkout Skyfly opens for that one order and its own price (no payment links). No Larose data on any of them.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -30,9 +29,9 @@ const one = async (q, p = []) => (await pool.query(q, p)).rows[0];
 let hub; let laroseOwner; let larose;
 
 const PAGES = [
-  { slug: 'ai-content-creation-monetisation', code: 'ai-content-creation-monetisation', name: 'AI Content Creation & Monetisation Academy', price: 7500, headline: 'Create content faster with AI, and learn how to earn from it.', link: null },
-  { slug: 'whatsapp-business-sales-mastery', code: 'whatsapp-business-sales-mastery', name: 'WhatsApp Business & Sales Mastery', price: 7500, headline: 'Turn WhatsApp chats into orders, not just conversations.', link: null },
-  { slug: 'meta-ads-mastery', code: 'meta-ads-mastery', name: 'Facebook & Instagram Ads Mastery', price: 15000, headline: 'Stop boosting posts and hoping for customers.', link: 'https://paystack.shop/pay/nuohd66fo4' },
+  { slug: 'ai-content-creation-monetisation', code: 'ai-content-creation-monetisation', name: 'AI Content Creation & Monetisation Academy', price: 7500, headline: 'Create content faster with AI, and learn how to earn from it.' },
+  { slug: 'whatsapp-business-sales-mastery', code: 'whatsapp-business-sales-mastery', name: 'WhatsApp Business & Sales Mastery', price: 7500, headline: 'Turn WhatsApp chats into orders, not just conversations.' },
+  { slug: 'meta-ads-mastery', code: 'meta-ads-mastery', name: 'Facebook & Instagram Ads Mastery', price: 15000, headline: 'Stop boosting posts and hoping for customers.' },
 ];
 
 before(async () => {
@@ -50,15 +49,15 @@ before(async () => {
 });
 after(async () => { app.close(); mock.close(); await pool.end(); });
 
-test('the three trainings are products of the Hub with the right prices and payment links, each on its own published page', async () => {
+test('the three trainings are products of the Hub with the right prices, no payment link, each on its own published page', async () => {
   const { rows } = await pool.query(
     `SELECT p.code, p.name, p.price_minor, p.payment_link, lp.slug, lp.status, lp.digital, lp.published_version_id IS NOT NULL AS published
        FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id JOIN landing_pages lp ON lp.id = lpp.landing_page_id
       WHERE p.business_id = $1 AND lp.business_id = $1 ORDER BY p.sort_order`, [hub.id]);
   assert.deepEqual(rows.map((r) => [r.slug, r.code, r.name, Number(r.price_minor) / 100, r.payment_link, r.status, r.digital, r.published]),
-    PAGES.map((p) => [p.slug, p.code, p.name, p.price, p.link, 'active', true, true]));
-  // Exactly one product per page, and the Meta Ads link on the Meta Ads training only.
-  assert.equal((await one("SELECT count(*)::int AS n FROM products WHERE payment_link = 'https://paystack.shop/pay/nuohd66fo4'")).n, 1);
+    PAGES.map((p) => [p.slug, p.code, p.name, p.price, null, 'active', true, true]));
+  // Exactly one product per page; the package no longer sets any payment link.
+  assert.equal((await one('SELECT count(*)::int AS n FROM products WHERE payment_link IS NOT NULL')).n, 0);
   assert.equal((await one('SELECT count(*)::int AS n FROM products WHERE business_id = $1', [hub.id])).n, 3);
   assert.equal((await one('SELECT count(*)::int AS n FROM landing_pages WHERE business_id = $1', [larose.id])).n, 0, 'nothing installed into Larose');
 });
@@ -80,7 +79,7 @@ for (const p of PAGES) {
     // The checkout's catalog: this training only, its price, Paystack in NGN, no delivery.
     const cat = (await request(app).get(`/api/public/pages/${p.slug}/catalog`).expect(200)).body;
     assert.deepEqual(cat.products.map((x) => [x.code, x.price]), [[p.code, p.price]]);
-    assert.deepEqual(cat.paystack, { currency: 'NGN', links: p.link ? [p.code] : [] });
+    assert.deepEqual(cat.paystack, { currency: 'NGN' });
     assert.equal(cat.digital, true);
   });
 
@@ -92,14 +91,10 @@ for (const p of PAGES) {
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const o = await one('SELECT o.business_id, o.total_minor, o.payment_status, i.product_code FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.reference = $1', [r.body.reference]);
     assert.deepEqual([Number(o.business_id), Number(o.total_minor) / 100, o.payment_status, o.product_code], [hub.id, p.price, 'pending', p.code]);
-    if (p.link) {
-      assert.equal(r.body.payment.redirectUrl, p.link);
-    } else {
-      // No link of its own yet: a Paystack payment Skyfly opens for exactly this order and amount (never the Meta Ads link).
-      assert.notEqual(r.body.payment.redirectUrl, 'https://paystack.shop/pay/nuohd66fo4');
-      const init = calls.findLast((c) => c.path === '/transaction/initialize');
-      assert.deepEqual([init.body.amount, init.body.currency, init.body.reference], [p.price * 100, 'NGN', `${r.body.reference}-1`]);
-    }
+    // A Paystack payment Skyfly opens for exactly this order and amount (never the old Meta Ads link).
+    assert.notEqual(r.body.payment.redirectUrl, 'https://paystack.shop/pay/nuohd66fo4');
+    const init = calls.findLast((c) => c.path === '/transaction/initialize');
+    assert.deepEqual([init.body.amount, init.body.currency, init.body.reference], [p.price * 100, 'NGN', `${r.body.reference}-1`]);
   });
 }
 

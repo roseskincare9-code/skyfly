@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { linkifyText } from '../lib/linkify.js';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { timingSafeEqual } from 'node:crypto';
 import { asyncHandler } from '../lib/http.js';
@@ -288,7 +289,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
         WHERE lp.slug = $1 AND lp.status = 'active'`, [slug]);
     if (!page) return null;
     const { rows } = await pool.query(
-      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options, p.payment_link FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
+      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options, p.paystack_enabled FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
         WHERE lpp.landing_page_id = $1 AND p.active ORDER BY p.sort_order, p.id`, [page.id]);
     const number = page.whatsapp_number || (page.business_slug === 'larose-nigeria' ? DEFAULT_WHATSAPP : null);
     // Online payment: only gateways this business connected and enabled, and only products with a USD
@@ -300,11 +301,9 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
       ...(page.upsell_code && page.upsell_usd_price !== null ? { upsell: Number(page.upsell_usd_price) / 100 } : {}),
     } : null;
     // Paystack (NGN, the business's own account): offered on NGN pages of the business it is set up for; with a
-    // test key only on pages in test mode.
-    // links = products paid on the owner's own Paystack payment link (the customer enters the same email there); live
-    // key only, as payment links are live links (a test key uses a Paystack test checkout for every training).
+    // test key only on pages in test mode. Every product pays on a checkout Skyfly opens (no payment links).
     const paystack = page.currency === 'NGN' && await paystackAvailable(pool, config, page.business_id, { isTest: page.test_mode })
-      ? { currency: 'NGN', links: config.payments?.paystackOrders?.mode === 'live' ? rows.filter((p) => p.payment_link).map((p) => p.code) : [] } : null;
+      ? { currency: 'NGN' } : null;
     return {
       online,
       paystack,
@@ -319,6 +318,8 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
         ...(p.description ? { description: p.description } : {}),
         ...(p.compare_at_price_minor && Number(p.compare_at_price_minor) > Number(p.price_minor) ? { compareAt: Number(p.compare_at_price_minor) / 100 } : {}),
         ...(p.options?.length ? { options: p.options.map((g) => ({ name: g.name, values: g.values.map((v) => ({ label: v.label, delta: v.delta_minor / 100 })) })) } : {}),
+        // Digital products: the payment methods this product takes (Products screen), within what the page offers.
+        ...(page.digital ? { pay: { paystack: Boolean(paystack) && p.paystack_enabled !== false } } : {}),
       })),
       // Delivery fee (0 = free), free from this subtotal when set. Skyfly charges it again when saving.
       // (A page priced in another currency than the business has no delivery fee: the fee is in the business's currency.)
@@ -375,8 +376,21 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
         courseUrl: order.page_slug ? `${config.pagesBaseUrl ? config.pagesBaseUrl : '/p'}/${order.page_slug}/` : null,
       });
     }
+    // Digital products, once paid and while the enrolment is active: each product's confirmation message and its
+    // private access instructions (never shown before the verified payment, after a refund, or on a public page).
+    let delivery = [];
+    if (order.digital && order.payment_status === 'paid') {
+      const { rows: d } = await pool.query(
+        `SELECT i.product_name, p.confirmation_message, p.access_instructions, e.status AS enrolment
+           FROM order_items i JOIN orders o ON o.id = i.order_id
+           JOIN products p ON p.id = i.product_id AND p.business_id = o.business_id
+           LEFT JOIN enrolments e ON e.order_id = i.order_id AND e.product_code = i.product_code AND e.business_id = o.business_id
+          WHERE i.order_id = $1 ORDER BY i.id`, [order.id]);
+      delivery = d.filter((x) => x.enrolment === 'active' && (x.confirmation_message || x.access_instructions))
+        .map((x) => ({ product: x.product_name, message: linkifyText(x.confirmation_message), access: linkifyText(x.access_instructions) }));
+    }
     res.render('confirmation', {
-      order, items: items.rows, firstName, waUrl, maskedPhone: maskPhone(order.phone),
+      order, items: items.rows, firstName, waUrl, maskedPhone: maskPhone(order.phone), delivery,
     });
   }));
 

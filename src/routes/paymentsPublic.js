@@ -9,7 +9,7 @@ import {
   stripe, paypal, markPaid, markFailed, markRefunded, checkTransaction, capturePaypal, startPayment, firstDelivery, noteOutcome, PaymentError,
 } from '../services/payments.js';
 import { handleLinkWebhook } from '../services/stripeLinks.js';
-import { handlePaystackOrderWebhook, startPaystackPayment, checkPaystack, checkLinkReturn, PaystackOrderError } from '../services/paystackOrders.js';
+import { handlePaystackOrderWebhook, startPaystackPayment, checkPaystack, PaystackOrderError } from '../services/paystackOrders.js';
 
 const baseUrl = (req, config) => config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
 
@@ -151,21 +151,14 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     res.redirect(`/o/${o.reference}?t=${o.access_token}${Number.isInteger(n) && n > 0 ? `&n=${Math.min(n, 99)}` : ''}`);
   }));
 
-  // Back from a training's Paystack payment link (the redirect URL set on the payment page; Paystack adds
-  // ?reference=…). Skyfly asks Paystack about that payment itself and matches it to the customer's order.
-  // Each visit asks Paystack (with the Hub's secret key): limited per network so it cannot be used to flood Paystack.
-  const linkReturnLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false,
-    handler: (req, res) => res.status(429).render('notice', { title: 'Please wait a moment', message: 'Too many checks from this network. If you have paid, your enrolment is confirmed by email as soon as Paystack confirms it.' }) });
-  router.get('/pay/paystack/link-return', linkReturnLimit, asyncHandler(async (req, res) => {
-    const r = await checkLinkReturn(pool, config, String(req.query.reference ?? ''), { onPaid }).catch((err) => { console.error('Paystack link return check failed:', err.message); return { outcome: 'error' }; });
-    if (r.order) return toConfirmation(res, r.order);
+  // The removed payment-link mode's return address. Skyfly no longer asks Paystack about a reference it did not
+  // create (the Paystack account is shared with another business), so this page only reassures the customer.
+  router.get('/pay/paystack/link-return', (req, res) => {
     res.status(200).render('notice', {
-      title: 'Payment received',
-      message: r.outcome === 'unmatched_link_payment'
-        ? 'Thank you: Paystack confirmed your payment. We could not link it to your enrolment form automatically (was a different email used?), so our team will confirm your enrolment by email shortly.'
-        : 'Thank you. If your payment went through, your enrolment is confirmed by email as soon as Paystack confirms it to us. You can close this page.',
+      title: 'Thank you',
+      message: 'If your payment went through, your enrolment is confirmed by email once it has been verified. You can close this page.',
     });
-  }));
+  });
 
   router.get('/pay/:provider(stripe|paypal)/cancel', asyncHandler(async (req, res) => {
     const o = await orderFor(req);

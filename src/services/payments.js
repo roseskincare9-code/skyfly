@@ -10,7 +10,7 @@
 // amount, currency and receiving account must match what Skyfly asked for. Every event is applied once.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { audit } from '../lib/audit.js';
-import { grantEnrolments, revokeEnrolments } from './enrolments.js';
+import { grantEnrolments, revokeEnrolments, sendAccessEmail } from './enrolments.js';
 
 export const PROVIDERS = { stripe: 'Stripe', paypal: 'PayPal' };
 // Names for history and emails, including Paystack (NGN course sales, services/paystackOrders.js), which is not a
@@ -327,6 +327,8 @@ export async function markPaid(pool, config, { provider, ref, paymentId, amountM
     await client.query('COMMIT');
     // Training bought on a digital page: access only now, after the verified payment.
     if (o) await grantEnrolments(pool, t.order_id).catch((err) => console.error('Enrolment failed:', err.message));
+    // Digital products: the customer's access email (once; never before the verified payment).
+    if (o) await sendAccessEmail(pool, config, t.order_id).catch((err) => console.error('Access email failed:', err.message));
     if (o && onPaid) await Promise.resolve(onPaid(t.order_id)).catch((err) => console.error('After-payment step failed:', err.message));
     return { outcome: o ? 'paid' : 'already_paid', orderId: t.order_id };
   } catch (err) {
@@ -421,6 +423,11 @@ export async function reconcilePayments(pool, config, { onPaid = null, limit = 2
   }
   // Paystack checkouts Skyfly closed as not completed (cancelled, or replaced by a new attempt) in the last day:
   // asked again once an hour, so a payment made later on that Paystack page is found even without the webhook.
+  // Refunds of the Hub's own Paystack payments (made in the Paystack dashboard or requested in Skyfly).
+  if (config.payments?.paystackOrders) {
+    const { reconcilePaystackRefunds } = await import('./paystackOrders.js');
+    for (const r of await reconcilePaystackRefunds(pool, config).catch((err) => [{ outcome: 'error', error: String(err.message).slice(0, 120) }])) out.push(r);
+  }
   if (config.payments?.paystackOrders) {
     const { rows: closed } = await pool.query(
       `SELECT * FROM payment_transactions WHERE provider = 'paystack' AND kind = 'payment' AND status = 'canceled' AND provider_ref NOT LIKE 'link:%'
@@ -433,9 +440,6 @@ export async function reconcilePayments(pool, config, { onPaid = null, limit = 2
       if (r.outcome !== 'paid' && r.outcome !== 'already_paid') await pool.query("UPDATE payment_transactions SET updated_at = now() WHERE id = $1 AND status = 'canceled'", [t.id]);
     }
   }
-  // Payments made on ScaleForge Business Hub's Paystack payment links (no Skyfly reference to ask about).
-  const { reconcilePaystackLinks } = await import('./paystackOrders.js');
-  for (const r of await reconcilePaystackLinks(pool, config, { onPaid }).catch((err) => [{ outcome: 'error', error: String(err.message).slice(0, 120) }])) out.push(r);
   return out;
 }
 
@@ -451,7 +455,14 @@ export async function refundOrder(pool, config, { businessId, orderId }) {
   const { rows: [t] } = await pool.query(
     "SELECT * FROM payment_transactions WHERE order_id = $1 AND business_id = $2 AND kind = 'payment' AND status = 'succeeded' ORDER BY id DESC LIMIT 1", [orderId, businessId]);
   if (!t) throw new PaymentError('There is no completed online payment on this order to refund.', { status: 400, code: 'NOT_REFUNDABLE' });
-  if (t.provider === 'paystack') throw new PaymentError('Refund Paystack payments from your Paystack dashboard: Skyfly records the refund when Paystack confirms it.', { status: 400, code: 'REFUND_AT_PAYSTACK' });
+  if (t.provider === 'paystack') {
+    // ScaleForge Business Hub's own Paystack payments only (services/paystackOrders.js).
+    const { refundPaystackPayment, PaystackOrderError } = await import('./paystackOrders.js');
+    try { return await refundPaystackPayment(pool, config, { businessId, orderId }); } catch (err) {
+      if (err instanceof PaystackOrderError) throw new PaymentError(err.message, { status: err.status, code: err.code });
+      throw err;
+    }
+  }
   const key = `skyfly-refund-${t.id}`;
   const r = t.provider === 'stripe'
     ? await stripe.refund(config, t.account_id, t.provider_payment_id, t.amount_minor, key)

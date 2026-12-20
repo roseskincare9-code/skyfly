@@ -648,8 +648,7 @@
         upsellBox() +
         '<div class="sky-total" data-total></div><div class="sky-err" data-err hidden role="alert"></div>' +
         '<button class="sky-btn" type="submit">' + esc(payFirst() ? 'Continue to payment' : (box.getAttribute('data-button') || 'Review my order')) + '</button>' +
-        (payFirst() ? '<p class="sky-muted" data-skyfly-pay-note style="margin:8px 0 0">Next, you pay securely on Paystack (card, bank transfer or USSD). You are enrolled once Paystack confirms your payment.' +
-          (viaLink() ? ' <b>On the Paystack page, enter the same email as here</b> so we can match your payment to your enrolment.' : '') + '</p>' : '') +
+        (payFirst() ? '<p class="sky-muted" data-skyfly-pay-note style="margin:8px 0 0">Next, you pay securely on Paystack (card, bank transfer or USSD). You are enrolled once Paystack confirms your payment.</p>' : '') +
         '</form>' + wa();
       var f = box.querySelector('form');
       function total() {
@@ -703,8 +702,8 @@
     // Training pages (digital, Paystack): no review step and no order confirmation on the page. The details go to
     // Skyfly, which saves a payment-pending order and opens Paystack; the customer is sent there at once. The
     // thank-you page comes only after Skyfly has verified the payment with Paystack (the order page).
-    function payFirst() { return Boolean(cat && cat.digital && cat.paystack); }
-    function viaLink() { var lp = product(); return Boolean(cat && cat.paystack && lp && cat.paystack.links && cat.paystack.links.indexOf(lp.code) !== -1); }
+    // A digital product pays first only if Paystack is open on the page AND for this product (its own setting).
+    function payFirst() { var p = product(); return Boolean(cat && cat.digital && cat.paystack && !(p && p.pay && p.pay.paystack === false)); }
     function payNow(btn, err) {
       if (btn.disabled) return;
       var label = btn.textContent;
@@ -741,10 +740,7 @@
     function payBlock() {
       if (cat.paystack) {
         st8.pay = 'paystack';
-        var lp = product(); var viaLink = Boolean(lp && cat.paystack.links && cat.paystack.links.indexOf(lp.code) !== -1);
-        var em = (st8.c && st8.c.email) || '';
         return '<div class="sky-pay" data-skyfly-payment><b>Payment</b><p class="sky-muted" style="margin:6px 0 0">Pay securely with Paystack (card, bank transfer or USSD): <b>' + esc(money(sum(), cat.currency)) + '</b>.' +
-          (viaLink ? '</p><p data-skyfly-same-email style="margin:6px 0 0"><b>On the Paystack page, enter the same email' + (em ? ' (' + esc(em) + ')' : '') + '</b> so we can match your payment to this enrolment automatically.' : '') +
           (cat.digital ? ' Your enrolment is confirmed as soon as Paystack confirms your payment.' : '') + '</p></div>';
       }
       var usd = onlineUsd();
@@ -816,7 +812,7 @@
       };
     }
     // A purchase button elsewhere on the page chose a product.
-    box.__skyflySelect = function (code) { st8.product = code; if (cat) addToCart(product(), cat.currency); if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (cat && cat.digital && !cat.paystack) return payClosed(); if (cat && (cat.digital || !store(doneKey))) form(); };
+    box.__skyflySelect = function (code) { st8.product = code; if (cat) addToCart(product(), cat.currency); if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (cat && cat.digital && !payFirst()) return payClosed(); if (cat && (cat.digital || !store(doneKey))) form(); };
     // "WhatsApp direct" pages: the button opens a WhatsApp conversation with the chosen package.
     // Nothing is ordered in Skyfly (and no Lead or Purchase is counted): the order is agreed in the chat.
     function whatsappOnly() {
@@ -839,7 +835,7 @@
       var saved = cat.digital ? null : store(doneKey);
       if (saved) { try { return showConfirmation(JSON.parse(saved)); } catch (e) { /* show the form */ } }
       if (!cat.products.length) { box.innerHTML = '<p class="sky-err">Ordering is not available on this page right now.</p>' + wa(); return; }
-      if (cat.digital && !cat.paystack) { if (!product()) st8.product = cat.products[0].code; return payClosed(); }
+      if (cat.digital) { if (!product()) st8.product = cat.products[0].code; if (!payFirst()) return payClosed(); }
       try { restoreProgress(); } catch (e) { /* start fresh */ }
       if (!product()) st8.product = cat.products[0].code;
       form();
