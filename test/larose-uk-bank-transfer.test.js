@@ -1,4 +1,4 @@
-// Larose UK page, Package 1 (£75) paid by UK bank transfer (Payoneer GBP receiving account in Citibank's name):
+// Larose UK page, Package 1 (£75) can also be paid by UK bank transfer (an extra option next to Stripe) (Payoneer GBP receiving account in Citibank's name):
 // the shipped one-time page update, the order saved as AWAITING PAYMENT, the customer's payment instructions page
 // with the exact bank details, the "I HAVE PAID" form (which never marks anything paid), and the review in the
 // dashboard (only an owner or manager confirms money; staff cannot; another business sees nothing).
@@ -72,26 +72,33 @@ before(async () => {
 });
 after(() => pool.end());
 
-test('the shipped update: exact edits on the page as installed, Package 2 keeps its Stripe link, nothing above the script changes but two lines of wording', () => {
+test('the shipped update: exact edits on the page as installed; BOTH Stripe links kept; above the script only two wording lines and the Package 1 payment choice change', () => {
   const m = JSON.parse(readFileSync(path.join(SRC, 'manifest.json'), 'utf8'));
   const [u] = m.updates;
-  assert.equal(u.id, '2026-12-16-package-1-bank-transfer');
+  assert.equal(u.id, '2026-12-20-package-1-bank-transfer-option');
   assert.deepEqual(u.bankTransfer.details.map((d) => [d.label, d.value]), BANK);
   assert.deepEqual(u.bankTransfer.products, ['uk-package-1']);
   assert.deepEqual(u.bankTransfer.methods.map((x) => [x.name, x.status]), [['GBP local bank transfer', 'available'], ['International bank transfer', 'unconfirmed'], ['International money transfer', 'unconfirmed']]);
   assert.deepEqual(u.bankTransfer.offers['uk-package-1'], { title: '1KG Halfcast Super Fort Herbal Soap', price: '£75', gift: 'ONE Glow Oil' });
   const v2 = applyConnect(readFileSync(path.join(SRC, 'index.html'), 'utf8'), m.connect);
   const v3 = applyConnect(v2, u.edits);
-  assert.ok(!v3.includes('https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02'), 'the Package 1 Stripe link is gone');
-  for (const s of ['https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03', "fbq('init','1357015185691765')", 'https://sheetdb.io/api/v1/m111fq96ve953', 'const WA="447594801289"',
+  // Bank transfer is an ADDITIONAL option: the Stripe payment links object is byte-for-byte unchanged.
+  const payObj = (s) => s.slice(s.indexOf('const PAY={'), s.indexOf('};', s.indexOf('const PAY={')) + 2);
+  assert.equal(payObj(v3), payObj(v2));
+  assert.match(payObj(v3), /bJe14mfCKcSl7xHbsc2cg02/);
+  assert.match(v3, /let url=PAY\[pr\];/);
+  // Card checkout is the default choice; the bank option is used only when chosen, and only for Package 1.
+  assert.match(v3, /name="pm" value="card" checked/);
+  assert.match(v3, /SKY_TRANSFER\.indexOf\(pk\.code\)>-1&&pmSel&&pmSel\.value==='bank'/);
+  for (const s of ['https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02', 'https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03', "fbq('init','1357015185691765')", 'https://sheetdb.io/api/v1/m111fq96ve953', 'const WA="447594801289"',
     '£75', '£120', '1kg Larose Halfcast Super Fort Herbal Soap', 'FREE Fruita Glow Oil', 'Continue to Secure Payment']) assert.ok(v3.includes(s), s);
   assert.match(v3, /if\(byTransfer\)order\.paymentMethod='bank_transfer'/);
   assert.match(v3, /window\.location\.href=r\.data\.confirmationUrl/);
   // No payment link of any other kind (e.g. Payoneer) is added.
   assert.doesNotMatch(v3, /payoneer/i);
-  // The design is unchanged: apart from the two wording lines, everything before the script is identical.
+  // The design is unchanged: apart from the two wording lines and the payment choice, everything before the script is identical.
   const head = (s) => s.slice(0, s.indexOf('const WA="447594801289"'));
-  const strip = (s) => s.replace(u.edits[0].replace, u.edits[0].find).replace(u.edits[1].replace, u.edits[1].find);
+  const strip = (s) => [0, 1, 2].reduce((acc, i) => acc.replace(u.edits[i].replace, u.edits[i].find), s);
   assert.equal(strip(head(v3)), head(v2));
 });
 
@@ -109,8 +116,9 @@ test('the update is applied once to the published page, with the bank transfer s
   assert.equal((await pool.query('SELECT published_version_id FROM landing_pages WHERE id = $1', [pageId])).rows[0].published_version_id, after1.published_version_id);
   const page = await request(app).get('/p/larose-uk/').expect(200);
   assert.match(page.text, /SKY_TRANSFER=\["uk-package-1"\]/);
-  assert.ok(!page.text.includes('bJe14mfCKcSl7xHbsc2cg02'));
-  assert.ok(page.text.includes('28E6oG2PY6tXg4d3ZK2cg03'));
+  assert.ok(page.text.includes('bJe14mfCKcSl7xHbsc2cg02'), 'Package 1 Stripe link kept');
+  assert.ok(page.text.includes('28E6oG2PY6tXg4d3ZK2cg03'), 'Package 2 Stripe link kept');
+  assert.match(page.text, /id="payChoice"/);
 });
 
 test('an update is never applied over a page the owner has changed since (skipped, nothing changed)', async () => {

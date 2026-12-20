@@ -19,17 +19,23 @@ server, not only in tests or by reading code.
   UNCONFIRMED. The owner needs to check them in the Paystack dashboard (Settings → Preferences/Payments; Compliance), or
   authorise read-only API checks.
 
-## Larose UK page: Package 1 (£75) by UK bank transfer (16 Dec 2026), BUILT AND TESTED, NOT DEPLOYED
+## Larose UK page: UK bank transfer as an EXTRA way to pay for Package 1 (£75) (16 Dec 2026, revised 20 Dec), BUILT AND TESTED, NOT DEPLOYED
 
 Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and browser); not merged, not deployed, not verified live.
 
 - Before: the live page `getskyfly.com/p/larose-uk/` had no bank details; both packages went to Stripe payment links.
-- Package 1 (£75): the order is saved in Skyfly as a bank transfer order (`payment_method = bank_transfer`, payment
+- 20 Dec revision (owner: bank transfer must be an additional option, not a replacement for Stripe): both Stripe links
+  (£75 `bJe14mfCKcSl7xHbsc2cg02`, £120 `28E6oG2PY6tXg4d3ZK2cg03`) stay on the page byte-for-byte. When Package 1 is chosen
+  the form shows "How would you like to pay?": "Card, Apple Pay or Google Pay — secure Stripe checkout" (selected by
+  default) or "UK bank transfer". Card: saved in Skyfly, then the Package 1 Stripe link, exactly as before. Package 2
+  shows no choice and goes to its Stripe link as before. The update id is `2026-12-20-package-1-bank-transfer-option`
+  (the 16 Dec version, which removed the Package 1 Stripe link, was never deployed).
+- Bank transfer chosen: the order is saved in Skyfly as a bank transfer order (`payment_method = bank_transfer`, payment
   status unpaid, shown as AWAITING PAYMENT) and the customer sees the order's private payment page: the Payoneer GBP
   receiving details (Citibank, LAROSE SKINCARE LLC) with a Copy button each, the offer (1KG Halfcast Super Fort Herbal
   Soap, £75, free gift ONE Glow Oil), the methods (only GBP local transfer marked available; international bank
-  transfer and money transfer marked "Not confirmed yet"), the "I HAVE PAID" form and WhatsApp. The Package 1 Stripe
-  link is removed from the page. Package 2 (£120) is unchanged (Stripe link). No Payoneer payment link is added.
+  transfer and money transfer marked "Not confirmed yet"), the "I HAVE PAID" form and WhatsApp. No Payoneer payment
+  link is added. No Paystack.
 - "I HAVE PAID" (name, order number, amount, payment reference, optional receipt) never changes the payment status.
 - Dashboard: order list banner and badges for submissions waiting for verification (filter `?transfer=submitted`);
   on the order: the submissions, receipt, Confirm (requires ticking "the money has arrived") or Reject. Only owners and
@@ -37,7 +43,9 @@ Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and
 - The page change ships as a one-time update in `landing-pages/install/larose-uk/manifest.json` (`updates`), applied at
   start-up to the published page only if its text still matches what was installed (an owner's later edits are never
   overwritten), checked by Skyfly's usual page checks, recorded in the audit log. Migration 094 is additive.
-- Tests: `test/larose-uk-bank-transfer.test.js` (8), `test/e2e/bank-transfer.e2e.js` (13 checks, phone and desktop).
+- Tests (20 Dec): `test/larose-uk-bank-transfer.test.js` (8) pass; full suite 1084/1084; `test/e2e/bank-transfer.e2e.js`
+  17/17 checks (phone and desktop: choice shown only for Package 1, card default → £75 Stripe link, bank transfer →
+  payment page, Copy, I HAVE PAID, Package 2 → £120 Stripe link, owner review).
 
 ## Deployment recovery (2026-12-05)
 

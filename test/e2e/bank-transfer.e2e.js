@@ -1,6 +1,7 @@
 // Browser test (local Skyfly, Chromium) of the Larose UK page's £75 bank transfer checkout on a phone and on a
 // desktop, through the real start-up path: Skyfly installs the shipped page into business #2 "larose-nigeria" and
-// applies the shipped one-time update (Package 1 by bank transfer). Then, per device: order Package 1 → the payment
+// applies the shipped one-time update (UK bank transfer as an EXTRA option for Package 1). Then, per device: Package 1
+// with the default choice (card) → its Stripe link as before; Package 1 with "UK bank transfer" chosen → the payment
 // instructions page (exact bank details, Copy buttons that really copy, offer, methods, AWAITING PAYMENT) → "I HAVE
 // PAID" with a reference and a receipt → still AWAITING PAYMENT. Package 2 still goes to its Stripe link (stopped
 // before Stripe). Finally the owner reviews in the dashboard: one submission rejected (order stays unpaid), one
@@ -79,8 +80,40 @@ async function device(name, options) {
     await p.selectOption('#pr', pkg);
   };
 
-  await step(`${name}: Package 1 (£75) → CHECKOUT opens the payment instructions page for the saved order`, async () => {
+  await step(`${name}: Package 1 (£75) shows the payment choice with card (Stripe) selected; Package 2 shows no choice`, async () => {
+    await fill(P2);
+    assert.equal(await p.isVisible('#payChoice'), false, 'no choice for Package 2');
+    await p.selectOption('#pr', P1);
+    assert.equal(await p.isVisible('#payChoice'), true, 'choice shown for Package 1');
+    assert.equal(await p.isChecked('input[name="pm"][value="card"]'), true, 'card is the default');
+    assert.equal(await p.isChecked('input[name="pm"][value="bank"]'), false);
+    assert.ok(await p.locator('input[name="pm"][value="bank"]').isVisible(), 'radio visible');
+    await p.locator('#payChoice').scrollIntoViewIfNeeded();
+    await sleep(1500); // the page fades sections in as they scroll into view
+    await p.locator('#formContent').screenshot({ path: path.join(shots, `${name.toLowerCase()}-0-payment-choice.png`) });
+    // The package buttons on the page select the package and show the choice too.
+    await p.goto(`${SKYFLY}/p/larose-uk/`, { waitUntil: 'load' });
+    await p.locator('button.pkg-cta').first().click();
+    assert.equal(await p.isVisible('#payChoice'), true, 'choice shown after "Order Package 1"');
+  });
+
+  await step(`${name}: Package 1 (£75) with the default (card) still goes to its Stripe link, with the order reference`, async () => {
     await fill(P1);
+    await p.click('#sb');
+    for (let i = 0; i < 50 && !stripe.length; i += 1) await sleep(200);
+    assert.equal(stripe.length, 1);
+    const u = new URL(stripe[0]);
+    assert.equal(`${u.origin}${u.pathname}`, 'https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02');
+    const ref = u.searchParams.get('client_reference_id');
+    const o = await orderRow(ref);
+    assert.deepEqual([o.payment_method, Number(o.total_minor), o.currency], ['cod', 7500, 'GBP']);
+    stripe.length = 0;
+    return ref;
+  });
+
+  await step(`${name}: Package 1 (£75) with "UK bank transfer" chosen → the payment instructions page for the saved order`, async () => {
+    await fill(P1);
+    await p.check('input[name="pm"][value="bank"]');
     await Promise.all([p.waitForURL(/\/o\/[A-Z]+-[A-Z0-9]+\?t=/, { timeout: 20000 }), p.click('#sb')]);
     const ref = (await p.textContent('#bt-ref')).trim();
     placed[name] = { ref, url: p.url() };
@@ -156,7 +189,7 @@ try {
   await step('start-up installed the UK page into business #2 and applied the bank transfer update once', async () => {
     assert.ok(installed, 'page with bank transfer settings');
     const { rows } = await pool.query("SELECT details->>'update' AS u FROM audit_log WHERE action = 'page.packaged_update'");
-    assert.deepEqual(rows.map((r) => r.u), ['2026-12-16-package-1-bank-transfer']);
+    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option']);
   });
   await device('Phone', devices['iPhone 13']);
   await device('Desktop', { viewport: { width: 1280, height: 900 } });

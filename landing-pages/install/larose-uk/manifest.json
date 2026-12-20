@@ -56,9 +56,9 @@
   ],
   "updates": [
     {
-      "id": "2026-12-16-package-1-bank-transfer",
-      "label": "Package 1 (£75) paid by UK bank transfer (Payoneer GBP receiving account); Package 2 unchanged",
-      "about": "Package 1 (£75): the order is saved in Skyfly as a bank transfer order (AWAITING PAYMENT) and the customer is shown Skyfly's payment instructions page for that order (bank details with Copy buttons, the offer, the methods, the 'I HAVE PAID' form and WhatsApp). The Package 1 Stripe link is removed from the page. Package 2 (£120) keeps its Stripe payment link exactly as before. Two lines of wording say how each package is paid. If Skyfly cannot be reached, the order goes to the Google Sheet and the customer is offered WhatsApp for the bank details.",
+      "id": "2026-12-20-package-1-bank-transfer-option",
+      "label": "Package 1 (£75): UK bank transfer added as an extra way to pay; both Stripe links kept",
+      "about": "Adds UK bank transfer as an ADDITIONAL way to pay for Package 1 (£75). Both Stripe payment links (£75 and £120) stay on the page exactly as they are, and card checkout stays the default. When Package 1 is chosen, the order form shows 'How would you like to pay?': 'Card, Apple Pay or Google Pay (secure Stripe checkout)' (selected) or 'UK bank transfer'. Card: saved in Skyfly, then the Package 1 Stripe link, as before. Bank transfer: saved in Skyfly as a bank transfer order (AWAITING PAYMENT) and the customer is shown Skyfly's payment instructions page (bank details with Copy buttons, the offer, the methods, the 'I HAVE PAID' form and WhatsApp). Package 2 has no choice and goes to its Stripe link as before. Two lines of wording mention the extra option. If Skyfly cannot be reached for a bank transfer order, it goes to the Google Sheet and the customer is offered WhatsApp for the bank details.",
       "bankTransfer": {
         "currency": "GBP",
         "products": [
@@ -128,19 +128,27 @@
       "edits": [
         {
           "find": "<p class=\"stepdesc\">Pay by card, Apple Pay or Google Pay on our secure Stripe checkout. Then chat with us on WhatsApp to confirm.</p>",
-          "replace": "<p class=\"stepdesc\">Package 1: pay by UK bank transfer (we show you the bank details). Package 2: pay by card, Apple Pay or Google Pay on our secure Stripe checkout. Then chat with us on WhatsApp to confirm.</p>"
+          "replace": "<p class=\"stepdesc\">Pay by card, Apple Pay or Google Pay on our secure Stripe checkout (Package 1 can also be paid by UK bank transfer). Then chat with us on WhatsApp to confirm.</p>"
         },
         {
           "find": "Fill in your details, then you'll go straight to our <strong>secure checkout</strong> to pay.",
-          "replace": "Fill in your details, then you'll see how to pay: <strong>UK bank transfer</strong> for Package 1, or our <strong>secure checkout</strong> for Package 2."
+          "replace": "Fill in your details, then you'll go straight to our <strong>secure checkout</strong> to pay. For Package 1 you can also choose <strong>UK bank transfer</strong>."
         },
         {
-          "find": "  \"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\":\"https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02\",\n",
-          "replace": ""
+          "find": "        </select>\n      </div>\n      <button class=\"subbtn\" id=\"sb\" onclick=\"doSub()\">",
+          "replace": "        </select>\n      </div>\n      <div class=\"fg\" id=\"payChoice\" style=\"display:none\">\n        <label>How would you like to pay? *</label>\n        <label style=\"display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--text);font-weight:400;text-transform:none;letter-spacing:0;margin:8px 0;line-height:1.5;cursor:pointer\"><input type=\"radio\" name=\"pm\" value=\"card\" checked style=\"width:18px;height:18px;padding:0;margin:2px 0 0;flex-shrink:0;-webkit-appearance:radio;appearance:auto;accent-color:#C9A96E\"> <span><strong>Card, Apple Pay or Google Pay</strong> — secure Stripe checkout</span></label>\n        <label style=\"display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--text);font-weight:400;text-transform:none;letter-spacing:0;margin:8px 0;line-height:1.5;cursor:pointer\"><input type=\"radio\" name=\"pm\" value=\"bank\" style=\"width:18px;height:18px;padding:0;margin:2px 0 0;flex-shrink:0;-webkit-appearance:radio;appearance:auto;accent-color:#C9A96E\"> <span><strong>UK bank transfer</strong> — we show you our bank details after you order</span></label>\n      </div>\n      <button class=\"subbtn\" id=\"sb\" onclick=\"doSub()\">"
+        },
+        {
+          "find": "sel.selectedIndex=i;break;}}}smoothTo('order',null);}",
+          "replace": "sel.selectedIndex=i;break;}}}if(typeof skyPayShow==='function')skyPayShow();smoothTo('order',null);}"
+        },
+        {
+          "find": "let skyBusy=false,skyKeyFor=null,skyKeyVal=null;\n",
+          "replace": "// Package 1 (£75) can ALSO be paid by UK bank transfer (an extra option; card on Stripe stays the default).\nconst SKY_TRANSFER=[\"uk-package-1\"];\nfunction skyPayShow(){const sel=document.getElementById('pr'),box=document.getElementById('payChoice');if(!sel||!box)return;const pk=SKY_PACKAGES[sel.value];const on=!!(pk&&SKY_TRANSFER.indexOf(pk.code)>-1);box.style.display=on?'block':'none';if(!on){const c=document.querySelector('input[name=\"pm\"][value=\"card\"]');if(c)c.checked=true;}}\ndocument.addEventListener('DOMContentLoaded',function(){const s=document.getElementById('pr');if(s){s.addEventListener('change',skyPayShow);skyPayShow();}});\nlet skyBusy=false,skyKeyFor=null,skyKeyVal=null;\n"
         },
         {
           "find": "    items:[{product:pk?pk.code:'',quantity:1,unitPrice:pk?pk.price:null}],website:''};\n",
-          "replace": "    items:[{product:pk?pk.code:'',quantity:1,unitPrice:pk?pk.price:null}],website:''};\n  // Package 1 (£75) is paid by UK bank transfer: Skyfly saves the order as AWAITING PAYMENT and shows its payment page.\n  const byTransfer=!!(pk&&SKY_TRANSFER.indexOf(pk.code)>-1);\n  if(byTransfer)order.paymentMethod='bank_transfer';\n"
+          "replace": "    items:[{product:pk?pk.code:'',quantity:1,unitPrice:pk?pk.price:null}],website:''};\n  // UK bank transfer only when the customer chose it for Package 1; otherwise the Stripe checkout as before.\n  const pmSel=document.querySelector('input[name=\"pm\"]:checked');\n  const byTransfer=!!(pk&&SKY_TRANSFER.indexOf(pk.code)>-1&&pmSel&&pmSel.value==='bank');\n  if(byTransfer)order.paymentMethod='bank_transfer';\n"
         },
         {
           "find": "  if(r.res&&r.res.ok&&r.data&&r.data.ok&&r.data.reference){ref=r.data.reference;}\n",
@@ -149,10 +157,6 @@
         {
           "find": "    try{await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});}catch(e){}\n  }\n",
           "replace": "    try{await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});}catch(e){}\n    if(byTransfer){\n      // Skyfly could not be reached: the order is in the Google Sheet; the customer gets the bank details on WhatsApp.\n      const wf=document.getElementById('waFinal');\n      wf.href='https://wa.me/'+WA+'?text='+encodeURIComponent('Hi Larose! I ordered '+pr+' on your UK page. Name: '+fn+'. Please send me the bank transfer details. Thank you!');\n      wf.setAttribute('target','_blank');wf.lastChild.textContent=' Get Payment Details on WhatsApp';\n      document.querySelector('#sb2 p').innerHTML='We have your details. Tap below and we will send you the <strong>bank transfer details</strong> on WhatsApp.';\n      document.getElementById('formContent').style.display='none';\n      document.getElementById('sb2').style.display='block';\n      skyBusy=false;\n      return;\n    }\n  }\n"
-        },
-        {
-          "find": "let skyBusy=false,skyKeyFor=null,skyKeyVal=null;\n",
-          "replace": "const SKY_TRANSFER=[\"uk-package-1\"];\nlet skyBusy=false,skyKeyFor=null,skyKeyVal=null;\n"
         }
       ]
     }
