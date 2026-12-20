@@ -13,6 +13,7 @@ import { importFiles } from '../hosting/importer.js';
 import { saveVersion, readFile } from '../hosting/storage.js';
 import { deriveVersion } from '../hosting/connect.js';
 import { validateVersion, publishVersion } from '../hosting/validate.js';
+import { parseConfig as parseTransferConfig } from './bankTransfer.js';
 import { hubBusinessId } from './paystackOrders.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../landing-pages/install');
@@ -190,6 +191,64 @@ export async function applyPackagedUpdate(pool, config, m, pageId, userId, log =
     [page.business_id, userId, String(pageId), JSON.stringify({ versionId, packaged: true, update: u.id, from: v.id })]);
   log.log(`${P} "${m.page.slug}" update ${u.id} published (version ${versionId}, from ${v.id}).`);
   return { status: 'updated', versionId };
+
+// Later changes shipped for a packaged page (manifest "updates"), each applied once, in order. An update is a new
+// version made from the page's CURRENTLY PUBLISHED version with exact text edits (each text must occur exactly once,
+// so a page the owner has changed since is never overwritten: the update is then skipped and logged), plus optional
+// page settings (bankTransfer). The new version passes Skyfly's usual checks before it is published; the settings
+// and the publish are saved together. Recorded in the audit log ("page.packaged_update"), so it never runs twice.
+export async function applyPackagedUpdates(pool, config, dir, { log = console } = {}) {
+  const m = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const out = [];
+  if (!Array.isArray(m.updates) || !m.updates.length) return out;
+  const { rows: [b] } = await pool.query('SELECT id, slug FROM businesses WHERE id = $1', [m.business.id]);
+  if (!b || b.slug !== m.business.slug) return out;
+  const { rows: [owner] } = await pool.query("SELECT user_id FROM business_members WHERE business_id = $1 AND role = 'owner' ORDER BY user_id LIMIT 1", [b.id]);
+  const userId = owner?.user_id ?? null;
+  for (const u of m.updates) {
+    const { rows: [page] } = await pool.query('SELECT * FROM landing_pages WHERE slug = $1 AND business_id = $2', [m.page.slug, b.id]);
+    if (!page) { out.push({ id: u.id, status: 'no_page' }); continue; }
+    const { rows: [done] } = await pool.query(
+      "SELECT 1 FROM audit_log WHERE business_id = $1 AND action = 'page.packaged_update' AND entity_id = $2 AND details->>'update' = $3 LIMIT 1", [b.id, String(page.id), u.id]);
+    if (done) { out.push({ id: u.id, status: 'already_applied' }); continue; }
+    const skip = (why) => { log.log(`${P} "${m.page.slug}" update "${u.id}" NOT applied: ${why}. Nothing changed.`); out.push({ id: u.id, status: 'skipped', why }); };
+    if (!page.published_version_id) { skip('the page is not published'); continue; }
+    const { rows: [v] } = await pool.query('SELECT id, entry_path, landing_page_id AS page_id FROM page_versions WHERE id = $1 AND landing_page_id = $2', [page.published_version_id, page.id]);
+    const entry = v ? await readFile(pool, v.id, v.entry_path) : null;
+    if (!entry) { skip('the published version could not be read'); continue; }
+    let html;
+    try { html = applyConnect(entry.data.toString('utf8'), u.edits ?? []); } catch (err) { skip(`the published page has changed since it was installed (${err.message})`); continue; }
+    let transfer = null;
+    if (u.bankTransfer) {
+      transfer = parseTransferConfig(u.bankTransfer);
+      if (!transfer) { skip('the bank transfer settings are incomplete'); continue; }
+      const { rows: codes } = await pool.query(
+        'SELECT p.code FROM landing_page_products lpp JOIN products p ON p.id = lpp.product_id WHERE lpp.landing_page_id = $1 AND p.business_id = $2', [page.id, b.id]);
+      const missing = transfer.products.filter((c) => !codes.some((r) => r.code === c));
+      if (missing.length) { skip(`products not on the page: ${missing.join(', ')}`); continue; }
+    }
+    const versionId = await deriveVersion(pool, v, html, new Map(), String(u.label ?? u.id), userId);
+    const validation = await validateVersion(pool, config, page, versionId);
+    if (validation.blocked) {
+      skip(`the new version ${versionId} did not pass the checks: ${validation.checks.filter((c) => c.status === 'BLOCKED').map((c) => `${c.label}: ${c.message}`).join(' • ')}`);
+      continue;
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      if (u.bankTransfer) await client.query('UPDATE landing_pages SET bank_transfer = $2, updated_at = now() WHERE id = $1 AND business_id = $3', [page.id, JSON.stringify(transfer), b.id]);
+      await publishVersion(client, page, versionId);
+      await client.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.packaged_update', 'landing_page', $3, $4)",
+        [b.id, userId, String(page.id), JSON.stringify({ update: u.id, from: page.published_version_id, to: versionId, bankTransfer: Boolean(u.bankTransfer) })]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally { client.release(); }
+    log.log(`${P} "${m.page.slug}" update "${u.id}" applied in business #${b.id}: version ${page.published_version_id} → ${versionId} published${u.bankTransfer ? ', bank transfer settings saved' : ''}.`);
+    out.push({ id: u.id, status: 'applied', versionId });
+  }
+  return out;
 }
 
 // Start-up: every packaged page, one at a time; a failure is logged and never stops the server.
@@ -199,7 +258,9 @@ export async function installPackagedPages(pool, config, opts = {}) {
   for (const name of readdirSync(ROOT).sort()) {
     const dir = path.join(ROOT, name);
     if (!existsSync(path.join(dir, 'manifest.json'))) continue;
-    out.push(await installPackagedPage(pool, config, dir, opts).catch((err) => { (opts.log ?? console).error(`${P} ${name} failed: ${err.message}`); return { status: 'error', error: err.message }; }));
+    const r = await installPackagedPage(pool, config, dir, opts).catch((err) => { (opts.log ?? console).error(`${P} ${name} failed: ${err.message}`); return { status: 'error', error: err.message }; });
+    r.updates = await applyPackagedUpdates(pool, config, dir, opts).catch((err) => { (opts.log ?? console).error(`${P} ${name} updates failed: ${err.message}`); return [{ status: 'error', error: err.message }]; });
+    out.push(r);
   }
   return out;
 }

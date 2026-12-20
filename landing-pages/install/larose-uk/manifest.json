@@ -53,5 +53,113 @@
       "find": "async function doSub(){\n  const fn=document.getElementById('fn').value.trim();\n  const ph=document.getElementById('ph').value.trim();\n  const addr=document.getElementById('addr').value.trim();\n  const emv=document.getElementById('em').value.trim();\n  const pr=document.getElementById('pr').value;\n  if(!fn||!ph||!addr||!emv||!pr){alert('Please fill in all required fields.');return;}\n  const btn=document.getElementById('sb');\n  btn.disabled=true;btn.textContent='Opening secure checkout...';\n  const d={timestamp:new Date().toISOString(),fullName:fn,address:addr,phone:ph,email:document.getElementById('em').value.trim(),package:pr,source:'Larose Landing Page 2026'};\n  try{\n    fbq('track','Lead');\n    await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});\n  }catch(e){}\n  try{localStorage.setItem('lrOrder',JSON.stringify({fn:fn,pr:pr,addr:addr}));}catch(e){}\n  const em=document.getElementById('em').value.trim();\n  let url=PAY[pr];\n  const q=[];\n  if(em)q.push('prefilled_email='+encodeURIComponent(em));\n  q.push('client_reference_id='+encodeURIComponent((fn+'_'+ph).replace(/[^A-Za-z0-9_-]/g,'').slice(0,190)));\n  url+=(url.indexOf('?')>-1?'&':'?')+q.join('&');\n  try{fbq('track','InitiateCheckout',{value:pr.indexOf('£120')>-1?120:75,currency:'GBP'});}catch(e){}\n  document.getElementById('waFinal').href=url;\n  document.getElementById('waFinal').removeAttribute('target');\n  document.getElementById('formContent').style.display='none';\n  document.getElementById('sb2').style.display='block';\n  window.scrollTo({top:document.getElementById('order').offsetTop-80,behavior:'smooth'});\n  setTimeout(function(){window.location.href=url;},900);\n}\n",
       "replace": "// --- Skyfly (Larose Natural Skincare · page \"Laros UK Campaign\" · GBP) ------------------------------\n// The order is saved in Skyfly first, then the customer continues to the same Stripe payment link as before,\n// tagged with the Skyfly order reference. Skyfly unreachable: the order goes to the Google Sheet as before.\nconst SKYFLY_PAGE=\"larose-uk\";\nconst SKY_PACKAGES={\"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\": {\"code\": \"uk-package-1\", \"price\": 75}, \"Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120\": {\"code\": \"uk-package-2\", \"price\": 120}};\nlet skyBusy=false,skyKeyFor=null,skyKeyVal=null;\nfunction skyKey(t){if(skyKeyFor!==t){skyKeyFor=t;skyKeyVal=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2));}return skyKeyVal;}\nfunction skyPhone(p){const d=String(p).replace(/[^\\d+]/g,'');if(d.charAt(0)==='+')return d;if(d.slice(0,2)==='00')return '+'+d.slice(2);if(d.slice(0,2)==='44')return '+'+d;if(d.charAt(0)==='0')return '+44'+d.slice(1);return d;}\nasync function skySave(order){\n  let res=null,data=null;\n  for(let attempt=0;attempt<2;attempt++){\n    if(attempt)await new Promise(r=>setTimeout(r,1500));\n    const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),25000);\n    try{res=await fetch(location.protocol+'//'+location.host+'/api/public/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order),signal:ctrl.signal});data=await res.json().catch(()=>null);}\n    catch(e){res=null;data=null;}finally{clearTimeout(timer);}\n    if(res&&res.status<500&&res.status!==429)break;\n  }\n  return {res:res,data:data};\n}\nasync function doSub(){\n  if(skyBusy)return;\n  const fn=document.getElementById('fn').value.trim();\n  const ph=document.getElementById('ph').value.trim();\n  const addr=document.getElementById('addr').value.trim();\n  const emv=document.getElementById('em').value.trim();\n  const pr=document.getElementById('pr').value;\n  if(!fn||!ph||!addr||!emv||!pr){alert('Please fill in all required fields.');return;}\n  const pk=SKY_PACKAGES[pr];\n  const btn=document.getElementById('sb');\n  const label=btn.textContent;\n  skyBusy=true;btn.disabled=true;btn.textContent='Saving your order...';\n  const q=new URLSearchParams(location.search);\n  const order={landingPage:SKYFLY_PAGE,customer:{name:fn,phone:skyPhone(ph),email:emv,address:addr},\n    items:[{product:pk?pk.code:'',quantity:1,unitPrice:pk?pk.price:null}],website:''};\n  order.idempotencyKey=skyKey(JSON.stringify(order));\n  order.attribution={pageUrl:location.href,referrer:document.referrer,utm_source:q.get('utm_source'),utm_medium:q.get('utm_medium'),utm_campaign:q.get('utm_campaign'),utm_content:q.get('utm_content'),utm_term:q.get('utm_term')};\n  try{fbq('track','Lead');}catch(e){}\n  const r=await skySave(order);\n  let ref=null;\n  if(r.res&&r.res.ok&&r.data&&r.data.ok&&r.data.reference){ref=r.data.reference;}\n  else if(r.data&&r.data.error==='VALIDATION'){\n    skyBusy=false;btn.disabled=false;btn.textContent=label;\n    const f=r.data.fields||{};alert([r.data.message].concat(Object.keys(f).map(k=>f[k])).join('\\n'));\n    return;\n  }else{\n    // Skyfly could not save it: keep the order in the Google Sheet (as before), so it is never lost.\n    const d={timestamp:new Date().toISOString(),fullName:fn,address:addr,phone:ph,email:emv,package:pr,source:'Larose UK Landing Page | NOT IN SKYFLY ('+((r.data&&r.data.error)||'unreachable')+') | ID '+order.idempotencyKey.slice(0,8)};\n    try{await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});}catch(e){}\n  }\n  try{localStorage.setItem('lrOrder',JSON.stringify({fn:fn,pr:pr,addr:addr,ref:ref}));}catch(e){}\n  let url=PAY[pr];\n  const qs=[];\n  if(emv)qs.push('prefilled_email='+encodeURIComponent(emv));\n  qs.push('client_reference_id='+encodeURIComponent(ref||(fn+'_'+ph).replace(/[^A-Za-z0-9_-]/g,'').slice(0,190)));\n  url+=(url.indexOf('?')>-1?'&':'?')+qs.join('&');\n  try{fbq('track','InitiateCheckout',{value:pr.indexOf('£120')>-1?120:75,currency:'GBP'});}catch(e){}\n  document.getElementById('waFinal').href=url;\n  document.getElementById('waFinal').removeAttribute('target');\n  document.getElementById('formContent').style.display='none';\n  document.getElementById('sb2').style.display='block';\n  window.scrollTo({top:document.getElementById('order').offsetTop-80,behavior:'smooth'});\n  setTimeout(function(){window.location.href=url;},900);\n}\n"
     }
+  ],
+  "updates": [
+    {
+      "id": "2026-12-20-package-1-bank-transfer-option",
+      "label": "Package 1 (£75): UK bank transfer added as an extra way to pay; both Stripe links kept",
+      "about": "Adds UK bank transfer as an ADDITIONAL way to pay for Package 1 (£75). Both Stripe payment links (£75 and £120) stay on the page exactly as they are, and card checkout stays the default. When Package 1 is chosen, the order form shows 'How would you like to pay?': 'Card, Apple Pay or Google Pay (secure Stripe checkout)' (selected) or 'UK bank transfer'. Card: saved in Skyfly, then the Package 1 Stripe link, as before. Bank transfer: saved in Skyfly as a bank transfer order (AWAITING PAYMENT) and the customer is shown Skyfly's payment instructions page (bank details with Copy buttons, the offer, the methods, the 'I HAVE PAID' form and WhatsApp). Package 2 has no choice and goes to its Stripe link as before. Two lines of wording mention the extra option. If Skyfly cannot be reached for a bank transfer order, it goes to the Google Sheet and the customer is offered WhatsApp for the bank details.",
+      "bankTransfer": {
+        "currency": "GBP",
+        "products": [
+          "uk-package-1"
+        ],
+        "details": [
+          {
+            "label": "Bank",
+            "value": "Citibank"
+          },
+          {
+            "label": "Beneficiary",
+            "value": "LAROSE SKINCARE LLC"
+          },
+          {
+            "label": "Transfer type",
+            "value": "Local transfer"
+          },
+          {
+            "label": "Sort code",
+            "value": "18-50-08"
+          },
+          {
+            "label": "Account number",
+            "value": "57227272"
+          },
+          {
+            "label": "IBAN",
+            "value": "GB88CITI18500857227272"
+          },
+          {
+            "label": "BIC/SWIFT",
+            "value": "CITIGB2L"
+          },
+          {
+            "label": "Bank address",
+            "value": "Canada Square, Canary Wharf, London, E14 5LB, United Kingdom"
+          }
+        ],
+        "methods": [
+          {
+            "name": "GBP local bank transfer",
+            "status": "available",
+            "note": "From a UK bank account in GBP, using the sort code and account number."
+          },
+          {
+            "name": "International bank transfer",
+            "status": "unconfirmed",
+            "note": "Not confirmed for this account yet. Please message us on WhatsApp before sending money from outside the UK."
+          },
+          {
+            "name": "International money transfer",
+            "status": "unconfirmed",
+            "note": "Not confirmed for this account yet. Please message us on WhatsApp before using a money transfer service."
+          }
+        ],
+        "offers": {
+          "uk-package-1": {
+            "title": "1KG Halfcast Super Fort Herbal Soap",
+            "price": "£75",
+            "gift": "ONE Glow Oil"
+          }
+        },
+        "whatsapp": "447594801289",
+        "brand": "Larose Skincare",
+        "note": "Please send the exact amount in GBP and use your order number as the payment reference. Your order stays AWAITING PAYMENT until we confirm the money has arrived."
+      },
+      "edits": [
+        {
+          "find": "<p class=\"stepdesc\">Pay by card, Apple Pay or Google Pay on our secure Stripe checkout. Then chat with us on WhatsApp to confirm.</p>",
+          "replace": "<p class=\"stepdesc\">Pay by card, Apple Pay or Google Pay on our secure Stripe checkout (Package 1 can also be paid by UK bank transfer). Then chat with us on WhatsApp to confirm.</p>"
+        },
+        {
+          "find": "Fill in your details, then you'll go straight to our <strong>secure checkout</strong> to pay.",
+          "replace": "Fill in your details, then you'll go straight to our <strong>secure checkout</strong> to pay. For Package 1 you can also choose <strong>UK bank transfer</strong>."
+        },
+        {
+          "find": "        </select>\n      </div>\n      <button class=\"subbtn\" id=\"sb\" onclick=\"doSub()\">",
+          "replace": "        </select>\n      </div>\n      <div class=\"fg\" id=\"payChoice\" style=\"display:none\">\n        <label>How would you like to pay? *</label>\n        <label style=\"display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--text);font-weight:400;text-transform:none;letter-spacing:0;margin:8px 0;line-height:1.5;cursor:pointer\"><input type=\"radio\" name=\"pm\" value=\"card\" checked style=\"width:18px;height:18px;padding:0;margin:2px 0 0;flex-shrink:0;-webkit-appearance:radio;appearance:auto;accent-color:#C9A96E\"> <span><strong>Card, Apple Pay or Google Pay</strong> — secure Stripe checkout</span></label>\n        <label style=\"display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--text);font-weight:400;text-transform:none;letter-spacing:0;margin:8px 0;line-height:1.5;cursor:pointer\"><input type=\"radio\" name=\"pm\" value=\"bank\" style=\"width:18px;height:18px;padding:0;margin:2px 0 0;flex-shrink:0;-webkit-appearance:radio;appearance:auto;accent-color:#C9A96E\"> <span><strong>UK bank transfer</strong> — we show you our bank details after you order</span></label>\n      </div>\n      <button class=\"subbtn\" id=\"sb\" onclick=\"doSub()\">"
+        },
+        {
+          "find": "sel.selectedIndex=i;break;}}}smoothTo('order',null);}",
+          "replace": "sel.selectedIndex=i;break;}}}if(typeof skyPayShow==='function')skyPayShow();smoothTo('order',null);}"
+        },
+        {
+          "find": "let skyBusy=false,skyKeyFor=null,skyKeyVal=null;\n",
+          "replace": "// Package 1 (£75) can ALSO be paid by UK bank transfer (an extra option; card on Stripe stays the default).\nconst SKY_TRANSFER=[\"uk-package-1\"];\nfunction skyPayShow(){const sel=document.getElementById('pr'),box=document.getElementById('payChoice');if(!sel||!box)return;const pk=SKY_PACKAGES[sel.value];const on=!!(pk&&SKY_TRANSFER.indexOf(pk.code)>-1);box.style.display=on?'block':'none';if(!on){const c=document.querySelector('input[name=\"pm\"][value=\"card\"]');if(c)c.checked=true;}}\ndocument.addEventListener('DOMContentLoaded',function(){const s=document.getElementById('pr');if(s){s.addEventListener('change',skyPayShow);skyPayShow();}});\nlet skyBusy=false,skyKeyFor=null,skyKeyVal=null;\n"
+        },
+        {
+          "find": "    items:[{product:pk?pk.code:'',quantity:1,unitPrice:pk?pk.price:null}],website:''};\n",
+          "replace": "    items:[{product:pk?pk.code:'',quantity:1,unitPrice:pk?pk.price:null}],website:''};\n  // UK bank transfer only when the customer chose it for Package 1; otherwise the Stripe checkout as before.\n  const pmSel=document.querySelector('input[name=\"pm\"]:checked');\n  const byTransfer=!!(pk&&SKY_TRANSFER.indexOf(pk.code)>-1&&pmSel&&pmSel.value==='bank');\n  if(byTransfer)order.paymentMethod='bank_transfer';\n"
+        },
+        {
+          "find": "  if(r.res&&r.res.ok&&r.data&&r.data.ok&&r.data.reference){ref=r.data.reference;}\n",
+          "replace": "  if(r.res&&r.res.ok&&r.data&&r.data.ok&&r.data.reference){ref=r.data.reference;\n    if(byTransfer&&r.data.confirmationUrl){\n      try{localStorage.setItem('lrOrder',JSON.stringify({fn:fn,pr:pr,addr:addr,ref:ref}));}catch(e){}\n      try{fbq('track','InitiateCheckout',{value:pk.price,currency:'GBP'});}catch(e){}\n      btn.textContent='Opening payment details...';\n      window.location.href=r.data.confirmationUrl;\n      return;\n    }\n  }\n"
+        },
+        {
+          "find": "    try{await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});}catch(e){}\n  }\n",
+          "replace": "    try{await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});}catch(e){}\n    if(byTransfer){\n      // Skyfly could not be reached: the order is in the Google Sheet; the customer gets the bank details on WhatsApp.\n      const wf=document.getElementById('waFinal');\n      wf.href='https://wa.me/'+WA+'?text='+encodeURIComponent('Hi Larose! I ordered '+pr+' on your UK page. Name: '+fn+'. Please send me the bank transfer details. Thank you!');\n      wf.setAttribute('target','_blank');wf.lastChild.textContent=' Get Payment Details on WhatsApp';\n      document.querySelector('#sb2 p').innerHTML='We have your details. Tap below and we will send you the <strong>bank transfer details</strong> on WhatsApp.';\n      document.getElementById('formContent').style.display='none';\n      document.getElementById('sb2').style.display='block';\n      skyBusy=false;\n      return;\n    }\n  }\n"
+        }
+      ]
+    }
   ]
 }

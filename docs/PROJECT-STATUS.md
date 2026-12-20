@@ -4,6 +4,71 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
+## Larose UK page: Paystack international payment check (20 Dec 2026), READ-ONLY, NOTHING CHANGED
+
+- Skyfly's Render web service has one Paystack key: `SCALEFORGE_PAYSTACK_SECRET_KEY` (a full live secret key, `sk_live_`, not a
+  restricted key). `SCALEFORGE_PAYSTACK_LIVE_APPROVED` is not set, so Skyfly ignores the key and Skill Forge checkout is off.
+  There is no `PAYSTACK_SECRET_KEY` and no Larose-specific Paystack key. The video worker has no payment settings.
+- docs/scaleforge-training.md says Skill Forge and Larose share one Paystack business account. Using that key to read the
+  account's settings would be using the Skill Forge key for Larose, which the owner has not authorised, so no Paystack API
+  call was made.
+- Paystack's website could not be reached from the work environment, so its published currency rules were not read.
+- The Larose pages (Skyfly UK page and the owner's GitHub Pages copy) contain no Paystack code. The UK page still uses the
+  Stripe payment links; nothing was changed.
+- Result: international payments, UK Visa and Mastercard, and GBP, USD and NGN checkout on the Larose account are all
+  UNCONFIRMED. The owner needs to check them in the Paystack dashboard (Settings → Preferences/Payments; Compliance), or
+  authorise read-only API checks.
+
+## Skill Forge Paystack key type and Larose Nigeria checkout (20 Dec 2026), READ-ONLY, NOTHING CHANGED
+
+- Key: the "Set a Skyfly server key" workflow (run 50638613726, 20 Dec 2026 14:38 UTC, started from main `b301fed` by the
+  repository owner's GitHub account) set `SCALEFORGE_PAYSTACK_SECRET_KEY` on the skyfly web service from the GitHub secret
+  of the same name (48 characters; Paystack accepted it with a check that reads no transaction; Render variables 15 → 16;
+  live commit redeployed). The installed value is a full live SECRET key (`sk_live_…`), not the restricted key
+  (`rk_live_…`) the 19 Dec change was written for. The workflow accepts either kind, so it did not stop it.
+  `SCALEFORGE_PAYSTACK_LIVE_APPROVED` is not set, so Skyfly ignores the key: Skill Forge checkout is off.
+  Which Paystack account the key belongs to was not checked (that would use the key). The key was not changed.
+- Larose Nigeria: the public checkout data for `larosenigeria` and `larose-skincare` (NGN) shows no online payment option
+  (`online: null`, `paystack: null`); the hosted `larose-skincare` page mentions Payment on Delivery and no Stripe,
+  Paystack, PayPal or bank transfer. The server refuses Stripe/PayPal without a connected gateway, Paystack outside the
+  ScaleForge Hub, and bank transfer on pages without transfer settings, so these pages take Payment on Delivery only.
+
+## Larose UK page: UK bank transfer as an EXTRA way to pay for Package 1 (£75) (16 Dec 2026, revised 20 Dec), BUILT AND TESTED, NOT DEPLOYED
+
+Branch `claude/larose-uk-bank-transfer`. Status: built, tested locally (unit and browser); not merged, not deployed, not verified live.
+
+- Before: the live page `getskyfly.com/p/larose-uk/` had no bank details; both packages went to Stripe payment links.
+- 20 Dec revision (owner: bank transfer must be an additional option, not a replacement for Stripe): both Stripe links
+  (£75 `bJe14mfCKcSl7xHbsc2cg02`, £120 `28E6oG2PY6tXg4d3ZK2cg03`) stay on the page byte-for-byte. When Package 1 is chosen
+  the form shows "How would you like to pay?": "Card, Apple Pay or Google Pay — secure Stripe checkout" (selected by
+  default) or "UK bank transfer". Card: saved in Skyfly, then the Package 1 Stripe link, exactly as before. Package 2
+  shows no choice and goes to its Stripe link as before. The update id is `2026-12-20-package-1-bank-transfer-option`
+  (the 16 Dec version, which removed the Package 1 Stripe link, was never deployed).
+- 20 Dec redesign (owner: one button, no re-typing, WhatsApp hand-over). Bank transfer chosen: the order is saved in
+  Skyfly (`payment_method = bank_transfer`, "Awaiting payment") and the customer goes straight to the order's private
+  payment page: order number, product (and free gift), £75, the Payoneer GBP receiving details (Citibank, LAROSE
+  SKINCARE LLC, sort code, account number, IBAN, BIC, bank address) and the payment reference (= order number), each
+  with a Copy button; only methods marked available (GBP local transfer); one short instruction and ONE button,
+  "I HAVE PAID — CONFIRM MY ORDER". No form fields (the old name / order number / amount / reference / receipt form,
+  its `payment_submissions` table and the long "How to pay" are removed; none of it was ever deployed).
+- The button records the request on the same order (payment status `pending`, shown as "Payment confirmation
+  requested", first-request time and press count; pressing again creates nothing new), then redirects to
+  `wa.me/447594801289` with the order number, name, product, amount and status. It never marks the order paid. The
+  page's Content-Security-Policy allows the WhatsApp redirect for this page only.
+- Statuses for bank transfer orders: Awaiting payment (unpaid), Payment confirmation requested (pending), Payment
+  verified (paid), Payment failed (failed), Refunded.
+- Dashboard: banner and filter `?transfer=requested`; on the order: customer, address, product, amount, order number,
+  payment method and status, request time; owners and managers (`verify_payments`) mark **Payment verified** (only after
+  ticking "I have checked the account and the money has arrived") or **Payment failed**. Staff can only view.
+- The page change ships as a one-time update in `landing-pages/install/larose-uk/manifest.json` (`updates`), applied at
+  start-up to the published page only if its text still matches what was installed (an owner's later edits are never
+  overwritten), checked by Skyfly's usual page checks, recorded in the audit log. Migration 097 (`097_bank_transfer.sql`) is additive and keeps every existing payment method, `paystack` included.
+- Tests (20 Dec, after the redesign): `test/larose-uk-bank-transfer.test.js` 8/8; full suite 1143/1143;
+  `test/e2e/bank-transfer.e2e.js` 17/17 (phone and desktop: choice only for Package 1, card default → £75 Stripe link;
+  bank transfer → payment page with exact details, no fields, Copy; the button → WhatsApp (stopped before leaving) with
+  the order details, order "Payment confirmation requested" not paid, second press no new order; Package 2 → £120
+  Stripe link; owner marks one Payment failed and one Payment verified).
+
 ## Deployment recovery (2026-12-05)
 
 | # | Step | Status | Evidence |

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Complete your payment · <%= order.reference %></title>
+  <style>
+    :root { --gold:#C9A96E; --gl:#F0DEB8; --dark:#12100E; --text:#F5EFE6; --muted:#BFB2A1; --line:rgba(201,169,110,.28); --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:linear-gradient(160deg,#12100E 0%,#2E1F12 55%,#12100E 100%); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.55; }
+    main { max-width:540px; margin:0 auto; padding:24px 16px 48px; }
+    .lab { color:var(--gold); font-size:11px; letter-spacing:2.5px; text-transform:uppercase; margin:0 0 6px; font-weight:700; }
+    h1 { font-family:Georgia,"Playfair Display",serif; font-size:clamp(1.6rem,6vw,2.1rem); line-height:1.15; margin:0 0 6px; font-weight:700; }
+    h2 { font-size:.8rem; letter-spacing:.12em; text-transform:uppercase; margin:0 0 6px; color:var(--gold); }
+    p { margin:0 0 10px; }
+    .card { border:1px solid var(--line); background:rgba(255,255,255,.035); border-radius:14px; padding:16px 16px 10px; margin-top:14px; }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid rgba(201,169,110,.14); }
+    .card h2 + .row, .row.first { border-top:0; }
+    .k { font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+    .v { font-weight:700; font-size:15.5px; word-break:break-word; }
+    .big { font-size:1.6rem; font-weight:800; color:var(--gold); letter-spacing:.02em; }
+    .ref { color:var(--gold); letter-spacing:.06em; }
+    .copy { flex:none; min-width:68px; padding:8px 12px; border-radius:8px; border:1px solid var(--gold); background:transparent; color:var(--gold); font-weight:700; font-size:13px; cursor:pointer; }
+    .copy:active { background:rgba(201,169,110,.2); }
+    .status { display:inline-block; margin-top:2px; padding:5px 11px; border-radius:999px; font-weight:800; letter-spacing:.05em; font-size:12px; text-transform:uppercase; }
+    .status.unpaid, .status.pending { background:rgba(251,191,36,.14); color:var(--warn); border:1px solid rgba(251,191,36,.4); }
+    .status.paid { background:rgba(74,222,128,.14); color:var(--ok); border:1px solid rgba(74,222,128,.4); }
+    .status.failed, .status.refunded { background:rgba(248,113,113,.12); color:var(--bad); border:1px solid rgba(248,113,113,.4); }
+    .gift { display:inline-block; margin-top:4px; padding:3px 9px; border-radius:6px; background:var(--gold); color:var(--dark); font-weight:800; font-size:12px; }
+    .payref { background:rgba(201,169,110,.1); border-radius:10px; padding:10px 12px; margin:4px -4px 6px; border-top:0; }
+    .note { color:var(--muted); font-size:13px; }
+    .okbox { border:1px solid rgba(74,222,128,.45); background:rgba(74,222,128,.08); padding:12px 14px; border-radius:10px; margin-top:14px; }
+    .alert { border:1px solid rgba(248,113,113,.5); background:rgba(248,113,113,.1); color:#fecaca; padding:12px 14px; border-radius:10px; margin-top:14px; }
+    .instr { margin:20px 2px 0; font-size:15px; color:var(--gl); }
+    .btn { display:block; width:100%; margin-top:14px; padding:18px 14px; border:0; border-radius:12px; background:linear-gradient(135deg,#d8bb84,#C9A96E 55%,#A8854A); color:var(--dark); font-weight:900; font-size:1.05rem; letter-spacing:.05em; cursor:pointer; box-shadow:0 8px 24px rgba(201,169,110,.25); }
+    .btn:active { transform:translateY(1px); }
+    .small { text-align:center; color:var(--muted); font-size:12.5px; margin-top:10px; }
+    a { color:var(--gold); }
+  </style>
+</head>
+<body>
+<main>
+  <p class="lab">Complete your payment</p>
+  <h1>Thank you, <%= firstName %>!</h1>
+  <p class="note" style="font-size:14.5px">Your order is saved. Pay by UK bank transfer to complete it.</p>
+
+  <section class="card" id="status">
+    <h2>Your order</h2>
+    <div class="row"><div><div class="k">Order number</div><div class="v ref" id="bt-ref"><%= order.reference %></div></div><button type="button" class="copy" data-copy="bt-ref" aria-label="Copy order number">Copy</button></div>
+    <div class="row"><div><div class="k">Product</div><div class="v" data-product><%= offer && offer.title ? offer.title : product %></div><% if (offer && offer.gift) { %><span class="gift" data-offer="gift">FREE GIFT: <%= offer.gift %></span><% } %></div></div>
+    <div class="row"><div><div class="k">Amount to pay</div><div class="big" id="bt-amount"><%= formatMoney(order.total_minor, order.currency) %></div></div></div>
+    <div class="row"><div><div class="k">Payment status</div><span class="status <%= order.payment_status %>" data-status="<%= order.payment_status %>"><%= TRANSFER_PAYMENT_LABELS[order.payment_status] %></span></div></div>
+  </section>
+
+  <% if (order.payment_status === 'paid') { %>
+    <div class="okbox" data-verified><strong>Payment verified.</strong> Thank you! We have confirmed your payment and our team will arrange your delivery.</div>
+  <% } else if (order.payment_status === 'refunded') { %>
+    <div class="alert">This order's payment was refunded. Please message us on WhatsApp if you have any questions.</div>
+  <% } else { %>
+    <% if (order.payment_status === 'pending') { %>
+      <div class="okbox" data-requested><strong>Payment confirmation requested<% if (order.payment_confirmation_requested_at) { %> on <%= new Date(order.payment_confirmation_requested_at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) %><% } %>.</strong> Our team will check that your payment has arrived and confirm your order. Your order is marked paid only once we have seen the money in our account.</div>
+    <% } else if (order.payment_status === 'failed') { %>
+      <div class="alert" data-failed>We could not confirm your payment yet. Please check your transfer, then press the button below or message us on WhatsApp.</div>
+    <% } %>
+    <% if (error) { %><div class="alert" role="alert"><%= error %></div><% } %>
+
+    <% if (!transfer) { %>
+      <section class="card"><p>Bank details are not available right now. Please message us on WhatsApp and we will send them to you.</p></section>
+    <% } else { %>
+    <section class="card" data-bank-details>
+      <h2>Payment details</h2>
+      <% transfer.details.forEach((d, n) => { %>
+        <div class="row" data-detail="<%= d.label %>"><div><div class="k"><%= d.label %></div><div class="v" id="bt-<%= n %>"><%= d.value %></div></div><button type="button" class="copy" data-copy="bt-<%= n %>" aria-label="Copy <%= d.label %>">Copy</button></div>
+      <% }) %>
+      <div class="row payref" data-detail="Payment reference"><div><div class="k">Payment reference: use exactly this</div><div class="v ref" id="bt-payref"><%= order.reference %></div></div><button type="button" class="copy" data-copy="bt-payref" aria-label="Copy payment reference">Copy</button></div>
+      <% const available = transfer.methods.filter((m) => m.status === 'available'); %>
+      <% if (available.length) { %>
+      <p class="note" style="margin:8px 0 6px" data-methods>Accepted: <% available.forEach((m, i) => { %><span data-method="available"><strong><%= m.name %></strong><%= m.note ? ` (${m.note.charAt(0).toLowerCase()}${m.note.slice(1).replace(/\.$/, '')})` : '' %></span><%= i < available.length - 1 ? '; ' : '' %><% }) %>.<% if (helpUrl && transfer.methods.some((m) => m.status !== 'available')) { %> Paying from outside the UK? <a href="<%= helpUrl %>" target="_blank" rel="noopener">Message us first</a>.<% } %></p>
+      <% } %>
+    </section>
+    <% } %>
+
+    <p class="instr" data-instruction>Complete your bank transfer using the payment details above. Once you've made payment, click the button below to confirm your order with our team.</p>
+    <form method="post" action="/o/<%= order.reference %>/confirm-payment" id="confirm-form" style="margin:0">
+      <input type="hidden" name="t" value="<%= order.access_token %>">
+      <button type="submit" class="btn" id="confirm-btn">I HAVE PAID — CONFIRM MY ORDER</button>
+    </form>
+    <p class="small"><%= hasWhatsapp ? 'Opens WhatsApp with your order details. ' : '' %>Your order is marked paid only after our team confirms the money has arrived.</p>
+  <% } %>
+
+  <p class="small" style="margin-top:22px">Keep this page: its link is private to your order.<% if (helpUrl && order.payment_status !== 'paid') { %> Questions? <a href="<%= helpUrl %>" target="_blank" rel="noopener">WhatsApp us</a>.<% } %></p>
+</main>
+<script src="/static/copy.js?v=2"></script>
+</body>
+</html>
