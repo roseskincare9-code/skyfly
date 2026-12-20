@@ -1,7 +1,7 @@
 // Launching the three training pages before live Paystack payments are switched on.
 //  - No key, or a test key only: the pages are published and open (HTTP 200); a real customer is never offered
-//    Paystack, is never sent to a payment link, and an enrolment request is saved as an unpaid order (no payment,
-//    no enrolment) in ScaleForge Business Hub.
+//    Paystack, is never sent to a payment link, and no order is taken (a training is only ordered with payment:
+//    no unpaid order, no order confirmation, no enrolment).
 //  - Test key (the Paystack test transaction before going live): every training, Meta Ads included, uses a Paystack
 //    test checkout opened by Skyfly, never the live ₦15,000 payment link, so no test can make a real charge.
 //  - Live key: the Meta Ads training keeps its own payment link; the two ₦7,500 trainings use a checkout opened
@@ -48,7 +48,7 @@ const order = (app, slug, method, name = 'Ada Customer') => request(app).post('/
   items: [{ product: slug, quantity: 1 }] });
 
 for (const [label, key] of [['no key', null], ['test key only', { secretKey: 'sk_test_go_live_only', mode: 'test' }]]) {
-  test(`live payments off (${label}): pages open, no Paystack, unpaid orders only, no enrolment`, async () => {
+  test(`live payments off (${label}): pages open, no Paystack, no order taken, no enrolment`, async () => {
     const s = await launch(key);
     try {
       for (const slug of SLUGS) {
@@ -56,12 +56,12 @@ for (const [label, key] of [['no key', null], ['test key only', { secretKey: 'sk
         const cat = (await request(s.app).get(`/api/public/pages/${slug}/catalog`).set('Origin', 'null')).body;
         assert.ok(!cat.paystack && !cat.online, `${slug}: no payment offered`);
         assert.equal((await order(s.app, slug, 'paystack')).status, 409);
+        // No unpaid enrolment either: a training is only ordered with payment.
         const r = await order(s.app, slug, 'cod');
-        assert.equal(r.status, 201);
-        assert.equal(r.body.payment ?? null, null);
-        const o = (await s.pool.query('SELECT business_id, payment_status FROM orders WHERE reference = $1', [r.body.reference])).rows[0];
-        assert.deepEqual([Number(o.business_id), o.payment_status], [Number(s.hub), 'unpaid']);
+        assert.equal(r.status, 409);
+        assert.equal(r.body.error, 'PAYMENT_REQUIRED');
       }
+      assert.equal((await s.pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, 0);
       assert.equal((await s.pool.query('SELECT count(*)::int AS n FROM enrolments')).rows[0].n, 0);
       assert.equal((await s.pool.query('SELECT count(*)::int AS n FROM payment_transactions')).rows[0].n, 0);
     } finally { await s.close(); }

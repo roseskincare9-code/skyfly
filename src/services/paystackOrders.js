@@ -56,7 +56,7 @@ async function call(config, path, { method = 'GET', body } = {}) {
 }
 
 // Opens a Paystack payment for an unpaid Paystack order. Returns { redirectUrl }.
-export async function startPaystackPayment(pool, config, orderId, { baseUrl }) {
+export async function startPaystackPayment(pool, config, orderId, { baseUrl, ...opts }) {
   const { rows: [o] } = await pool.query(
     `SELECT id, business_id, reference, access_token, total_minor, currency, payment_method, payment_status, email, is_test, customer_name, phone,
             (SELECT count(*)::int FROM payment_transactions t WHERE t.order_id = orders.id AND t.kind = 'payment') + 1 AS attempt
@@ -69,6 +69,20 @@ export async function startPaystackPayment(pool, config, orderId, { baseUrl }) {
     throw new PaystackOrderError('Online payment is not available for this order right now.', { status: 409, code: 'GATEWAY_UNAVAILABLE' });
   }
   const c = conf(config);
+  const confirmationUrl = `${baseUrl}/o/${o.reference}?t=${o.access_token}`;
+  // A new attempt for an order that already has one (the customer came back to pay again): first ask Paystack
+  // about the earlier attempts, so a payment already made is applied (and shown) instead of being taken twice.
+  // Earlier attempts Paystack reports as not completed are closed; the new attempt replaces them.
+  const { rows: earlier } = await pool.query(
+    "SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment' AND status IN ('created', 'pending') AND provider_ref NOT LIKE 'link:%' ORDER BY id",
+    [o.id]);
+  for (const t of earlier) {
+    const r = await checkPaystack(pool, config, t, { onPaid: opts.onPaid ?? null }).catch(() => ({ outcome: 'pending' }));
+    if (r.outcome === 'paid' || r.outcome === 'already_paid') return { redirectUrl: confirmationUrl, provider: 'paystack', alreadyPaid: true, confirmationUrl };
+    if (r.outcome === 'pending' && r.paystackStatus === 'abandoned') {
+      await pool.query("UPDATE payment_transactions SET status = 'canceled', failure_reason = 'Not completed on Paystack; replaced by a new attempt', updated_at = now() WHERE id = $1 AND status IN ('created', 'pending')", [t.id]);
+    }
+  }
   // The training's own Paystack payment link, when it has one: the customer pays there (one training per order).
   // Payment links are live links on the owner's account, so they are used with a live key only: with a test key
   // (the test transaction before going live) every training uses a Paystack test checkout, never a real charge.
@@ -118,7 +132,7 @@ async function applyPaystackTx(pool, config, ref, tx, source, opts, { markPaid, 
     return markPaid(pool, config, { provider: 'paystack', ref, paymentId: String(tx.id), amountMinor: tx.amount, currency: tx.currency, accountId: tx.domain, source }, opts);
   }
   if (tx.status === 'failed' || tx.status === 'reversed') return markFailed(pool, { provider: 'paystack', ref, reason: `Paystack: ${tx.gateway_response || tx.status}` });
-  return { outcome: 'pending' }; // ongoing / abandoned / pending: the customer may still pay
+  return { outcome: 'pending', paystackStatus: String(tx.status ?? '') }; // ongoing / abandoned / pending: not paid (yet)
 }
 
 // x-paystack-signature = HMAC-SHA512 of the exact raw body with the Hub's secret key.

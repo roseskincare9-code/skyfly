@@ -315,6 +315,15 @@ export async function markPaid(pool, config, { provider, ref, paymentId, amountM
       await client.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'payment.succeeded', 'order', $2, $3)",
         [t.business_id, String(t.order_id), JSON.stringify({ provider, ref, paymentId, amount: Number(amountMinor), currency: t.currency, source })]);
     }
+    // A second successful payment for an order another payment already paid (for example two Paystack tabs):
+    // recorded for the owner to refund; the order, enrolment and Purchase stay as they are (once).
+    if (!o && provider === 'paystack') {
+      await client.query(
+        `INSERT INTO order_status_history (order_id, from_status, to_status, note, changed_by, kind) VALUES ($1, 'paid', 'paid', $2, NULL, 'payment')`,
+        [t.order_id, `Second payment received (${LABELS[provider]} ${paymentId ?? ref}, ${amountText(amountMinor, t.currency)}): the order was already paid. Refund it in Paystack.`]);
+      await client.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'payment.duplicate', 'order', $2, $3)",
+        [t.business_id, String(t.order_id), JSON.stringify({ provider, ref, paymentId, amount: Number(amountMinor), currency: t.currency, source })]);
+    }
     await client.query('COMMIT');
     // Training bought on a digital page: access only now, after the verified payment.
     if (o) await grantEnrolments(pool, t.order_id).catch((err) => console.error('Enrolment failed:', err.message));

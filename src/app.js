@@ -151,11 +151,15 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   app.use(sandboxPreview({ pool, config, transformHtml }));
   app.use(pathPages({ pool, transformHtml, load }));
 
+  // Paystack test stand-in (development and tests only, PAYSTACK_API_BASE): its checkout page is a form target too.
+  const standIn = !config.isProduction && config.payments?.paystackOrders?.apiBase && !config.payments.paystackOrders.apiBase.startsWith('https://api.paystack.co')
+    ? config.payments.paystackOrders.apiBase : null;
+  const paystackStandIn = standIn ? [new URL(standIn).origin] : [];
   // Forms may lead only to Skyfly itself and the official payment pages (Pay now / Connect Stripe or PayPal).
   // "upgrade-insecure-requests" stays on in production (HTTPS only); a local plain-http server drops it, because
   // Safari's engine applies it even to localhost and then fails every form post.
   app.use(helmet({
-    contentSecurityPolicy: { directives: { ...(config.isProduction ? {} : { 'upgrade-insecure-requests': null }), 'report-uri': ['/csp-report'], 'form-action': ["'self'", 'https://checkout.stripe.com', 'https://connect.stripe.com', 'https://www.paypal.com', 'https://www.sandbox.paypal.com', 'https://checkout.paystack.com', 'https://www.facebook.com'] } },
+    contentSecurityPolicy: { directives: { ...(config.isProduction ? {} : { 'upgrade-insecure-requests': null }), 'report-uri': ['/csp-report'], 'form-action': ["'self'", 'https://checkout.stripe.com', 'https://connect.stripe.com', 'https://www.paypal.com', 'https://www.sandbox.paypal.com', 'https://checkout.paystack.com', 'https://paystack.shop', 'https://paystack.com', 'https://www.facebook.com', ...paystackStandIn] } },
   }));
 
   // Dashboard fonts (versioned file names, so they can be cached for a year).
@@ -175,7 +179,7 @@ export function createApp({ pool, config, transformHtml, onPaid, onOrderSaved = 
   app.use(paymentReturnRoutes({ pool, config, onPaid }));
   // Telegram bot updates (secret header per bot; no session or form).
   app.use(telegramWebhookRoutes({ pool, config }));
-  app.use(publicRoutes({ pool, config, onOrderSaved, load }));
+  app.use(publicRoutes({ pool, config, onOrderSaved, onPaid, load }));
   // MCP server for outside AI clients (business API key with MCP access; no session or form).
   app.use('/mcp', express.json({ limit: '64kb' }), mcpRoutes({ pool, config }));
   // The mobile app's JSON API (bearer tokens, no cookies or CSRF): 404 unless MOBILE_API_ENABLED=yes.

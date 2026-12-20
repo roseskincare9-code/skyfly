@@ -62,7 +62,7 @@ function bodySlug(req, field = 'landingPage') {
   return typeof body?.[field] === 'string' ? body[field] : '';
 }
 
-export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = null }) {
+export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = null, load = null }) {
   const router = Router();
   // Each business's public requests take a fair share of the database (services/load.js).
   const fair = (lane, kind, slugOf) => (load ? load.guard(lane, kind, slugOf) : (req, res, next) => next());
@@ -197,9 +197,12 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
       // if the gateway cannot be reached, the confirmation page offers "Pay now" again.
       let payment = null;
       if (online && order.payment_status !== 'paid') {
-        payment = await (order.payment_method === 'paystack' ? startPaystackPayment : startPayment)(pool, config, order.id, { baseUrl: baseUrl(req, config) })
+        payment = await (order.payment_method === 'paystack' ? startPaystackPayment : startPayment)(pool, config, order.id, { baseUrl: baseUrl(req, config), onPaid })
           .then((p) => ({ provider: p.provider, redirectUrl: p.redirectUrl }))
           .catch((err) => { console.error('Payment start failed:', err.message); return { provider: order.payment_method, error: 'We saved your order but could not open the payment page. Use "Pay now" on the next page to try again.' }; });
+      } else if (order.payment_method === 'paystack' && order.payment_status === 'paid') {
+        // The same form sent again after the payment was confirmed: straight to the thank-you page.
+        payment = { provider: 'paystack', redirectUrl: `${baseUrl(req, config)}/o/${order.reference}?t=${order.access_token}` };
       }
       // Reached only after the order is committed: the reply is the proof of a saved order.
       const { rows: [biz] } = await pool.query(
@@ -338,7 +341,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
     const { rows } = await pool.query(
       `SELECT o.id, o.reference, o.access_token, o.customer_name, o.phone, o.state, o.address, o.currency, o.delivery_fee_minor,
               o.total_minor, o.created_at, o.payment_method, o.payment_status, b.name AS business_name, b.whatsapp_number, b.slug AS business_slug,
-              coalesce(lp.digital, false) AS digital
+              coalesce(lp.digital, false) AS digital, lp.slug AS page_slug
          FROM orders o JOIN businesses b ON b.id = o.business_id LEFT JOIN landing_pages lp ON lp.id = o.landing_page_id AND lp.business_id = o.business_id
         WHERE o.reference = $1`,
       [String(req.params.reference).toUpperCase()],
@@ -361,6 +364,17 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
 
     res.set('Cache-Control', 'no-store');
     res.set('Referrer-Policy', 'no-referrer');
+    // Training (digital) orders paid with Paystack: the thank-you page only once Skyfly has verified the payment
+    // with Paystack (status Paid). Before that the customer sees the payment's state, never an order confirmation.
+    if (order.digital && order.payment_method === 'paystack' && !['paid', 'refunded'].includes(order.payment_status)) {
+      const n = Math.max(0, Math.min(99, parseInt(String(req.query.n ?? '0'), 10) || 0));
+      const state = order.payment_status === 'pending' ? (n < 12 ? 'confirming' : 'confirming_long') : 'not_completed';
+      const back = `/pay/paystack/return?o=${encodeURIComponent(order.reference)}&t=${order.access_token}`;
+      return res.render('payment-status', {
+        order, items: items.rows, state, recheckUrl: `${back}&n=${n + 1}`, checkUrl: `${back}&n=0`,
+        courseUrl: order.page_slug ? `${config.pagesBaseUrl ? config.pagesBaseUrl : '/p'}/${order.page_slug}/` : null,
+      });
+    }
     res.render('confirmation', {
       order, items: items.rows, firstName, waUrl, maskedPhone: maskPhone(order.phone),
     });

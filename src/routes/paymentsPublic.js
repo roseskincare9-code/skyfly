@@ -126,13 +126,24 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     toConfirmation(res, o);
   }));
 
-  // Back from Paystack (paid, cancelled or closed): Skyfly asks Paystack itself; the visit alone changes nothing.
-  router.get('/pay/paystack/return', asyncHandler(async (req, res) => {
+  // Back from Paystack (paid, cancelled or closed), and the "Confirming your payment" page's re-checks: Skyfly asks
+  // Paystack itself (server to server); the visit alone changes nothing. A payment Paystack reports as not completed
+  // (abandoned: the customer cancelled or closed the payment page) is closed as not completed; it is still applied
+  // if Paystack later confirms it. Each visit asks Paystack: limited per network.
+  const returnLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    handler: (req, res) => res.status(429).render('notice', { title: 'Please wait a moment', message: 'Too many checks from this network. If you have paid, you will receive your confirmation by email as soon as Paystack confirms the payment.' }) });
+  router.get('/pay/paystack/return', returnLimit, asyncHandler(async (req, res) => {
     const o = await orderFor(req);
     if (!o) return res.status(404).render('error', { message: 'Order not found.' });
     const { rows } = await pool.query("SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment' AND status IN ('created', 'pending') ORDER BY id DESC", [o.id]);
-    for (const t of rows) await checkPaystack(pool, config, t, { onPaid }).catch((err) => console.error('Paystack return check failed:', err.message));
-    toConfirmation(res, o);
+    for (const t of rows) {
+      const r = await checkPaystack(pool, config, t, { onPaid }).catch((err) => { console.error('Paystack return check failed:', err.message); return { outcome: 'error' }; });
+      if (r.outcome === 'pending' && r.paystackStatus === 'abandoned') {
+        await markFailed(pool, { provider: 'paystack', ref: t.provider_ref, status: 'canceled', reason: 'Not completed on Paystack (cancelled or closed by the customer)' });
+      }
+    }
+    const n = parseInt(String(req.query.n ?? ''), 10);
+    res.redirect(`/o/${o.reference}?t=${o.access_token}${Number.isInteger(n) && n > 0 ? `&n=${Math.min(n, 99)}` : ''}`);
   }));
 
   // Back from a training's Paystack payment link (the redirect URL set on the payment page; Paystack adds
@@ -170,7 +181,7 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     if (o.payment_status === 'paid') return toConfirmation(res, o);
     try {
       const start = o.payment_method === 'paystack' ? startPaystackPayment : startPayment;
-      const { redirectUrl } = await start(pool, config, o.id, { baseUrl: baseUrl(req, config) });
+      const { redirectUrl } = await start(pool, config, o.id, { baseUrl: baseUrl(req, config), onPaid });
       res.redirect(303, redirectUrl);
     } catch (err) {
       if (err instanceof PaymentError || err instanceof PaystackOrderError) return res.status(err.status).render('error', { message: err.message });

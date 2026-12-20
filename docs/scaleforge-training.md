@@ -26,20 +26,33 @@ That payment is just as verified, and it never uses another training's link.
 - Meta Ads page: version 1 is the owner's original file, and version 2 connects its "Enrol now" buttons to Skyfly's checkout (`manifest.json` → `connect`). The two ₦7,500 pages already contain the checkout, so their versions are the same.
 - The page is marked **digital**: the checkout asks for name, phone and email, with no delivery address and no delivery fee.
 
-## Payment flow (verified, never by page visit)
+## Payment flow: pay first, thank-you only after verified payment
 
-1. The customer fills in the checkout. The order is saved in the Hub as **Payment pending**.
-2. Skyfly opens a Paystack transaction with the order's reference and the exact amount, then sends the customer to Paystack.
+1. The customer taps **Enrol now** and enters name, phone and email, then taps **Continue to payment** (no review step).
+2. Skyfly saves the order in the Hub as **Payment pending** (an internal record; the customer sees no confirmation),
+   opens a Paystack transaction with the order's reference and the training's own price from the database, and sends
+   the customer straight to Paystack.
+   - Coming back for the same training with the same email within 24 hours reuses that unpaid order (a new Paystack
+     attempt), so there are no duplicate orders. Skyfly first asks Paystack about the earlier attempt: if it was
+     paid, the customer goes straight to the thank-you page and nothing is charged again.
 3. The order becomes **Paid** only when Skyfly verifies the payment server-side, in one of three ways:
    - Paystack's signed webhook (`POST /webhooks/paystack/orders`, HMAC-SHA512);
-   - Skyfly's own verify call when the customer returns;
+   - Skyfly's own verify call when the customer returns (`/pay/paystack/return`);
    - the background reconcile job.
 
    The amount, the currency (NGN) and the account mode (test or live) must match. Each payment is applied once.
-4. Once Paid, the customer is enrolled, one access record per training. A refund revokes access, and so does setting a paid order back to unpaid.
-5. Meta **Purchase** is sent once, from the server (Conversions API), after the order becomes Paid. The browser sends PageView, ViewContent, InitiateCheckout and AddToCart, never Purchase.
-
-Bank-transfer or cash orders that the owner marks Paid by hand are enrolled the same way.
+   Only Paystack sets the payment status of these orders (the owner cannot mark them Paid by hand).
+4. What the customer sees after Paystack (`/o/<reference>`):
+   - **Paid** → the thank-you page ("Your enrolment is confirmed").
+   - Still processing (e.g. bank transfer) → **Confirming your payment…**, which re-checks with Paystack every 5 seconds for a minute.
+   - Cancelled, closed, abandoned or declined → **Payment not completed**, with **Try again** (a new Paystack checkout for the same order) and a link back to the course.
+   No thank-you page and no access before the verified payment.
+5. Once Paid, the customer is enrolled, one access record per training. A refund revokes access.
+6. Meta **Purchase** is sent once, from the server (Conversions API), after the order becomes Paid. The browser sends PageView, ViewContent, InitiateCheckout and AddToCart, never Purchase.
+7. A second successful payment for an order that is already paid (two Paystack tabs) is listed under
+   **Second payments to refund** on the Training screen; the order and enrolment count once.
+8. While online payment is not open (no Paystack key), the course pages show "Online enrolment opens soon" and take
+   no order; the server refuses unpaid orders on training pages too.
 
 ## Payment links (the owner's own Paystack payment pages)
 
@@ -118,6 +131,10 @@ Refunds are made in the Paystack dashboard. Paystack's `refund.processed` webhoo
 - `test/training-sales.test.js`: payment verification, duplicates, enrolment, refunds, isolation, dashboard (the API checkout).
 - `test/training-links.test.js`: payment links. Covers matching by link, amount and email; other payments ignored; one payment per order; the periodic check; payments to review; isolation.
 - `test/training-pages.test.js`: the three pages installed as at start-up. Covers addresses (200), content, prices, Enrol buttons, payment link per training, and Larose isolation.
+- `test/training-pay-first.test.js`: the payment-first journey in Paystack test mode: each training's checkout and
+  amount, paid → thank-you, cancelled / declined / processing states, Try again, no duplicate orders, a payment never
+  taken twice, second payments flagged, no order while payments are closed.
+- `npm run test:e2e:pay-first`: the same journey in a phone browser (test mode, Paystack stand-in), with screenshots.
 - `test/training-go-live.test.js`: launching before live payments. Covers no key and test key only (pages open,
   unpaid orders only), the test key never using a live payment link, and the live key (Meta Ads link; one
   Skyfly-opened checkout per order for the ₦7,500 trainings).

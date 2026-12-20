@@ -1,7 +1,7 @@
 // End-to-end (real Skyfly server, Chromium on a phone screen): ScaleForge Business Hub sells the Meta Ads training.
 // Skyfly starts on an empty database with the Super Admin account: it creates ScaleForge Business Hub and installs
 // the packaged Meta Ads page into it (with the three trainings). A customer arrives from a Facebook ad (UTM),
-// taps Enrol, fills in name, phone and email (no address), reviews ₦15,000 and is sent to the owner's own Paystack
+// taps Enrol, fills in name, phone and email (no address), taps Continue to payment and is sent at once to the owner's own Paystack
 // payment link (paystack.shop/pay/nuohd66fo4). A stand-in of that payment page and of Paystack's API (signs its
 // webhook with the Hub's secret key like the real one) takes the payment: the customer types their email there
 // again, as on the real page. The order is Pending until Paystack's confirmation is matched to it; then Paid,
@@ -176,15 +176,14 @@ try {
     await page.locator('.sky-co button[type=submit]').click();
     assert.match(await page.locator('.sky-co [data-err]').innerText(), /email/i, 'email required for the receipt and access');
     await page.fill('#sky-email', 'chioma@example.com');
+    // Payment first: the button goes straight to Paystack (no review step, no order confirmation on the page).
+    assert.equal(await page.locator('.sky-co button[type=submit]').innerText(), 'Continue to payment');
+    assert.match(await page.locator('[data-skyfly-pay-note]').innerText(), /Paystack[\s\S]*same email/);
     await page.locator('#checkout').screenshot({ path: path.join(shots, '2-phone-checkout.png') });
-    await page.locator('.sky-co button[type=submit]').click();
-    await page.locator('[data-skyfly-payment]').waitFor();
-    assert.match(await page.locator('[data-skyfly-payment]').innerText(), /Paystack[\s\S]*₦15,000[\s\S]*same email \(chioma@example\.com\)/);
-    await page.locator('#checkout').screenshot({ path: path.join(shots, '3-phone-review.png') });
   });
 
-  await step('Enrol: the order is saved in the Hub (Payment pending) before the customer reaches Paystack', async () => {
-    await Promise.all([page.waitForURL('https://paystack.shop/pay/nuohd66fo4'), page.locator('button[data-place]').click()]);
+  await step('Continue to payment: the order is saved in the Hub (Payment pending) and the customer is sent to Paystack at once', async () => {
+    await Promise.all([page.waitForURL('https://paystack.shop/pay/nuohd66fo4'), page.locator('.sky-co button[type=submit]').click()]);
     const o = await one("SELECT * FROM orders WHERE customer_name = 'Chioma Okafor'");
     reference = o.reference;
     assert.deepEqual([Number(o.business_id), o.payment_method, o.payment_status, Number(o.total_minor), o.currency, o.utm_campaign], [Number(hubId), 'paystack', 'pending', 1500000, 'NGN', 'december-enrolment']);
