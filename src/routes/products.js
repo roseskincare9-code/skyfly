@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { validPaymentLink, hubBusinessId } from '../services/paystackOrders.js';
+import { hubBusinessId } from '../services/paystackOrders.js';
 import { asyncHandler } from '../lib/http.js';
 import { parseMajorToMinor } from '../lib/money.js';
 import { slugify } from '../lib/auth.js';
@@ -24,10 +24,15 @@ function readProduct(body) {
   const usdPrice = rawUsd ? parseMajorToMinor(rawUsd) : null;
   // Optional cover image: an https:// address or a path on the product's landing page. Absent = unchanged.
   const imageUrl = body.image_url === undefined ? undefined : String(body.image_url).trim().slice(0, 500) || null;
-  // Optional Paystack payment link (https://paystack.shop/pay/… or https://paystack.com/pay/…). Absent = unchanged.
-  const paymentLink = body.payment_link === undefined ? undefined : String(body.payment_link).trim().replace(/\/+$/, '').slice(0, 200) || null;
+  // Digital product payment settings (ScaleForge Business Hub): sent only by the Hub's form (payment_settings=1).
+  // Absent = unchanged. The access instructions are private: shown to a customer only after a verified payment.
+  const payment = body.payment_settings === '1' ? {
+    paystackEnabled: body.paystack_enabled === 'on',
+    confirmationMessage: String(body.confirmation_message ?? '').trim().slice(0, 1000) || null,
+    accessInstructions: String(body.access_instructions ?? '').trim().slice(0, 2000) || null,
+  } : undefined;
   const errors = [];
-  if (paymentLink && !validPaymentLink(paymentLink)) errors.push('The Paystack payment link must look like https://paystack.shop/pay/your-link (copy it from your Paystack dashboard).');
+  if (payment?.accessInstructions && /https?:\/\/paystack\.(shop|com)\/pay\//i.test(payment.accessInstructions)) errors.push('Access instructions are for the course access itself, not a payment link.');
   if (imageUrl && !/^(https:\/\/[^\s"'<>]+|\/?[A-Za-z0-9._\/-]+)$/.test(imageUrl)) errors.push('The cover image must be an https:// address or a file path such as assets/cover.jpg.');
   if (rawUsd && usdPrice === null) errors.push('Enter a valid USD price, e.g. 19.99, or leave it empty.');
   if (!name) errors.push('Name is required.');
@@ -36,7 +41,7 @@ function readProduct(body) {
   if (rawCompare && compareAt === null) errors.push('Enter a valid "was" price, or leave it empty.');
   if (compareAt !== null && price !== null && compareAt <= price) errors.push('The "was" price must be higher than the price.');
   errors.push(...optionErrors.map((e) => `Options: ${e}`));
-  return { name, code, price, sortOrder, description, compareAt, options, usdPrice, imageUrl, paymentLink, active: body.active === 'on', errors };
+  return { name, code, price, sortOrder, description, compareAt, options, usdPrice, imageUrl, payment, active: body.active === 'on', errors };
 }
 
 export function productRoutes({ pool }) {
@@ -48,9 +53,9 @@ export function productRoutes({ pool }) {
          FROM products p WHERE p.business_id = $1 ORDER BY p.sort_order, p.id`,
       [req.business.id],
     );
-    // Paystack payment links: ScaleForge Business Hub only (its course sales; see services/paystackOrders.js).
-    const paymentLinks = Number(req.business.id) === (await hubBusinessId(pool));
-    res.status(status).render('products', { products: rows, error, formatOptionsText, currencies: PRODUCT_CURRENCIES, paymentLinks });
+    // Digital product payment settings: ScaleForge Business Hub only (its Paystack checkout; services/paystackOrders.js).
+    const paymentSettings = Number(req.business.id) === (await hubBusinessId(pool));
+    res.status(status).render('products', { products: rows, error, formatOptionsText, currencies: PRODUCT_CURRENCIES, paymentSettings });
   }
 
   router.get('/', asyncHandler((req, res) => render(req, res)));
@@ -84,14 +89,12 @@ export function productRoutes({ pool }) {
     );
     if (!rowCount) return res.status(404).render('error', { message: 'Product not found.' });
     if (p.imageUrl !== undefined) await pool.query('UPDATE products SET image_url = $3 WHERE id = $1 AND business_id = $2', [req.params.productId, req.business.id, p.imageUrl]);
-    if (p.paymentLink !== undefined && Number(req.business.id) === (await hubBusinessId(pool))) {
-      try {
-        await pool.query('UPDATE products SET payment_link = $3 WHERE id = $1 AND business_id = $2', [req.params.productId, req.business.id, p.paymentLink]);
-      } catch (err) {
-        // One link, one training (products_payment_link_unique): otherwise a payment could not say which was bought.
-        if (err.code === '23505') return render(req, res, 'This Paystack payment link is already used by another training. Each training needs its own link.', 409);
-        throw err;
-      }
+    if (p.payment && Number(req.business.id) === (await hubBusinessId(pool))) {
+      await pool.query(
+        'UPDATE products SET paystack_enabled = $3, confirmation_message = $4, access_instructions = $5, updated_at = now() WHERE id = $1 AND business_id = $2',
+        [req.params.productId, req.business.id, p.payment.paystackEnabled, p.payment.confirmationMessage, p.payment.accessInstructions]);
+      await audit(pool, req, { action: 'product.payment_settings', businessId: req.business.id, entityType: 'product', entityId: req.params.productId,
+        details: { paystack: p.payment.paystackEnabled, confirmationMessage: Boolean(p.payment.confirmationMessage), accessInstructions: Boolean(p.payment.accessInstructions) } });
     }
     await audit(pool, req, { action: 'product.updated', businessId: req.business.id, entityType: 'product', entityId: req.params.productId, details: { price: p.price, active: p.active } });
     res.redirect(`${res.locals.base}/products`);

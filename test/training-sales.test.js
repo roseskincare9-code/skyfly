@@ -115,10 +115,8 @@ test('installs into ScaleForge Business Hub only: the page (digital, Purchase on
     ['whatsapp-business-sales-mastery', 'WhatsApp Business & Sales Mastery', 750000],
     ['meta-ads-mastery', 'Facebook & Instagram Ads Mastery', 1500000],
   ]);
-  // The owner's ₦15,000 Paystack payment link comes with the package. These tests cover the API checkout (used for a
-  // training without a link), so the link is cleared here; test/training-links.test.js covers the link.
-  assert.equal((await one("SELECT payment_link FROM products WHERE business_id = $1 AND code = 'meta-ads-mastery'", [hub.id])).payment_link, 'https://paystack.shop/pay/nuohd66fo4');
-  await pool.query("UPDATE products SET payment_link = NULL WHERE business_id = $1", [hub.id]);
+  // No payment link comes with the package: every training pays on a checkout Skyfly opens.
+  assert.equal((await one("SELECT payment_link FROM products WHERE business_id = $1 AND code = 'meta-ads-mastery'", [hub.id])).payment_link, null);
   // Only the Meta Ads training is sold on this page.
   const { rows: onPage } = await pool.query('SELECT p.code FROM landing_page_products l JOIN products p ON p.id = l.product_id WHERE l.landing_page_id = $1', [pageId]);
   assert.deepEqual(onPage.map((x) => x.code), ['meta-ads-mastery']);
@@ -150,7 +148,7 @@ test('the hosted page loads with the original design, Skyfly\'s SDK and the chec
   assert.match(res.text, /sdk\/skyfly\.js/);
   const cat = (await request(app).get('/api/public/pages/meta-ads-mastery/catalog').expect(200)).body;
   assert.equal(cat.digital, true);
-  assert.deepEqual(cat.paystack, { currency: 'NGN', links: [] });
+  assert.deepEqual(cat.paystack, { currency: 'NGN' });
   assert.deepEqual(cat.products.map((p) => [p.code, p.price]), [['meta-ads-mastery', 15000]]);
   assert.deepEqual(cat.delivery, { fee: 0, freeFrom: null });
 });
@@ -199,8 +197,10 @@ test('the return page, a forged webhook and a short payment never mark the order
   const back = await request(app).get(`/pay/paystack/return?o=${o.reference}&t=${o.access_token}`);
   assert.equal(back.status, 302);
   assert.equal((await orderOf(o.reference)).payment_status, 'pending');
+  // Not paid yet: the order page shows the payment being confirmed, never a thank-you or order confirmation.
   const page = await request(app).get(`/o/${o.reference}?t=${o.access_token}`).expect(200);
-  assert.match(page.text, /Waiting for payment confirmation/);
+  assert.match(page.text, /Confirming your payment/);
+  assert.doesNotMatch(page.text, /Thank you|We have received your order/);
   // Forged: signed with another key.
   const forged = await hook({ event: 'charge.success', data: { id: 1, reference: ref, amount: 1500000, currency: 'NGN', status: 'success', domain: 'live' } }, 'sk_live_someone_else');
   assert.equal(forged.status, 401);
@@ -293,16 +293,29 @@ test('with a TEST key, real customers cannot pay (no Paid by test money); test o
   } finally { config.payments.paystackOrders.mode = 'live'; }
 });
 
-test('without Paystack (or for bank transfer) the order waits unpaid: no Purchase, no access, until the owner marks it Paid', async () => {
-  const r = await enrol({ name: 'Emeka Obi', phone: '08021113333', email: 'emeka@example.com' }, { paymentMethod: 'cod' });
+test('a training is never ordered without payment; an unpaid order waits: no Purchase, no access, until paid (or the owner marks it Paid)', async () => {
+  // Payment on delivery / no payment: refused, nothing saved (no unpaid order, no confirmation).
+  const before = (await one('SELECT count(*)::int AS n FROM orders WHERE business_id = $1', [hub.id])).n;
+  const cod = await enrol({ name: 'Emeka Obi', phone: '08021113333', email: 'emeka@example.com' }, { paymentMethod: 'cod' });
+  assert.equal(cod.status, 409);
+  assert.equal(cod.body.error, 'PAYMENT_REQUIRED');
+  assert.equal((await one('SELECT count(*)::int AS n FROM orders WHERE business_id = $1', [hub.id])).n, before);
+  // A Paystack order not paid (yet): the owner can still mark it Paid after a bank transfer they checked.
+  const r = await enrol({ name: 'Emeka Obi', phone: '08021113333', email: 'emeka@example.com' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const o = await orderOf(r.body.reference);
-  assert.equal(o.payment_status, 'unpaid');
+  assert.equal(o.payment_status, 'pending');
   await new Promise((res) => setTimeout(res, 100));
   assert.equal(await purchases(o.id), 0, 'purchase only on payment');
   assert.equal((await one('SELECT count(*)::int AS n FROM enrolments WHERE order_id = $1', [o.id])).n, 0);
+  // Its payment status is Paystack's alone: the owner cannot mark it Paid by hand.
   const _csrf = await csrfToken(hubOwner, `/businesses/${hub.id}/orders/${o.id}`);
-  await hubOwner.post(`/businesses/${hub.id}/orders/${o.id}/status`).type('form').send({ _csrf, kind: 'payment', status: 'paid' }).expect(302);
+  await hubOwner.post(`/businesses/${hub.id}/orders/${o.id}/status`).type('form').send({ _csrf, kind: 'payment', status: 'paid' }).expect(409);
+  assert.equal((await orderOf(r.body.reference)).payment_status, 'pending');
+  assert.equal((await one('SELECT count(*)::int AS n FROM enrolments WHERE order_id = $1', [o.id])).n, 0);
+  // Paystack's verified confirmation: Paid and enrolled.
+  const paid = await hook({ event: 'charge.success', data: { id: 9100, reference: `${o.reference}-1`, amount: 1500000, currency: 'NGN', status: 'success', domain: 'live' } });
+  assert.equal(paid.body.outcome, 'paid');
   assert.equal((await one("SELECT count(*)::int AS n FROM enrolments WHERE order_id = $1 AND status = 'active'", [o.id])).n, 1);
 });
 

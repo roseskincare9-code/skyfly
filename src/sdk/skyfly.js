@@ -647,7 +647,9 @@
         '<div class="sky-hp" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>' +
         upsellBox() +
         '<div class="sky-total" data-total></div><div class="sky-err" data-err hidden role="alert"></div>' +
-        '<button class="sky-btn" type="submit">' + esc(box.getAttribute('data-button') || 'Review my order') + '</button></form>' + wa();
+        '<button class="sky-btn" type="submit">' + esc(payFirst() ? 'Continue to payment' : (box.getAttribute('data-button') || 'Review my order')) + '</button>' +
+        (payFirst() ? '<p class="sky-muted" data-skyfly-pay-note style="margin:8px 0 0">Next, you pay securely on Paystack (card, bank transfer or USSD). You are enrolled once Paystack confirms your payment.</p>' : '') +
+        '</form>' + wa();
       var f = box.querySelector('form');
       function total() {
         var p = product();
@@ -693,8 +695,32 @@
         if (needEmail() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st8.c.email)) missing.push('your email address');
         var err = box.querySelector('[data-err]');
         if (missing.length) { err.textContent = 'Please fill in: ' + missing.join(', ') + '.'; err.hidden = false; return; }
+        if (payFirst()) return payNow(f.querySelector('button[type=submit]'), err);
         review();
       });
+    }
+    // Training pages (digital, Paystack): no review step and no order confirmation on the page. The details go to
+    // Skyfly, which saves a payment-pending order and opens Paystack; the customer is sent there at once. The
+    // thank-you page comes only after Skyfly has verified the payment with Paystack (the order page).
+    // A digital product pays first only if Paystack is open on the page AND for this product (its own setting).
+    function payFirst() { var p = product(); return Boolean(cat && cat.digital && cat.paystack && !(p && p.pay && p.pay.paystack === false)); }
+    function payNow(btn, err) {
+      if (btn.disabled) return;
+      var label = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Opening secure payment…'; err.hidden = true;
+      st8.pay = 'paystack';
+      submitOrder({ landingPage: page, customer: st8.c, items: [{ product: st8.product, quantity: 1 }], website: st8.website || '', paymentMethod: 'paystack' }).then(function (r) {
+        if (r && r.ok === true && r.reference && r.payment && r.payment.redirectUrl) { location.href = r.payment.redirectUrl; return; }
+        var details = r && r.fields ? Object.keys(r.fields).map(function (k) { return r.fields[k]; }) : [];
+        err.textContent = ['You have not been charged.', (r && r.payment && r.payment.error) ? 'We could not open the Paystack payment page. Please try again.' : ((r && r.message) || 'Please try again.')].concat(details).join(' ');
+        err.hidden = false; btn.disabled = false; btn.textContent = label;
+      });
+    }
+    // Training pages while online payment is not open: no form (an enrolment is only taken with payment).
+    function payClosed() {
+      var p = product();
+      box.innerHTML = '<h3>' + esc(p ? p.name : 'Enrolment') + '</h3>' + (p ? '<p><b>' + esc(money(p.price, cat.currency)) + '</b></p>' : '') +
+        '<p class="sky-muted" data-skyfly-pay-closed>Online enrolment opens soon. Payment for this training is not available yet, so no order can be placed right now. Please check back shortly.</p>';
     }
     // Pay online (USD) is offered only for gateways the business connected and only with the USD prices
     // the business set (never a conversion). Skyfly prices the order again when saving it.
@@ -714,10 +740,7 @@
     function payBlock() {
       if (cat.paystack) {
         st8.pay = 'paystack';
-        var lp = product(); var viaLink = Boolean(lp && cat.paystack.links && cat.paystack.links.indexOf(lp.code) !== -1);
-        var em = (st8.c && st8.c.email) || '';
         return '<div class="sky-pay" data-skyfly-payment><b>Payment</b><p class="sky-muted" style="margin:6px 0 0">Pay securely with Paystack (card, bank transfer or USSD): <b>' + esc(money(sum(), cat.currency)) + '</b>.' +
-          (viaLink ? '</p><p data-skyfly-same-email style="margin:6px 0 0"><b>On the Paystack page, enter the same email' + (em ? ' (' + esc(em) + ')' : '') + '</b> so we can match your payment to this enrolment automatically.' : '') +
           (cat.digital ? ' Your enrolment is confirmed as soon as Paystack confirms your payment.' : '') + '</p></div>';
       }
       var usd = onlineUsd();
@@ -789,7 +812,7 @@
       };
     }
     // A purchase button elsewhere on the page chose a product.
-    box.__skyflySelect = function (code) { st8.product = code; if (cat) addToCart(product(), cat.currency); if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (cat && !store(doneKey)) form(); };
+    box.__skyflySelect = function (code) { st8.product = code; if (cat) addToCart(product(), cat.currency); if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (cat && cat.digital && !payFirst()) return payClosed(); if (cat && (cat.digital || !store(doneKey))) form(); };
     // "WhatsApp direct" pages: the button opens a WhatsApp conversation with the chosen package.
     // Nothing is ordered in Skyfly (and no Lead or Purchase is counted): the order is agreed in the chat.
     function whatsappOnly() {
@@ -809,9 +832,10 @@
     }
     function render() {
       if (cat.destination === 'whatsapp') return whatsappOnly();
-      var saved = store(doneKey);
+      var saved = cat.digital ? null : store(doneKey);
       if (saved) { try { return showConfirmation(JSON.parse(saved)); } catch (e) { /* show the form */ } }
       if (!cat.products.length) { box.innerHTML = '<p class="sky-err">Ordering is not available on this page right now.</p>' + wa(); return; }
+      if (cat.digital) { if (!product()) st8.product = cat.products[0].code; if (!payFirst()) return payClosed(); }
       try { restoreProgress(); } catch (e) { /* start fresh */ }
       if (!product()) st8.product = cat.products[0].code;
       form();

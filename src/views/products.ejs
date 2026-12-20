@@ -23,7 +23,18 @@
     </div>
     <label>Description (shown at checkout, optional)</label><input name="description" value="<%= p.description || '' %>" maxlength="500">
     <label>Cover image (optional: https:// address or a file of its landing page)</label><input name="image_url" value="<%= p.image_url || '' %>" maxlength="500" placeholder="https://… or assets/cover.jpg">
-    <% if (locals.paymentLinks) { %><label>Paystack payment link (optional: customers pay this product on your own Paystack page)</label><input name="payment_link" value="<%= p.payment_link || '' %>" maxlength="200" placeholder="https://paystack.shop/pay/…" data-payment-link><% } %>
+    <% if (locals.paymentSettings) { %>
+    <fieldset class="pay-settings" data-payment-settings style="border:1px solid var(--border, #e5e7ef);border-radius:12px;padding:12px;margin:12px 0">
+      <legend style="padding:0 6px;font-weight:600">Digital product payments</legend>
+      <input type="hidden" name="payment_settings" value="1">
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="paystack_enabled" <%= p.paystack_enabled !== false ? 'checked' : '' %> data-paystack-enabled> Paystack checkout (card, bank transfer, USSD and the other methods enabled on your Paystack account; amount in <%= p.currency || business.currency %>)</label>
+      <label>Confirmation message (shown after a verified payment, optional)</label>
+      <textarea name="confirmation_message" rows="2" maxlength="1000" placeholder="Welcome! Your enrolment is confirmed." data-confirmation-message><%= p.confirmation_message || '' %></textarea>
+      <label>Private access instructions (course link or how to join; shown and emailed only after a verified payment)</label>
+      <textarea name="access_instructions" rows="3" maxlength="2000" placeholder="Join the class here: https://…" data-access-instructions><%= p.access_instructions || '' %></textarea>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Never shown on a public page. A refund removes access to this page; links you already sent cannot be taken back.</p>
+    </fieldset>
+    <% } %>
     <label>Options (optional, one group per line, e.g. <code>Size: 30ml, 50ml (+5000)</code>)</label>
     <textarea name="options" rows="2" placeholder="Size: 30ml, 50ml (+5000)"><%= formatOptionsText(p.options) %></textarea>
     <p style="margin-bottom:0"><button type="submit" class="secondary">Save</button></p>

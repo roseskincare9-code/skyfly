@@ -28,7 +28,7 @@
           <td><a href="<%= base %>/orders?product=<%= p.code %>"><%= p.name %></a></td>
           <td><%= formatMoney(p.price_minor, p.currency) %></td>
           <td><span class="pill <%= p.active ? 'delivered' : 'cancelled' %>"><%= p.active ? 'On sale' : 'Hidden' %></span></td>
-          <td><%= p.pages || 'Not on a page yet' %><% if (p.payment_link) { %><br><span class="muted" style="font-size:12px" data-payment-link>Paid on Paystack link <%= p.payment_link.replace('https://', '') %></span><% } %></td>
+          <td><%= p.pages || 'Not on a page yet' %></td>
           <td><%= p.orders %></td><td><%= p.paid %></td><td><%= p.pending %></td><td><%= p.cancelled %></td>
           <% if (showMoney) { %><td><%= formatMoney(p.revenue, p.currency) %></td><% } %>
           <td><a href="<%= base %>/training?product=<%= p.code %>#enrolments"><%= p.enrolled %></a></td>
@@ -80,9 +80,30 @@
   </div>
   <% } %>
 
+  <% if (duplicates.length) { %>
+  <div class="card" data-duplicate-payments>
+    <h2>Second payments to refund</h2>
+    <p class="muted" style="font-size:13px">Paystack confirmed a second payment for an order that was already paid (for example, the customer paid in two tabs). The order and enrolment count once. Refund the second payment in the Paystack dashboard.</p>
+    <div class="table-wrap"><table class="stack">
+      <thead><tr><th>Customer</th><th>Order</th><th>Amount</th><th>Received</th><th>Paystack reference</th></tr></thead>
+      <tbody>
+      <% duplicates.forEach((d) => { %>
+        <tr data-duplicate>
+          <td><%= d.customer_name || '—' %><% if (d.email) { %><br><span class="muted"><%= d.email %></span><% } %></td>
+          <td><%= d.order_reference %></td>
+          <td><%= formatMoney(Number(d.details?.amount ?? 0), d.details?.currency || 'NGN') %></td>
+          <td><%= formatDate(d.created_at) %></td>
+          <td><code><%= d.details?.ref || '—' %></code></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+  </div>
+  <% } %>
+
   <div class="card" id="enrolments" data-enrolments>
     <h2>Enrolments</h2>
-    <p class="muted" style="font-size:13px">A customer is enrolled automatically when their payment is confirmed (Paystack's verified confirmation, or you marking a bank-transfer order Paid). Unpaid orders are never enrolled; a refund revokes access.</p>
+    <p class="muted" style="font-size:13px">A customer is enrolled automatically when Paystack's verified confirmation arrives. Unpaid orders are never enrolled; a refund revokes access.</p>
     <form method="get" action="<%= base %>/training" class="row" style="gap:8px;flex-wrap:wrap">
       <select name="product" aria-label="Training"><option value="">All trainings</option>
         <% sales.byProduct.forEach((p) => { %><option value="<%= p.code %>" <%= filters.product === p.code ? 'selected' : '' %>><%= p.name %></option><% }) %>

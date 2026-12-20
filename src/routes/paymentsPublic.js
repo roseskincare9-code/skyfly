@@ -9,7 +9,7 @@ import {
   stripe, paypal, markPaid, markFailed, markRefunded, checkTransaction, capturePaypal, startPayment, firstDelivery, noteOutcome, PaymentError,
 } from '../services/payments.js';
 import { handleLinkWebhook } from '../services/stripeLinks.js';
-import { handlePaystackOrderWebhook, startPaystackPayment, checkPaystack, checkLinkReturn, PaystackOrderError } from '../services/paystackOrders.js';
+import { handlePaystackOrderWebhook, startPaystackPayment, checkPaystack, PaystackOrderError } from '../services/paystackOrders.js';
 
 const baseUrl = (req, config) => config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
 
@@ -126,30 +126,39 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     toConfirmation(res, o);
   }));
 
-  // Back from Paystack (paid, cancelled or closed): Skyfly asks Paystack itself; the visit alone changes nothing.
-  router.get('/pay/paystack/return', asyncHandler(async (req, res) => {
+  // Back from Paystack (paid, cancelled or closed), and the "Confirming your payment" page's re-checks: Skyfly asks
+  // Paystack itself (server to server); the visit alone changes nothing. A payment Paystack reports as not completed
+  // (abandoned: the customer cancelled or closed the payment page) is closed as not completed; it is still applied
+  // if Paystack later confirms it. Each visit asks Paystack: limited per network.
+  const returnLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    handler: (req, res) => res.status(429).render('notice', { title: 'Please wait a moment', message: 'Too many checks from this network. If you have paid, you will receive your confirmation by email as soon as Paystack confirms the payment.' }) });
+  router.get('/pay/paystack/return', returnLimit, asyncHandler(async (req, res) => {
     const o = await orderFor(req);
     if (!o) return res.status(404).render('error', { message: 'Order not found.' });
-    const { rows } = await pool.query("SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment' AND status IN ('created', 'pending') ORDER BY id DESC", [o.id]);
-    for (const t of rows) await checkPaystack(pool, config, t, { onPaid }).catch((err) => console.error('Paystack return check failed:', err.message));
-    toConfirmation(res, o);
+    // Open attempts, and attempts closed as not completed in the last 2 days: a customer can still pay on an older
+    // Paystack page left open in another tab, and that payment must be found here too (not only by the webhook).
+    const { rows } = await pool.query(
+      `SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment'
+          AND (status IN ('created', 'pending') OR (status = 'canceled' AND created_at > now() - interval '48 hours'))
+        ORDER BY id DESC LIMIT 10`, [o.id]);
+    for (const t of rows) {
+      const r = await checkPaystack(pool, config, t, { onPaid }).catch((err) => { console.error('Paystack return check failed:', err.message); return { outcome: 'error' }; });
+      if (r.outcome === 'pending' && r.paystackStatus === 'abandoned' && t.status !== 'canceled') {
+        await markFailed(pool, { provider: 'paystack', ref: t.provider_ref, status: 'canceled', reason: 'Not completed on Paystack (cancelled or closed by the customer)' });
+      }
+    }
+    const n = parseInt(String(req.query.n ?? ''), 10);
+    res.redirect(`/o/${o.reference}?t=${o.access_token}${Number.isInteger(n) && n > 0 ? `&n=${Math.min(n, 99)}` : ''}`);
   }));
 
-  // Back from a training's Paystack payment link (the redirect URL set on the payment page; Paystack adds
-  // ?reference=…). Skyfly asks Paystack about that payment itself and matches it to the customer's order.
-  // Each visit asks Paystack (with the Hub's secret key): limited per network so it cannot be used to flood Paystack.
-  const linkReturnLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false,
-    handler: (req, res) => res.status(429).render('notice', { title: 'Please wait a moment', message: 'Too many checks from this network. If you have paid, your enrolment is confirmed by email as soon as Paystack confirms it.' }) });
-  router.get('/pay/paystack/link-return', linkReturnLimit, asyncHandler(async (req, res) => {
-    const r = await checkLinkReturn(pool, config, String(req.query.reference ?? ''), { onPaid }).catch((err) => { console.error('Paystack link return check failed:', err.message); return { outcome: 'error' }; });
-    if (r.order) return toConfirmation(res, r.order);
+  // The removed payment-link mode's return address. Skyfly no longer asks Paystack about a reference it did not
+  // create (the Paystack account is shared with another business), so this page only reassures the customer.
+  router.get('/pay/paystack/link-return', (req, res) => {
     res.status(200).render('notice', {
-      title: 'Payment received',
-      message: r.outcome === 'unmatched_link_payment'
-        ? 'Thank you: Paystack confirmed your payment. We could not link it to your enrolment form automatically (was a different email used?), so our team will confirm your enrolment by email shortly.'
-        : 'Thank you. If your payment went through, your enrolment is confirmed by email as soon as Paystack confirms it to us. You can close this page.',
+      title: 'Thank you',
+      message: 'If your payment went through, your enrolment is confirmed by email once it has been verified. You can close this page.',
     });
-  }));
+  });
 
   router.get('/pay/:provider(stripe|paypal)/cancel', asyncHandler(async (req, res) => {
     const o = await orderFor(req);
@@ -170,7 +179,7 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
     if (o.payment_status === 'paid') return toConfirmation(res, o);
     try {
       const start = o.payment_method === 'paystack' ? startPaystackPayment : startPayment;
-      const { redirectUrl } = await start(pool, config, o.id, { baseUrl: baseUrl(req, config) });
+      const { redirectUrl } = await start(pool, config, o.id, { baseUrl: baseUrl(req, config), onPaid });
       res.redirect(303, redirectUrl);
     } catch (err) {
       if (err instanceof PaymentError || err instanceof PaystackOrderError) return res.status(err.status).render('error', { message: err.message });

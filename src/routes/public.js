@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { linkifyText } from '../lib/linkify.js';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { timingSafeEqual } from 'node:crypto';
 import { asyncHandler } from '../lib/http.js';
@@ -62,7 +63,7 @@ function bodySlug(req, field = 'landingPage') {
   return typeof body?.[field] === 'string' ? body[field] : '';
 }
 
-export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = null }) {
+export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = null, load = null }) {
   const router = Router();
   // Each business's public requests take a fair share of the database (services/load.js).
   const fair = (lane, kind, slugOf) => (load ? load.guard(lane, kind, slugOf) : (req, res, next) => next());
@@ -197,9 +198,12 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
       // if the gateway cannot be reached, the confirmation page offers "Pay now" again.
       let payment = null;
       if (online && order.payment_status !== 'paid') {
-        payment = await (order.payment_method === 'paystack' ? startPaystackPayment : startPayment)(pool, config, order.id, { baseUrl: baseUrl(req, config) })
+        payment = await (order.payment_method === 'paystack' ? startPaystackPayment : startPayment)(pool, config, order.id, { baseUrl: baseUrl(req, config), onPaid })
           .then((p) => ({ provider: p.provider, redirectUrl: p.redirectUrl }))
           .catch((err) => { console.error('Payment start failed:', err.message); return { provider: order.payment_method, error: 'We saved your order but could not open the payment page. Use "Pay now" on the next page to try again.' }; });
+      } else if (order.payment_method === 'paystack' && order.payment_status === 'paid') {
+        // The same form sent again after the payment was confirmed: straight to the thank-you page.
+        payment = { provider: 'paystack', redirectUrl: `${baseUrl(req, config)}/o/${order.reference}?t=${order.access_token}` };
       }
       // Reached only after the order is committed: the reply is the proof of a saved order.
       const { rows: [biz] } = await pool.query(
@@ -285,7 +289,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
         WHERE lp.slug = $1 AND lp.status = 'active'`, [slug]);
     if (!page) return null;
     const { rows } = await pool.query(
-      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options, p.payment_link FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
+      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options, p.paystack_enabled FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
         WHERE lpp.landing_page_id = $1 AND p.active ORDER BY p.sort_order, p.id`, [page.id]);
     const number = page.whatsapp_number || (page.business_slug === 'larose-nigeria' ? DEFAULT_WHATSAPP : null);
     // Online payment: only gateways this business connected and enabled, and only products with a USD
@@ -297,11 +301,9 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
       ...(page.upsell_code && page.upsell_usd_price !== null ? { upsell: Number(page.upsell_usd_price) / 100 } : {}),
     } : null;
     // Paystack (NGN, the business's own account): offered on NGN pages of the business it is set up for; with a
-    // test key only on pages in test mode.
-    // links = products paid on the owner's own Paystack payment link (the customer enters the same email there); live
-    // key only, as payment links are live links (a test key uses a Paystack test checkout for every training).
+    // test key only on pages in test mode. Every product pays on a checkout Skyfly opens (no payment links).
     const paystack = page.currency === 'NGN' && await paystackAvailable(pool, config, page.business_id, { isTest: page.test_mode })
-      ? { currency: 'NGN', links: config.payments?.paystackOrders?.mode === 'live' ? rows.filter((p) => p.payment_link).map((p) => p.code) : [] } : null;
+      ? { currency: 'NGN' } : null;
     return {
       online,
       paystack,
@@ -316,6 +318,8 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
         ...(p.description ? { description: p.description } : {}),
         ...(p.compare_at_price_minor && Number(p.compare_at_price_minor) > Number(p.price_minor) ? { compareAt: Number(p.compare_at_price_minor) / 100 } : {}),
         ...(p.options?.length ? { options: p.options.map((g) => ({ name: g.name, values: g.values.map((v) => ({ label: v.label, delta: v.delta_minor / 100 })) })) } : {}),
+        // Digital products: the payment methods this product takes (Products screen), within what the page offers.
+        ...(page.digital ? { pay: { paystack: Boolean(paystack) && p.paystack_enabled !== false } } : {}),
       })),
       // Delivery fee (0 = free), free from this subtotal when set. Skyfly charges it again when saving.
       // (A page priced in another currency than the business has no delivery fee: the fee is in the business's currency.)
@@ -338,7 +342,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
     const { rows } = await pool.query(
       `SELECT o.id, o.reference, o.access_token, o.customer_name, o.phone, o.state, o.address, o.currency, o.delivery_fee_minor,
               o.total_minor, o.created_at, o.payment_method, o.payment_status, b.name AS business_name, b.whatsapp_number, b.slug AS business_slug,
-              coalesce(lp.digital, false) AS digital
+              coalesce(lp.digital, false) AS digital, lp.slug AS page_slug
          FROM orders o JOIN businesses b ON b.id = o.business_id LEFT JOIN landing_pages lp ON lp.id = o.landing_page_id AND lp.business_id = o.business_id
         WHERE o.reference = $1`,
       [String(req.params.reference).toUpperCase()],
@@ -361,8 +365,32 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, load = nul
 
     res.set('Cache-Control', 'no-store');
     res.set('Referrer-Policy', 'no-referrer');
+    // Training (digital) orders paid with Paystack: the thank-you page only once Skyfly has verified the payment
+    // with Paystack (status Paid). Before that the customer sees the payment's state, never an order confirmation.
+    if (order.digital && order.payment_method === 'paystack' && !['paid', 'refunded'].includes(order.payment_status)) {
+      const n = Math.max(0, Math.min(99, parseInt(String(req.query.n ?? '0'), 10) || 0));
+      const state = order.payment_status === 'pending' ? (n < 12 ? 'confirming' : 'confirming_long') : 'not_completed';
+      const back = `/pay/paystack/return?o=${encodeURIComponent(order.reference)}&t=${order.access_token}`;
+      return res.render('payment-status', {
+        order, items: items.rows, state, recheckUrl: `${back}&n=${n + 1}`, checkUrl: `${back}&n=0`,
+        courseUrl: order.page_slug ? `${config.pagesBaseUrl ? config.pagesBaseUrl : '/p'}/${order.page_slug}/` : null,
+      });
+    }
+    // Digital products, once paid and while the enrolment is active: each product's confirmation message and its
+    // private access instructions (never shown before the verified payment, after a refund, or on a public page).
+    let delivery = [];
+    if (order.digital && order.payment_status === 'paid') {
+      const { rows: d } = await pool.query(
+        `SELECT i.product_name, p.confirmation_message, p.access_instructions, e.status AS enrolment
+           FROM order_items i JOIN orders o ON o.id = i.order_id
+           JOIN products p ON p.id = i.product_id AND p.business_id = o.business_id
+           LEFT JOIN enrolments e ON e.order_id = i.order_id AND e.product_code = i.product_code AND e.business_id = o.business_id
+          WHERE i.order_id = $1 ORDER BY i.id`, [order.id]);
+      delivery = d.filter((x) => x.enrolment === 'active' && (x.confirmation_message || x.access_instructions))
+        .map((x) => ({ product: x.product_name, message: linkifyText(x.confirmation_message), access: linkifyText(x.access_instructions) }));
+    }
     res.render('confirmation', {
-      order, items: items.rows, firstName, waUrl, maskedPhone: maskPhone(order.phone),
+      order, items: items.rows, firstName, waUrl, maskedPhone: maskPhone(order.phone), delivery,
     });
   }));
 

@@ -145,7 +145,7 @@ export async function loadLandingPage(client, slug) {
 export async function loadPricedItems(client, page, items, { usd = false } = {}) {
   const codes = items.map((i) => i.code);
   const { rows } = await client.query(
-    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, (lpp.product_id IS NOT NULL) AS on_page,
+    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, p.paystack_enabled, (lpp.product_id IS NOT NULL) AS on_page,
             coalesce(p.currency, b.currency) AS currency
        FROM products p JOIN businesses b ON b.id = p.business_id
        LEFT JOIN landing_page_products lpp ON lpp.product_id = p.id AND lpp.landing_page_id = $1
@@ -194,6 +194,7 @@ export async function loadPricedItems(client, page, items, { usd = false } = {})
       quantity: item.quantity,
       lineTotal: unit * item.quantity,
       isUpsell: item.upsell === true,
+      paystackEnabled: product.paystack_enabled !== false,
     };
   });
 }
@@ -313,8 +314,37 @@ export async function createOrder(pool, input, auth, config) {
     if (paystack && (page.currency !== 'NGN' || !(await paystackAvailable(client, config, page.business_id, { isTest: page.test_mode || isTestName(input.customer.name) })))) {
       throw new OrderError(409, 'GATEWAY_UNAVAILABLE', 'This payment option is not available right now. Please choose another one.');
     }
+    // Training (digital) pages are paid before anything is confirmed: an order there is always a Paystack payment.
+    // Without it (payments not open yet) nothing is saved, so no customer gets an order confirmation unpaid.
+    if (page.digital && !paystack) {
+      throw new OrderError(409, 'PAYMENT_REQUIRED', 'Enrolment opens with secure online payment, which is not available yet. Please try again later.');
+    }
     if (!page.digital && !input.customer.address) throw new OrderError(400, 'VALIDATION', 'Please check the highlighted details and try again.', { fields: { address: 'Enter your full delivery address.' } });
     const items = await loadPricedItems(client, page, input.items, { usd: online });
+    // Each product's own payment settings (Products screen): Paystack can be turned off for one product.
+    if (paystack && items.some((i) => !i.paystackEnabled)) {
+      throw new OrderError(409, page.digital ? 'PAYMENT_REQUIRED' : 'GATEWAY_UNAVAILABLE', page.digital
+        ? 'Online payment for this product is not open yet. Please try again later.'
+        : 'This payment option is not available right now. Please choose another one.');
+    }
+    // Training pages: one open (unpaid) enrolment per person and training. Coming back to pay again (after closing
+    // or cancelling Paystack) reuses that order, with a new payment attempt, instead of creating a second order.
+    // The same email AND phone number are required: the reply carries the order's private link, so someone who
+    // only knows a customer's email can never get hold of that customer's order.
+    if (page.digital && paystack && items.length === 1 && items[0].quantity === 1 && input.customer.email && input.customer.phone) {
+      const { rows: [open] } = await client.query(
+        `SELECT o.id, o.reference, o.access_token, o.request_fingerprint, o.total_minor, o.currency, o.is_test, o.delivery_fee_minor, o.payment_method, o.payment_status
+           FROM orders o
+          WHERE o.business_id = $1 AND o.landing_page_id = $2 AND o.payment_method = 'paystack'
+            AND o.payment_status IN ('unpaid', 'pending', 'failed') AND o.status NOT IN ('cancelled', 'returned')
+            AND lower(o.email) = lower($3) AND o.phone = $8 AND o.total_minor = $4 AND o.currency = $5 AND o.is_test = $6
+            AND o.created_at > now() - interval '24 hours'
+            AND (SELECT count(*) FROM order_items i WHERE i.order_id = o.id) = 1
+            AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_code = $7 AND i.quantity = 1)
+          ORDER BY o.id DESC LIMIT 1`,
+        [page.business_id, page.id, input.customer.email, items[0].lineTotal, page.currency, Boolean(page.test_mode || isTestName(input.customer.name)), items[0].code, input.customer.phone]);
+      if (open) return { order: open, replayed: true, resumed: true };
+    }
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
     // Online orders are in USD with the business's own USD delivery fee; Payment on Delivery keeps the
     // business's currency (NGN for Nigerian shops).
