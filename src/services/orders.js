@@ -322,18 +322,20 @@ export async function createOrder(pool, input, auth, config) {
     const items = await loadPricedItems(client, page, input.items, { usd: online });
     // Training pages: one open (unpaid) enrolment per person and training. Coming back to pay again (after closing
     // or cancelling Paystack) reuses that order, with a new payment attempt, instead of creating a second order.
-    if (page.digital && paystack && items.length === 1 && items[0].quantity === 1 && input.customer.email) {
+    // The same email AND phone number are required: the reply carries the order's private link, so someone who
+    // only knows a customer's email can never get hold of that customer's order.
+    if (page.digital && paystack && items.length === 1 && items[0].quantity === 1 && input.customer.email && input.customer.phone) {
       const { rows: [open] } = await client.query(
         `SELECT o.id, o.reference, o.access_token, o.request_fingerprint, o.total_minor, o.currency, o.is_test, o.delivery_fee_minor, o.payment_method, o.payment_status
            FROM orders o
           WHERE o.business_id = $1 AND o.landing_page_id = $2 AND o.payment_method = 'paystack'
             AND o.payment_status IN ('unpaid', 'pending', 'failed') AND o.status NOT IN ('cancelled', 'returned')
-            AND lower(o.email) = lower($3) AND o.total_minor = $4 AND o.currency = $5 AND o.is_test = $6
+            AND lower(o.email) = lower($3) AND o.phone = $8 AND o.total_minor = $4 AND o.currency = $5 AND o.is_test = $6
             AND o.created_at > now() - interval '24 hours'
             AND (SELECT count(*) FROM order_items i WHERE i.order_id = o.id) = 1
             AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.product_code = $7 AND i.quantity = 1)
           ORDER BY o.id DESC LIMIT 1`,
-        [page.business_id, page.id, input.customer.email, items[0].lineTotal, page.currency, Boolean(page.test_mode || isTestName(input.customer.name)), items[0].code]);
+        [page.business_id, page.id, input.customer.email, items[0].lineTotal, page.currency, Boolean(page.test_mode || isTestName(input.customer.name)), items[0].code, input.customer.phone]);
       if (open) return { order: open, replayed: true, resumed: true };
     }
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);

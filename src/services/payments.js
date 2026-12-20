@@ -419,6 +419,20 @@ export async function reconcilePayments(pool, config, { onPaid = null, limit = 2
     // Abandoned for more than a day: the attempt is closed (the order stays, "Payment failed").
     if (out.at(-1).outcome === 'pending' && Date.now() - new Date(t.created_at) > 864e5) await markFailed(pool, { provider: t.provider, ref: t.provider_ref, status: 'canceled', reason: 'Abandoned: not paid within 24 hours' });
   }
+  // Paystack checkouts Skyfly closed as not completed (cancelled, or replaced by a new attempt) in the last day:
+  // asked again once an hour, so a payment made later on that Paystack page is found even without the webhook.
+  if (config.payments?.paystackOrders) {
+    const { rows: closed } = await pool.query(
+      `SELECT * FROM payment_transactions WHERE provider = 'paystack' AND kind = 'payment' AND status = 'canceled' AND provider_ref NOT LIKE 'link:%'
+          AND created_at > now() - interval '24 hours' AND updated_at < now() - interval '1 hour'
+        ORDER BY updated_at LIMIT $1`, [limit]);
+    for (const t of closed) {
+      let r;
+      try { r = await checkTransaction(pool, config, t, { onPaid }); } catch (err) { r = { outcome: 'error', error: String(err.message).slice(0, 120) }; }
+      out.push({ ref: t.provider_ref, ...r });
+      if (r.outcome !== 'paid' && r.outcome !== 'already_paid') await pool.query("UPDATE payment_transactions SET updated_at = now() WHERE id = $1 AND status = 'canceled'", [t.id]);
+    }
+  }
   // Payments made on ScaleForge Business Hub's Paystack payment links (no Skyfly reference to ask about).
   const { reconcilePaystackLinks } = await import('./paystackOrders.js');
   for (const r of await reconcilePaystackLinks(pool, config, { onPaid }).catch((err) => [{ outcome: 'error', error: String(err.message).slice(0, 120) }])) out.push(r);

@@ -32,13 +32,19 @@ That payment is just as verified, and it never uses another training's link.
 2. Skyfly saves the order in the Hub as **Payment pending** (an internal record; the customer sees no confirmation),
    opens a Paystack transaction with the order's reference and the training's own price from the database, and sends
    the customer straight to Paystack.
-   - Coming back for the same training with the same email within 24 hours reuses that unpaid order (a new Paystack
-     attempt), so there are no duplicate orders. Skyfly first asks Paystack about the earlier attempt: if it was
-     paid, the customer goes straight to the thank-you page and nothing is charged again.
+   - Coming back for the same training with the same email and phone number within 24 hours reuses that unpaid
+     order (a new Paystack attempt), so there are no duplicate orders. Both must match, because the reply carries
+     the order's private link. Skyfly first asks Paystack about the earlier attempts (including ones closed as not
+     completed in the last 2 days): if one was paid, the customer goes straight to the thank-you page and nothing
+     is charged again.
 3. The order becomes **Paid** only when Skyfly verifies the payment server-side, in one of three ways:
    - Paystack's signed webhook (`POST /webhooks/paystack/orders`, HMAC-SHA512);
    - Skyfly's own verify call when the customer returns (`/pay/paystack/return`);
-   - the background reconcile job.
+   - the background reconcile job (every minute: attempts still open after 10 minutes; once an hour for a day:
+     attempts closed as not completed, in case the customer paid on that Paystack page later).
+
+   If processing a webhook fails, Skyfly forgets that delivery and answers with an error, so Paystack's retry is
+   applied.
 
    The amount, the currency (NGN) and the account mode (test or live) must match. Each payment is applied once.
    Only Paystack sets the payment status of these orders (the owner cannot mark them Paid by hand).
@@ -107,8 +113,9 @@ never matched.
    - With a test key, only test orders (customer name containing "TEST ORDER", or a page in test mode) can pay.
    - With a test key, payment links are not used: every training, Meta Ads included, pays on a Paystack test
      checkout opened by Skyfly, so a test never reaches the live ₦15,000 link and never makes a real charge.
-   - Without a key, or with a test key only, real customers are not offered Paystack: an enrolment request is
-     saved in the Hub as an unpaid order (no payment, no access), so the pages can be published before payments go live.
+   - Without a key, or with a test key only, real customers are not offered Paystack: the course pages show
+     "Online enrolment opens soon" and take no order at all (no unpaid order, no confirmation, no access), so the
+     pages can be published before payments go live.
 4. To take real payments:
    - Save the live key (`sk_live_…`) as the same secret and run the workflow again.
    - Then run the workflow with `SCALEFORGE_PAYSTACK_LIVE_APPROVED`, which sets it to `yes`.

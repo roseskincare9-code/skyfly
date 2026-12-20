@@ -135,10 +135,15 @@ export function paymentReturnRoutes({ pool, config, onPaid = null }) {
   router.get('/pay/paystack/return', returnLimit, asyncHandler(async (req, res) => {
     const o = await orderFor(req);
     if (!o) return res.status(404).render('error', { message: 'Order not found.' });
-    const { rows } = await pool.query("SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment' AND status IN ('created', 'pending') ORDER BY id DESC", [o.id]);
+    // Open attempts, and attempts closed as not completed in the last 2 days: a customer can still pay on an older
+    // Paystack page left open in another tab, and that payment must be found here too (not only by the webhook).
+    const { rows } = await pool.query(
+      `SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment'
+          AND (status IN ('created', 'pending') OR (status = 'canceled' AND created_at > now() - interval '48 hours'))
+        ORDER BY id DESC LIMIT 10`, [o.id]);
     for (const t of rows) {
       const r = await checkPaystack(pool, config, t, { onPaid }).catch((err) => { console.error('Paystack return check failed:', err.message); return { outcome: 'error' }; });
-      if (r.outcome === 'pending' && r.paystackStatus === 'abandoned') {
+      if (r.outcome === 'pending' && r.paystackStatus === 'abandoned' && t.status !== 'canceled') {
         await markFailed(pool, { provider: 'paystack', ref: t.provider_ref, status: 'canceled', reason: 'Not completed on Paystack (cancelled or closed by the customer)' });
       }
     }

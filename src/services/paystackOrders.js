@@ -72,9 +72,12 @@ export async function startPaystackPayment(pool, config, orderId, { baseUrl, ...
   const confirmationUrl = `${baseUrl}/o/${o.reference}?t=${o.access_token}`;
   // A new attempt for an order that already has one (the customer came back to pay again): first ask Paystack
   // about the earlier attempts, so a payment already made is applied (and shown) instead of being taken twice.
-  // Earlier attempts Paystack reports as not completed are closed; the new attempt replaces them.
+  // Earlier attempts Paystack reports as not completed are closed; the new attempt replaces them. Attempts closed in
+  // the last 2 days are asked about again: the customer may have paid on that older Paystack page after all.
   const { rows: earlier } = await pool.query(
-    "SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment' AND status IN ('created', 'pending') AND provider_ref NOT LIKE 'link:%' ORDER BY id",
+    `SELECT * FROM payment_transactions WHERE order_id = $1 AND provider = 'paystack' AND kind = 'payment' AND provider_ref NOT LIKE 'link:%'
+        AND (status IN ('created', 'pending') OR (status = 'canceled' AND created_at > now() - interval '48 hours'))
+      ORDER BY id DESC LIMIT 10`,
     [o.id]);
   for (const t of earlier) {
     const r = await checkPaystack(pool, config, t, { onPaid: opts.onPaid ?? null }).catch(() => ({ outcome: 'pending' }));
@@ -153,14 +156,21 @@ export async function handlePaystackOrderWebhook(pool, config, { rawBody, signat
   const eventId = `${event.event}:${String(d.id ?? d.reference ?? '').slice(0, 80)}`;
   if (!(await firstDelivery(pool, 'paystack', eventId, String(event.event).slice(0, 60)))) return { status: 200, body: { ok: true, duplicate: true } };
   let r = { outcome: 'ignored' };
-  if ((event.event === 'charge.success' || event.event === 'charge.failed') && typeof d.reference === 'string') {
-    // Only an attempt Skyfly itself opened (its reference is in Skyfly's own records) can change an order.
-    r = await applyPaystackTx(pool, config, d.reference, event.event === 'charge.failed' ? { ...d, status: 'failed' } : d, 'Paystack webhook (signature verified)', { onPaid }, { markPaid, markFailed });
-    // Not a payment Skyfly opened: perhaps one made on a training's payment link.
-    if (r.outcome === 'unknown_payment' && event.event === 'charge.success') r = await matchLinkPayment(pool, config, d, 'Paystack webhook (signature verified)', { onPaid });
-  } else if (event.event === 'refund.processed') {
-    const txId = d.transaction?.id ?? d.transaction_id;
-    if (txId != null) r = await markRefunded(pool, { provider: 'paystack', paymentId: String(txId), amountMinor: d.amount, refundRef: `refund-${d.id ?? txId}`, source: 'Paystack webhook (signature verified)' });
+  try {
+    if ((event.event === 'charge.success' || event.event === 'charge.failed') && typeof d.reference === 'string') {
+      // Only an attempt Skyfly itself opened (its reference is in Skyfly's own records) can change an order.
+      r = await applyPaystackTx(pool, config, d.reference, event.event === 'charge.failed' ? { ...d, status: 'failed' } : d, 'Paystack webhook (signature verified)', { onPaid }, { markPaid, markFailed });
+      // Not a payment Skyfly opened: perhaps one made on a training's payment link.
+      if (r.outcome === 'unknown_payment' && event.event === 'charge.success') r = await matchLinkPayment(pool, config, d, 'Paystack webhook (signature verified)', { onPaid });
+    } else if (event.event === 'refund.processed') {
+      const txId = d.transaction?.id ?? d.transaction_id;
+      if (txId != null) r = await markRefunded(pool, { provider: 'paystack', paymentId: String(txId), amountMinor: d.amount, refundRef: `refund-${d.id ?? txId}`, source: 'Paystack webhook (signature verified)' });
+    }
+  } catch (err) {
+    // Not applied (for example the database was briefly unavailable): forget the delivery, so Paystack's retry of
+    // this same event is applied instead of being skipped as a duplicate. Paystack retries on a non-200 reply.
+    await pool.query("DELETE FROM payment_webhook_events WHERE provider = 'paystack' AND event_id = $1", [eventId]).catch(() => {});
+    throw err;
   }
   // Not the Hub's payment (another business on the same Paystack account): nothing about it is kept, not even the
   // delivery record. A retried delivery is simply ignored again.

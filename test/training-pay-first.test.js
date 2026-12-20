@@ -195,10 +195,15 @@ test('a visit is never proof: a wrong token, a made-up return, a forged webhook 
 
 test('no duplicate orders: coming back for the same training reuses the unpaid order; a payment already made is not taken twice', async () => {
   const count = async () => (await one('SELECT count(*)::int AS n FROM orders WHERE business_id = $1', [hub])).n;
-  const a = await enrol('whatsapp-business-sales-mastery', { email: 'Again@Example.com' });
+  const a = await enrol('whatsapp-business-sales-mastery', { email: 'Again@Example.com', phone: '0803 999 0000' });
   const firstRef = ps.init.at(-1).reference;
   const n0 = await count();
-  // Closed Paystack without paying, enrols again (same email, any case): same order, new attempt.
+  // Someone who knows only the email (different phone): a separate order; the customer's order link is not given out.
+  const x = await enrol('whatsapp-business-sales-mastery', { email: 'again@example.com', phone: '08031230000' });
+  assert.notEqual(x.body.reference, a.body.reference);
+  assert.ok(!JSON.stringify(x.body).includes((await orderOf(a.body.reference)).access_token), 'the first order\'s private link is not in the reply');
+  await pool.query('DELETE FROM orders WHERE reference = $1', [x.body.reference]);
+  // Closed Paystack without paying, enrols again (same email, any case, same phone): same order, new attempt.
   const b = await enrol('whatsapp-business-sales-mastery', { email: 'again@example.com', phone: '08039990000' });
   assert.equal(b.status, 200);
   assert.equal(b.body.reference, a.body.reference);
@@ -214,14 +219,14 @@ test('no duplicate orders: coming back for the same training reuses the unpaid o
   // the thank-you page (Skyfly asked Paystack first).
   ps.status[secondRef] = 'success';
   const inits = ps.init.length;
-  const d = await enrol('whatsapp-business-sales-mastery', { email: 'again@example.com' });
+  const d = await enrol('whatsapp-business-sales-mastery', { email: 'again@example.com', phone: '08039990000' });
   assert.equal(ps.init.length, inits, 'no new Paystack checkout');
   const o = await orderOf(a.body.reference);
   assert.equal(o.payment_status, 'paid');
   assert.ok(d.body.payment.redirectUrl.endsWith(`/o/${o.reference}?t=${o.access_token}`), d.body.payment.redirectUrl);
   assert.equal(await enrolments(o.id), 1);
   // Paid orders are never reused: a new enrolment for the same training is a new order.
-  const e = await enrol('whatsapp-business-sales-mastery', { email: 'again@example.com' });
+  const e = await enrol('whatsapp-business-sales-mastery', { email: 'again@example.com', phone: '08039990000' });
   assert.notEqual(e.body.reference, a.body.reference);
 });
 
@@ -242,6 +247,58 @@ test('a second payment for an already paid order is flagged for refund; the enro
   const t = await owner.get(`/businesses/${hub}/training`).expect(200);
   assert.match(t.text, /data-duplicate-payments/);
   assert.match(t.text, new RegExp(o.reference));
+});
+
+test('paid on an older Paystack tab that Skyfly had closed: found on return, on retry and by the hourly check (no webhook)', async () => {
+  const { reconcilePayments } = await import('../src/services/payments.js');
+  const phone = '0803 777 0001';
+  // Tab A opens a checkout; tab B enrols again while A is still open (Paystack: abandoned) → A closed, B opened.
+  const a = await enrol('ai-content-creation-monetisation', { email: 'oldtab@example.com', phone });
+  const first = ps.init.at(-1).reference;
+  await enrol('ai-content-creation-monetisation', { email: 'oldtab@example.com', phone });
+  const second = ps.init.at(-1).reference;
+  assert.equal((await one('SELECT status FROM payment_transactions WHERE provider_ref = $1', [first])).status, 'canceled');
+  // The customer pays in tab A after all and comes back from Paystack: Skyfly asks about A too.
+  ps.status[first] = 'success';
+  await back(await orderOf(a.body.reference)).expect(302);
+  let o = await orderOf(a.body.reference);
+  assert.equal(o.payment_status, 'paid');
+  assert.equal(await enrolments(o.id), 1);
+  assert.match((await page(o)).text, THANKS);
+  assert.equal((await one('SELECT status FROM payment_transactions WHERE provider_ref = $1', [second])).status, 'canceled');
+
+  // Same, but the customer closes the tab right after paying: the hourly check finds it.
+  const c = await enrol('meta-ads-mastery', { email: 'closedtab@example.com', phone });
+  const c1 = ps.init.at(-1).reference;
+  await back(await orderOf(c.body.reference)).expect(302); // cancelled on Paystack → closed as not completed
+  assert.equal((await one('SELECT status FROM payment_transactions WHERE provider_ref = $1', [c1])).status, 'canceled');
+  ps.status[c1] = 'success';
+  await reconcilePayments(pool, config);
+  assert.equal((await orderOf(c.body.reference)).payment_status, 'failed', 'not asked again within the hour');
+  await pool.query("UPDATE payment_transactions SET updated_at = now() - interval '2 hours' WHERE provider_ref = $1", [c1]);
+  const out = await reconcilePayments(pool, config);
+  assert.ok(out.some((r) => r.ref === c1 && r.outcome === 'paid'), JSON.stringify(out));
+  o = await orderOf(c.body.reference);
+  assert.equal(o.payment_status, 'paid');
+  assert.equal(await enrolments(o.id), 1);
+});
+
+test('a webhook that fails while being applied is applied when Paystack retries it (not skipped as a duplicate)', async () => {
+  const { handlePaystackOrderWebhook } = await import('../src/services/paystackOrders.js');
+  const r = await enrol('whatsapp-business-sales-mastery', { email: 'retry@example.com', phone: '0803 777 0002' });
+  const ref = ps.init.at(-1).reference;
+  const rawBody = JSON.stringify({ event: 'charge.success', data: { id: 9901, reference: ref, amount: 750000, currency: 'NGN', status: 'success', domain: 'test' } });
+  const signature = createHmac('sha512', SECRET).update(rawBody).digest('hex');
+  // The database is briefly unavailable while the payment is applied.
+  const flaky = { query: (...a) => pool.query(...a), connect: async () => { throw new Error('database briefly unavailable'); } };
+  await assert.rejects(handlePaystackOrderWebhook(flaky, config, { rawBody, signature }), /briefly unavailable/);
+  assert.equal((await orderOf(r.body.reference)).payment_status, 'pending');
+  // Paystack retries the same event.
+  const again = await handlePaystackOrderWebhook(pool, config, { rawBody, signature });
+  assert.equal(again.body.outcome, 'paid');
+  assert.equal((await orderOf(r.body.reference)).payment_status, 'paid');
+  // A further retry is the duplicate it now is.
+  assert.equal((await handlePaystackOrderWebhook(pool, config, { rawBody, signature })).body.duplicate, true);
 });
 
 test('payments not open (no key): the course pages take no order at all', async () => {
