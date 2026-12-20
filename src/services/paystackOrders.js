@@ -16,10 +16,11 @@
 // been removed: the Hub shares its Paystack account with Larose Skincare, and Skyfly must never list, read or
 // match that account's other transactions. Skyfly only ever asks Paystack about references it created itself.
 //
-// Test keys (sk_test_…) take test orders only (page in test mode or a "TEST ORDER" name), so a real customer can
+// Test keys (sk_test_… or restricted rk_test_…) take test orders only (page in test mode or a "TEST ORDER" name), so a real customer can
 // never be marked Paid by a test payment.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { HUB } from './setup.js';
+import { paystackKeyMode } from '../config.js';
 
 export class PaystackOrderError extends Error {
   constructor(message, { status = 502, code = 'PAYMENT_ERROR' } = {}) { super(message); this.status = status; this.code = code; }
@@ -128,8 +129,11 @@ async function applyPaystackTx(pool, config, ref, tx, source, opts, { markPaid, 
 
 // x-paystack-signature = HMAC-SHA512 of the exact raw body with the Hub's secret key.
 export function verifyPaystackOrderWebhook(config, rawBody, signature) {
-  const key = conf(config)?.secretKey;
-  if (!key || !signature) return null;
+  const c = conf(config);
+  const key = c?.secretKey;
+  // A restricted key (rk_…) is not what Paystack signs webhooks with: none is accepted, and payments are confirmed
+  // by Skyfly's own verification (return check and background check) instead.
+  if (!key || c.restricted || !signature) return null;
   const expected = createHmac('sha512', key).update(rawBody).digest();
   const got = Buffer.from(String(signature), 'hex');
   if (got.length !== expected.length || !timingSafeEqual(got, expected)) return null;
@@ -272,9 +276,10 @@ export async function paystackSetupReport(pool, config) {
   const c = conf(config);
   const raw = String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY ?? '');
   const hub = await hubBusinessId(pool);
-  const key = c ? `key set (${c.mode}, ending …${c.keyHint ?? String(c.secretKey).trim().slice(-4)})`
-    : raw.startsWith('sk_live_') ? 'live key present but IGNORED (SCALEFORGE_PAYSTACK_LIVE_APPROVED is not "yes")'
-      : 'NOT SET (SCALEFORGE_PAYSTACK_SECRET_KEY): payments for digital products are closed';
+  const key = c ? `key set (${c.mode}${c.restricted ? ', restricted key' : ''}, ending …${c.keyHint ?? String(c.secretKey).trim().slice(-4)})`
+    : paystackKeyMode(raw) === 'live' ? 'live key present but IGNORED (SCALEFORGE_PAYSTACK_LIVE_APPROVED is not "yes")'
+      : raw.trim() ? 'key in an unknown format, IGNORED (expected sk_live_, rk_live_, sk_test_ or rk_test_): payments for digital products are closed'
+        : 'NOT SET (SCALEFORGE_PAYSTACK_SECRET_KEY): payments for digital products are closed';
   return [
     `ScaleForge Paystack: ${key} | Hub ${hub ? `#${hub}` : 'NOT FOUND'} | settlement subaccount: ${c?.subaccount ?? 'not set (main account)'}`
       + ' | checkout: opened by Skyfly (API) | confirmation: return check + background check (the account webhook is not changed)',

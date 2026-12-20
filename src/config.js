@@ -21,6 +21,15 @@ function list(name) {
 // SKYFLY_LEGACY_CREDENTIALS=off: refuse unbound v1 values (set once the migration is verified; also refused after
 //   LEGACY_READ_DEADLINE whatever this says).
 // SKYFLY_CREDENTIAL_WRITE=v1: write the old format; only for the first rollout step (rollback safety).
+// Paystack key format for ScaleForge Business Hub's payments: 'live' (sk_live_… or restricted rk_live_…), 'test'
+// (sk_test_… or rk_test_…), or null for anything else (no key, a public key, a typo).
+export function paystackKeyMode(raw) {
+  const k = String(raw ?? '').trim();
+  if (/^(sk|rk)_live_\S+$/.test(k)) return 'live';
+  if (/^(sk|rk)_test_\S+$/.test(k)) return 'test';
+  return null;
+}
+
 export function credentialOptions(env = process.env) {
   const previousKeys = String(env.SKYFLY_ENCRYPTION_KEYS_PREVIOUS ?? '').split(',').map((v) => v.trim()).filter(Boolean).map((v) => {
     try { return parseKey(v); } catch { throw new Error('SKYFLY_ENCRYPTION_KEYS_PREVIOUS must list 32-byte base64 keys, separated by commas'); }
@@ -256,9 +265,14 @@ export function loadConfig() {
       // for that one business (found by its creation record, see services/setup.js) and only server-side. As with
       // billing, a live key is ignored unless SCALEFORGE_PAYSTACK_LIVE_APPROVED is exactly "yes"; a test key pays
       // test orders only, so a real customer can never be marked Paid by a test-mode payment.
-      paystackOrders: process.env.SCALEFORGE_PAYSTACK_SECRET_KEY && (!String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).startsWith('sk_live_') || process.env.SCALEFORGE_PAYSTACK_LIVE_APPROVED === 'yes') ? {
-        secretKey: process.env.SCALEFORGE_PAYSTACK_SECRET_KEY,
-        mode: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).startsWith('sk_live_') ? 'live' : 'test',
+      // The key may be a secret key (sk_live_/sk_test_) or a Paystack restricted key (rk_live_/rk_test_). A key in any
+      // other format is ignored (payments stay closed), so an unknown key can never be taken for a test key.
+      paystackOrders: paystackKeyMode(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY) === 'test'
+        || (paystackKeyMode(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY) === 'live' && process.env.SCALEFORGE_PAYSTACK_LIVE_APPROVED === 'yes') ? {
+        secretKey: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).trim(),
+        mode: paystackKeyMode(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY),
+        // A restricted key cannot sign webhooks: with one, Skyfly accepts no webhook and relies on its own checks.
+        restricted: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).trim().startsWith('rk_'),
         keyHint: String(process.env.SCALEFORGE_PAYSTACK_SECRET_KEY).trim().slice(-4),
         // Optional: the Paystack subaccount (ACCT_…) the Hub's checkouts settle into (its own bank account on the
         // shared Paystack account). Not set: the main account.

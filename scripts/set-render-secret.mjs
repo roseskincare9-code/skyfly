@@ -38,9 +38,14 @@ async function providerCheck(name, value) {
   if (name === 'RESEND_API_KEY') return { provider: 'Resend', status: await get('https://api.resend.com/domains', { Authorization: `Bearer ${value}` }) };
   // Paystack: lists one transaction with the key (read-only); 401 means the key is wrong.
   if (name === 'PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/transaction?perPage=1', { Authorization: `Bearer ${value}` }) };
-  // ScaleForge: the Paystack account is shared with Larose Skincare, so the check reads no transaction at all, only
-  // Paystack's list of Nigerian banks (any valid secret key gets 200; a wrong key gets 401).
-  if (name === 'SCALEFORGE_PAYSTACK_SECRET_KEY') return { provider: 'Paystack', status: await get('https://api.paystack.co/bank?country=nigeria&perPage=1', { Authorization: `Bearer ${value}` }) };
+  // ScaleForge: the Paystack account is shared with Larose Skincare, so the check reads no transaction at all. It asks
+  // Paystack to verify a reference that cannot exist: a valid key with the "verify transaction" permission gets 400
+  // ("Transaction reference not found"); a wrong key gets 401, and a restricted key without that permission 401/403.
+  if (name === 'SCALEFORGE_PAYSTACK_SECRET_KEY') {
+    const { randomBytes } = await import('node:crypto');
+    const status = await get(`https://api.paystack.co/transaction/verify/skyfly-key-check-${randomBytes(8).toString('hex')}`, { Authorization: `Bearer ${value}` });
+    return { provider: 'Paystack', status, accepted: status === 400 || status === 404 || status === 200 };
+  }
   if (name === 'CLOUDFLARE_API_TOKEN') return { provider: 'Cloudflare', status: await get('https://api.cloudflare.com/client/v4/user/tokens/verify', { Authorization: `Bearer ${value}` }) };
   return null;
 }
@@ -58,11 +63,12 @@ if (NAME === 'PAYSTACK_SECRET_KEY') {
   if (/^sk_live_/.test(VALUE)) { console.log('REFUSED: this is a Paystack LIVE secret key. Only a test key (sk_test_…) can be set until live billing is approved. Nothing was changed.'); process.exit(1); }
   if (!/^sk_test_[A-Za-z0-9]+$/.test(VALUE)) { console.log(`REFUSED: PAYSTACK_SECRET_KEY must be the Paystack TEST secret key (starts with "sk_test_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : ''}. Nothing was changed.`); process.exit(1); }
 }
-// ScaleForge Business Hub's Paystack key for production: only the LIVE secret key (test keys are for development
-// and test environments, never the production service). A live key only takes real payments once
+// ScaleForge Business Hub's Paystack key for production: only a LIVE key, either a restricted key (rk_live_…,
+// recommended: limited to the calls Skyfly makes) or a secret key (sk_live_…). Test keys are for development and
+// test environments, never the production service. A live key only takes real payments once
 // SCALEFORGE_PAYSTACK_LIVE_APPROVED is set to yes (a separate, deliberate step); until then it is ignored.
-if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^sk_live_[A-Za-z0-9]+$/.test(VALUE)) {
-  console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be the Paystack LIVE secret key (starts with "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : /^sk_test_/.test(VALUE) ? '; this is a test key' : ''}. Nothing was changed.`);
+if (NAME === 'SCALEFORGE_PAYSTACK_SECRET_KEY' && !/^(sk|rk)_live_[A-Za-z0-9_]+$/.test(VALUE)) {
+  console.log(`REFUSED: SCALEFORGE_PAYSTACK_SECRET_KEY must be a Paystack LIVE key (starts with "rk_live_" or "sk_live_")${/^pk_/.test(VALUE) ? '; this looks like the public key (pk_…)' : /^(sk|rk)_test_/.test(VALUE) ? '; this is a test key' : ''}. Nothing was changed.`);
   process.exit(1);
 }
 // The Paystack subaccount the Hub's checkouts settle into (not a secret; an ACCT_ code).
@@ -87,7 +93,12 @@ if (check) {
     console.log(`${check.provider} rejected the key (HTTP ${check.status}). Nothing was changed on Render.${hints.length ? ' Likely cause: the saved secret ' + hints[0] + '.' : ' Create a new key and save it again as the secret.'}`);
     process.exit(1);
   }
-  if (check.status >= 400) console.log(`Note: ${check.provider} answered ${check.status}; the key is set anyway (it was not rejected as invalid).`);
+  if (check.accepted === false) {
+    console.log(`${check.provider} did not confirm the key (HTTP ${check.status}). Nothing was changed on Render; run the workflow again later.`);
+    process.exit(1);
+  }
+  if (check.accepted) console.log(`${check.provider} accepted the key (a made-up reference was reported as not found; no transaction was read).`);
+  else if (check.status >= 400) console.log(`Note: ${check.provider} answered ${check.status}; the key is set anyway (it was not rejected as invalid).`);
 }
 
 // CHECK_ONLY=1: stop after the provider check (used by "Configure Skyfly" in check mode). Nothing on Render changes.

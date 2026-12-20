@@ -116,18 +116,30 @@ the payment, and never for an unpaid or refunded order. The owner can **Resend a
 
 ## Setting it up (owner)
 
-1. **Do not change anything under Paystack → Settings → API Keys & Webhooks.** The account is shared with Larose
-   Skincare and its webhook stays as it is (Option A above). No payment links or redirect URLs are needed.
-2. In GitHub, add a repository secret named `SCALEFORGE_PAYSTACK_SECRET_KEY` holding the Paystack **live** secret
-   key (`sk_live_…`) of the shared account. Enter it only in GitHub's encrypted secrets form, never in chat, code or a
-   document. `PAYSTACK_SECRET_KEY` and `PAYSTACK_LIVE_APPROVED` (Skyfly's own billing) are different settings and are
-   not touched. Test keys are used only in development and test environments, never on the production service.
-3. Run the **Set a Skyfly server key** workflow with `SCALEFORGE_PAYSTACK_SECRET_KEY`.
-   - It refuses anything that is not `sk_live_…`.
-   - It checks the key with Paystack without reading any transaction.
+1. **Do not change the account's secret key, legacy key or webhook** (Paystack → Settings → API Keys & Webhooks).
+   The account is shared with Larose Skincare and its webhook stays as it is (Option A above). No payment links or
+   redirect URLs are needed.
+2. Create a Paystack **restricted live key** for Skyfly (recommended; `rk_live_…`), so Skyfly never holds the
+   account's full secret key, which Larose Skincare uses. Give it only these permissions (Skyfly makes no other call):
+   - Transactions: **initialize** (open a checkout) and **verify / fetch** one transaction (by Skyfly's reference).
+   - Refunds: **create** (owner refunds from Skyfly) and **list / fetch** (refund status of Skyfly's payments).
+     Without "create", refunds are made in the Paystack dashboard only; Skyfly still finds them.
+   - Nothing else: no transaction listing, customers, transfers, subaccounts, settings or webhooks.
+   Creating a restricted key does not change the account's secret key or webhook (confirm on the Paystack screen
+   before saving). A full live secret key (`sk_live_…`) also works.
+3. In GitHub, add a repository secret named `SCALEFORGE_PAYSTACK_SECRET_KEY` holding that key. Enter it only in
+   GitHub's encrypted secrets form, never in chat, code or a document. `PAYSTACK_SECRET_KEY` and
+   `PAYSTACK_LIVE_APPROVED` (Skyfly's own billing) are different settings and are not touched. Test keys are used
+   only in development and test environments, never on the production service. Then run the **Set a Skyfly server
+   key** workflow with `SCALEFORGE_PAYSTACK_SECRET_KEY`:
+   - It refuses anything that is not `rk_live_…` or `sk_live_…`.
+   - It checks the key by asking Paystack to verify a made-up reference ("not found" means the key works and has the
+     verify permission); no transaction is read.
    - It redeploys the commit that is already live, so no merged-but-unapproved code goes out.
    - Until step 4, the live key is ignored: real customers are not offered Paystack, and the course pages show
      "Online enrolment opens soon" and take no order at all (no unpaid order, no confirmation, no access).
+   - With a restricted key, no webhook is accepted (Paystack does not sign with it); payments are confirmed by
+     Skyfly's return check and background check, as under Option A.
 4. To take real payments, after the readiness checks, run the workflow with `SCALEFORGE_PAYSTACK_LIVE_APPROVED`.
    It sets that setting to `yes` and redeploys the live commit.
 5. Optional: to settle Skill Forge's money to its own bank account, create a Paystack subaccount for Scale Forge
