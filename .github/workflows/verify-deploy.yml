@@ -1,4 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Public Larose UK page: planned update text check (no sign-in).
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Payment env var names on Skyfly services (no values).
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -24,8 +24,10 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: Public Larose UK page snapshot (no sign-in)
-        run: node scripts/diag/diag-ukmatch.mjs
+      - name: Payment env var names (no values)
+        run: node scripts/diag/diag-paynames.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
