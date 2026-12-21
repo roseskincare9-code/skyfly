@@ -7,12 +7,12 @@
 // changed (only missing ones are added); no other business is touched. Every step is logged and audited.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { importFiles } from '../hosting/importer.js';
-import { saveVersion } from '../hosting/storage.js';
+import { saveVersion, readFile } from '../hosting/storage.js';
 import { deriveVersion } from '../hosting/connect.js';
 import { validateVersion, publishVersion } from '../hosting/validate.js';
-import { readFile } from '../hosting/storage.js';
 import { parseConfig as parseTransferConfig } from './bankTransfer.js';
 import { hubBusinessId } from './paystackOrders.js';
 
@@ -50,6 +50,13 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
   }
   const { rows: [existing] } = await pool.query('SELECT id, business_id, status, published_version_id FROM landing_pages WHERE slug = $1', [m.page.slug]);
   if (existing) {
+    // An update shipped with the page (manifest "update") is applied only to this business's own page, only while
+    // the published version is still the packaged one (every text it changes is found exactly once), and once.
+    if (m.update && Number(existing.business_id) === Number(b.id) && existing.published_version_id) {
+      const { rows: [owner] } = await pool.query("SELECT user_id FROM business_members WHERE business_id = $1 AND role = 'owner' ORDER BY user_id LIMIT 1", [b.id]);
+      const u = await applyPackagedUpdate(pool, config, m, existing.id, owner?.user_id ?? null, log, dir);
+      if (u.status === 'updated') return { status: 'updated', pageId: existing.id, versionId: u.versionId };
+    }
     log.log(`${P} "${m.page.slug}" already exists (page ${existing.id}, business #${existing.business_id}, ${existing.status}${existing.published_version_id ? ', published' : ''}). Nothing changed.`);
     return { status: 'exists', pageId: existing.id };
   }
@@ -133,9 +140,57 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
   await publishVersion(pool, page, v2);
   await pool.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.published', 'landing_page', $3, $4)",
     [b.id, userId, String(pageId), JSON.stringify({ versionId: v2, packaged: true })]);
+  if (m.update) await applyPackagedUpdate(pool, config, m, pageId, userId, log, dir);
   const url = config.pagesBaseUrl ? `${config.pagesBaseUrl}/${m.page.slug}/` : `${config.publicBaseUrl}/p/${m.page.slug}/`;
   log.log(`${P} "${m.page.slug}" installed and published in business #${b.id} "${b.name}" (page ${pageId}, original version ${v1}, connected version ${v2}, products ${Object.keys(ids).join(', ')}, ${upload.files.length} files): ${url}`);
   return { status: 'published', pageId, versions: [v1, v2], url };
+}
+
+// Applies the manifest's "update" to the page's published version as a new version, then publishes it after the
+// usual server checks. Two kinds: "edits" (exact text replacements, each found exactly once), or "fromSha256" + "file"
+// (the packaged page file, with its connection steps, replaces a published page that is byte-for-byte one of the
+// listed earlier packaged versions). Skipped, with nothing changed, when it was already applied (its marker is in the
+// page) or when the owner has changed the page (their edits are never overwritten).
+export async function applyPackagedUpdate(pool, config, m, pageId, userId, log = console, dir = null) {
+  const u = m.update;
+  const byEdits = Array.isArray(u?.edits) && u.edits.length > 0;
+  const byFile = Array.isArray(u?.fromSha256) && u.fromSha256.length > 0 && typeof u.file === 'string' && /^[a-z0-9._-]+\.html$/i.test(u.file) && dir;
+  if (!u?.id || !/^[a-z0-9-]{1,40}$/.test(u.id) || (!byEdits && !byFile)) return { status: 'none' };
+  const { rows: [page] } = await pool.query('SELECT * FROM landing_pages WHERE id = $1', [pageId]);
+  if (!page?.published_version_id) return { status: 'not_published' };
+  const { rows: [v] } = await pool.query('SELECT id, entry_path, landing_page_id AS page_id FROM page_versions WHERE id = $1', [page.published_version_id]);
+  const html = (await readFile(pool, v.id, v.entry_path)).data.toString('utf8');
+  const marker = `<!-- skyfly-update:${u.id} -->`;
+  if (html.includes(marker)) return { status: 'up_to_date' };
+  let next;
+  if (byFile) {
+    const sha = createHash('sha256').update(html).digest('hex');
+    if (!u.fromSha256.includes(sha)) {
+      log.log(`${P} "${m.page.slug}" update ${u.id} NOT applied: the published page is not an earlier packaged version (it was changed). The owner's version is kept; nothing changed.`);
+      return { status: 'skipped_changed' };
+    }
+    next = applyConnect(readFileSync(path.join(dir, u.file), 'utf8'), m.connect ?? []);
+    if (!next.includes(marker)) next = next.replace('</body>', `${marker}\n</body>`);
+  } else {
+    const missing = u.edits.filter((e) => html.split(e.find).length !== 2);
+    if (missing.length || html.split('</body>').length !== 2) {
+      log.log(`${P} "${m.page.slug}" update ${u.id} NOT applied: the published page was changed (${missing.length} of ${u.edits.length} texts not found exactly once). The owner's version is kept; nothing changed.`);
+      return { status: 'skipped_changed' };
+    }
+    next = applyConnect(html, u.edits).replace('</body>', `${marker}\n</body>`);
+  }
+  const versionId = await deriveVersion(pool, v, next, new Map(), `Skyfly update ${u.id}: ${String(u.label ?? '').slice(0, 120)}`, userId);
+  const validation = await validateVersion(pool, config, page, versionId);
+  if (validation.blocked) {
+    const why = validation.checks.filter((c) => c.status === 'BLOCKED').map((c) => `${c.label}: ${c.message}`).join(' • ');
+    log.log(`${P} "${m.page.slug}" update ${u.id} saved as version ${versionId} but NOT published: ${why}`);
+    return { status: 'blocked', versionId };
+  }
+  await publishVersion(pool, page, versionId);
+  await pool.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.published', 'landing_page', $3, $4)",
+    [page.business_id, userId, String(pageId), JSON.stringify({ versionId, packaged: true, update: u.id, from: v.id })]);
+  log.log(`${P} "${m.page.slug}" update ${u.id} published (version ${versionId}, from ${v.id}).`);
+  return { status: 'updated', versionId };
 }
 
 // Later changes shipped for a packaged page (manifest "updates"), each applied once, in order. An update is a new

@@ -110,7 +110,8 @@ test('paid: Skyfly verifies with Paystack, then Paid, enrolled once, and only no
   assert.equal(after.payment_status, 'paid');
   assert.equal(await enrolments(o.id), 1);
   const p = await page(o).expect(200);
-  assert.match(p.text, /Thank you, Ada!/);
+  assert.match(p.text, /<h1 data-payment-successful>Payment successful<\/h1>/);
+  assert.match(p.text, /Thank you, Ada\. You are enrolled in/);
   assert.match(p.text, /Paid<\/strong> with Paystack[\s\S]*Your enrolment is confirmed/);
   // Coming back again, or Paystack's signed webhook for the same payment: nothing changes (once).
   await back(o).expect(302);

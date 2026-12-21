@@ -4,6 +4,8 @@
 import { Router } from 'express';
 import { asyncHandler } from '../lib/http.js';
 import { listEnrolments } from '../services/enrolments.js';
+import { toCsv } from '../lib/csv.js';
+import { audit } from '../lib/audit.js';
 
 const LAGOS = "'Africa/Lagos'";
 // Revenue is money actually received: Paid orders only (never a checkout, a pending payment or a test order).
@@ -70,6 +72,25 @@ export function trainingRoutes({ pool }) {
         WHERE a.business_id = $1 AND a.action = 'payment.duplicate' AND a.entity_type = 'order' ORDER BY a.created_at DESC LIMIT 50`, [req.business.id]);
     const [sales, enrolments, { rows: unmatched }, { rows: duplicates }] = await Promise.all([trainingSales(pool, req.business.id), listEnrolments(pool, req.business.id, { product, status }), unmatchedQ, duplicateQ]);
     res.render('training', { active: 'training', sales, enrolments, unmatched, duplicates, filters: { product, status, period }, BUCKETS });
+  }));
+  // Students (enrolments) as a spreadsheet, this business only, with the same training and access filters.
+  router.get('/students.csv', asyncHandler(async (req, res) => {
+    const product = /^[a-z0-9][a-z0-9-]{0,49}$/.test(String(req.query.product ?? '')) ? String(req.query.product) : '';
+    const status = ['active', 'revoked'].includes(req.query.status) ? req.query.status : '';
+    const { rows } = await pool.query(
+      `SELECT e.product_name, e.customer_name, e.email, e.phone, e.status, e.granted_at, e.revoked_at, e.revoked_reason,
+              o.reference, o.total_minor, o.currency, o.payment_status, o.is_test, o.access_emailed_at
+         FROM enrolments e JOIN orders o ON o.id = e.order_id AND o.business_id = e.business_id
+        WHERE e.business_id = $1 AND ($2 = '' OR e.product_code = $2) AND ($3 = '' OR e.status = $3)
+        ORDER BY e.granted_at DESC`, [req.business.id, product, status]);
+    await audit(pool, req, { action: 'enrolments.exported', businessId: req.business.id, details: { rows: rows.length, product, status } });
+    const csv = toCsv(['Training', 'Student', 'Email', 'WhatsApp phone', 'Access', 'Enrolled (UTC)', 'Access revoked (UTC)', 'Revoked because',
+      'Order reference', 'Amount paid', 'Currency', 'Payment', 'Test order', 'Access email sent (UTC)'],
+    rows.map((e) => [e.product_name, e.customer_name, e.email, e.phone, e.status === 'active' ? 'Enrolled' : 'Access revoked', e.granted_at?.toISOString() ?? '',
+      e.revoked_at?.toISOString() ?? '', e.revoked_reason ?? '', e.reference, Number(e.total_minor) / 100, e.currency, e.payment_status, e.is_test ? 'yes' : 'no', e.access_emailed_at?.toISOString() ?? '']));
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="students-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(`\ufeff${csv}`);
   }));
   return router;
 }

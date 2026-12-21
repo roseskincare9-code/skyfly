@@ -30,9 +30,11 @@
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="paystack_enabled" <%= p.paystack_enabled !== false ? 'checked' : '' %> data-paystack-enabled> Paystack checkout (card, bank transfer, USSD and the other methods enabled on your Paystack account; amount in <%= p.currency || business.currency %>)</label>
       <label>Confirmation message (shown after a verified payment, optional)</label>
       <textarea name="confirmation_message" rows="2" maxlength="1000" placeholder="Welcome! Your enrolment is confirmed." data-confirmation-message><%= p.confirmation_message || '' %></textarea>
-      <label>Private access instructions (course link or how to join; shown and emailed only after a verified payment)</label>
+      <label>Telegram access link (the course's Telegram group or channel invitation; shown as a "Join your training" button and emailed only after a verified payment)</label>
+      <input type="url" name="access_url" maxlength="300" value="<%= p.access_url || '' %>" placeholder="https://t.me/+…" pattern="https://(t\.me|telegram\.me)/.+" data-access-url>
+      <label>Private access instructions (optional extra steps; shown and emailed only after a verified payment)</label>
       <textarea name="access_instructions" rows="3" maxlength="2000" placeholder="Join the class here: https://…" data-access-instructions><%= p.access_instructions || '' %></textarea>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">Never shown on a public page. A refund removes access to this page; links you already sent cannot be taken back.</p>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Never shown on a public page. Change the link here at any time: the order pages show the new link at once; emails already sent keep the old one. An ordinary Telegram invitation link works for anyone who has it, so a student could pass it on, and a refund cannot take it back. To control who joins, use a Telegram link that needs admin approval ("Request admin approval") or a link with a member limit, and replace the link if it is shared.</p>
     </fieldset>
     <% } %>
     <label>Options (optional, one group per line, e.g. <code>Size: 30ml, 50ml (+5000)</code>)</label>

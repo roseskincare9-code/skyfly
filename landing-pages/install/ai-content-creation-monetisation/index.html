@@ -7,16 +7,16 @@
 <meta name="description" content="AI Content Creation &amp; Monetisation Academy by Skill Forge: create better content faster with AI tools and learn practical ways to earn from it. ₦7,500.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
---bg:light-dark(#ffffff,#0c0f24);--ink:light-dark(#0f1330,#eef0ff);--soft:light-dark(#4a5072,#aab0d6);
---blue:#1d2bd8;--deep:light-dark(#141e9e,#0a1066);--hot:#ff5b2e;--pale:light-dark(#eef0ff,#151a3d);--line:light-dark(#d9dcf2,#262c5a);--card:light-dark(#fff,#12163a)}
+--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#141110,#fff3ee);--soft:light-dark(#5b524d,#bfb2a9);
+--blue:#ff4a1c;--deep:light-dark(#d93a10,#a82a08);--hot:#141110;--pale:light-dark(#fff3ee,#1d1512);--line:light-dark(#ece4df,#2b211d);--card:light-dark(#fff,#1d1512)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:72px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
 h1{font-size:clamp(34px,5.4vw,56px)}
 h2{font-size:clamp(30px,4vw,46px);max-width:22ch}
@@ -26,7 +26,7 @@ a{color:inherit}
 .band{padding-block:clamp(44px,6vw,96px);padding-inline:max(5vw,16px)}
 .wrap{max-width:1240px;margin:0 auto}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 28px;border-radius:999px;background:var(--hot);color:#fff;font-weight:700;font-size:17px;text-decoration:none;border:0;cursor:pointer;font-family:inherit}
-.btn:hover{background:#e84a1f}
+.btn:hover{background:#000000}
 .btn:focus-visible,a:focus-visible{outline:3px solid #ffd2c4;outline-offset:3px}
 .ghost{background:transparent;border:2px solid currentColor;color:inherit}
 .ghost:hover{background:rgba(255,255,255,.12)}
@@ -44,7 +44,7 @@ nav .btn{min-height:44px;padding:0 20px;font-size:15px}
 /* hero */
 .hero{background:var(--blue);color:#fff;padding-top:clamp(28px,4vw,56px)}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:center}
-.hero p{font-size:19px;color:#dfe2ff}
+.hero p{font-size:19px;color:#ffe1d6}
 .kicker{display:inline-block;background:rgba(255,255,255,.14);padding:6px 14px;border-radius:999px;font-size:15px;font-weight:500;margin-bottom:20px}
 .hero .ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px;align-items:center}
 .pricepill{font-weight:700;font-size:15px;color:#fff;opacity:.9}
@@ -61,11 +61,11 @@ nav .btn{min-height:44px;padding:0 20px;font-size:15px}
 
 /* boost vs strategy */
 .vs{background:var(--deep);color:#fff}
-.vs p{color:#d4d8ff}
+.vs p{color:#ffd2c2}
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:36px}
 .col{border-radius:20px;padding:28px}
 .col.a{background:rgba(255,255,255,.07);border:1px dashed rgba(255,255,255,.35)}
-.col.b{background:#fff;color:#0f1330}
+.col.b{background:#fff;color:#141110}
 .col h3{margin-bottom:16px}
 .col ol{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 .col li{display:flex;gap:12px;align-items:flex-start}
@@ -82,8 +82,8 @@ nav .btn{min-height:44px;padding:0 20px;font-size:15px}
 .mods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;counter-reset:m}
 .mod{display:grid;grid-template-columns:64px minmax(0,1fr);gap:16px;padding:22px 0;border-top:2px solid var(--line)}
 .mod .n{font-size:40px;font-weight:800;color:var(--blue);line-height:1}
-:root[data-theme=dark] .mod .n{color:#8f99ff}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .mod .n{color:#8f99ff}}
+:root[data-theme=dark] .mod .n{color:#ffb199}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .mod .n{color:#ffb199}}
 .mod small{display:block;font-size:14px;color:var(--soft);font-weight:500;margin-bottom:2px}
 .mod p{margin:8px 0 0;color:var(--soft);font-size:16px}
 .mod.cap{background:var(--hot);color:#fff;border:0;border-radius:18px;padding:22px;margin-top:10px}
@@ -112,21 +112,39 @@ nav .btn{min-height:44px;padding:0 20px;font-size:15px}
 /* offer */
 .offer{background:var(--blue);color:#fff;text-align:center}
 .offer h2{margin:0 auto;max-width:20ch}
-.ticket{max-width:620px;margin:36px auto 0;background:#fff;color:#0f1330;border-radius:24px;padding:clamp(24px,4vw,40px);position:relative}
+.ticket{max-width:620px;margin:36px auto 0;background:#fff;color:#141110;border-radius:24px;padding:clamp(24px,4vw,40px);position:relative}
 .ticket::before,.ticket::after{content:"";position:absolute;top:50%;width:28px;height:28px;border-radius:50%;background:var(--blue);transform:translateY(-50%)}
 .ticket::before{left:-14px}.ticket::after{right:-14px}
 .month{display:inline-block;background:var(--hot);color:#fff;font-weight:700;font-size:15px;padding:6px 14px;border-radius:999px}
 .price{font-size:clamp(52px,9vw,84px);font-weight:800;line-height:1;margin:18px 0 6px;color:var(--blue)}
-.price span{font-size:.36em;font-weight:700;color:#4a5072;margin-left:6px}
-.ticket p{margin:0 auto 22px;color:#4a5072}
+.price span{font-size:.36em;font-weight:700;color:#5b524d;margin-left:6px}
+.ticket p{margin:0 auto 22px;color:#5b524d}
 .ticket .btn{width:100%;font-size:19px;min-height:58px}
-#note{margin:14px auto 0;font-size:15px;color:#4a5072;display:none}
-.offer .sub{color:#dfe2ff;margin:18px auto 0}
-.fine{max-width:720px;margin:28px auto 0;font-size:14px;color:#c9cdf9;line-height:1.55}
-.sky-co{text-align:left;color:#0f1330;min-height:0}.sky-co .sky-btn{background:#ff5b2e;border-radius:999px;font-family:inherit}.sky-co .sky-opt.on{border-color:#1d2bd8;background:#eef0ff}.sky-co .sky-link{color:#1d2bd8}
-footer{background:#0a0e3d;color:#aab0d6;padding:28px max(5vw,16px);font-size:14px}
+#note{margin:14px auto 0;font-size:15px;color:#5b524d;display:none}
+.offer .sub{color:#ffe1d6;margin:18px auto 0}
+.fine{max-width:720px;margin:28px auto 0;font-size:14px;color:#ffc4ae;line-height:1.55}
+.sky-co{text-align:left;color:#141110;min-height:0}.sky-co .sky-btn{background:#141110;border-radius:999px;font-family:inherit}.sky-co .sky-opt.on{border-color:#ff4a1c;background:#fff3ee}.sky-co .sky-link{color:#ff4a1c}
+footer{background:#141110;color:#bfb2a9;padding:28px max(5vw,16px);font-size:14px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
 footer .logo{color:#fff;font-size:16px}
+
+/* how it works + FAQ (Skyfly update launch-1) */
+.how .steps{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:28px 0 0;padding:0;list-style:none}
+.how .steps li{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
+.how .steps b{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--hot);color:#fff;font-weight:800;margin-bottom:12px}
+.how .steps h3{margin-bottom:6px}
+.how .steps p{margin:0;color:var(--soft);font-size:16px}
+.faq{background:var(--pale)}
+.faq .list{margin-top:28px;display:grid;gap:12px;max-width:860px}
+.faq details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 20px}
+.faq summary{cursor:pointer;list-style:none;padding:18px 34px 18px 0;font-weight:700;position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";position:absolute;right:0;top:12px;font-size:26px;line-height:1;color:var(--hot);font-weight:800}
+.faq details[open] summary::after{content:"\2013"}
+.faq details p{margin:0 0 18px;color:var(--soft)}
+/* ai-content-creation-monetisation: original palette and fonts */
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif}
+.btn:not(.ghost){background:#141110;color:#fff}.btn:not(.ghost):hover{background:#000}.sky-co .sky-btn{background:#141110;color:#fff}nav .btn:not(.ghost){background:#141110}
 </style>
 </head>
 <body>
@@ -134,10 +152,10 @@ footer .logo{color:#fff;font-size:16px}
 <nav>
   <div class="wrap">
     <a class="logo" href="#top" aria-label="Skill Forge home">
-      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#ff5b2e"/><path d="M7 19h16l-2 4H9zM9 12h12v5H9z" fill="#fff"/><path d="M15 4l1.6 4-1.6 1.6L13.4 8z" fill="#fff"/></svg>
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#141110"/><path d="M7 19h16l-2 4H9zM9 12h12v5H9z" fill="#fff"/><path d="M15 4l1.6 4-1.6 1.6L13.4 8z" fill="#fff"/></svg>
       Skill Forge
     </a>
-    <div class="links"><a href="#modules">Curriculum</a><a href="#who">Who it's for</a><a href="#included">What you get</a></div>
+    <div class="links"><a href="#modules">Curriculum</a><a href="#who">Who it's for</a><a href="#included">What you get</a><a href="#faq">FAQ</a></div>
     <a class="btn" href="#checkout" data-skyfly-buy data-product="ai-content-creation-monetisation">Enrol · ₦7,500</a>
   </div>
 </nav>
@@ -149,40 +167,40 @@ footer .logo{color:#fff;font-size:16px}
       <h1>Create content faster with AI, and learn how to earn from it.</h1>
       <p style="margin-top:20px">Learn how to use AI tools to plan, write, design and edit content for social media and business, in your own voice, and explore practical ways to turn that skill into income for yourself or for clients.</p>
       <div class="ctas">
-        <a class="btn" href="#checkout" data-skyfly-buy data-product="ai-content-creation-monetisation">Enrol now</a>
+        <a class="btn" href="#checkout" data-skyfly-buy data-product="ai-content-creation-monetisation">Enrol now · ₦7,500</a>
         <a class="btn ghost" href="#modules">See the 8 modules</a>
       </div>
     </div>
     <svg class="art" viewBox="0 0 520 460" role="img" aria-label="Illustration: a phone showing a short video post, surrounded by an AI prompt card, a content calendar and an earnings card">
-      <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b49ff"/><stop offset="1" stop-color="#1622b8"/></linearGradient>
-      <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5e"/><stop offset="1" stop-color="#ff5b2e"/></linearGradient></defs>
+      <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6a40"/><stop offset="1" stop-color="#e8400f"/></linearGradient>
+      <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5e"/><stop offset="1" stop-color="#141110"/></linearGradient></defs>
       <circle cx="300" cy="230" r="200" fill="url(#g1)"/>
-      <g font-family="Schibsted Grotesk, sans-serif">
+      <g font-family="Instrument Sans, sans-serif">
         <rect x="14" y="40" width="220" height="92" rx="14" fill="#fff"/>
-        <text x="30" y="66" fill="#4a5072" font-size="12" font-weight="500">Prompt</text>
-        <text x="30" y="88" fill="#0f1330" font-size="14" font-weight="700">Write 5 Reel hooks for a</text>
-        <text x="30" y="106" fill="#0f1330" font-size="14" font-weight="700">small bakery in Lagos…</text>
+        <text x="30" y="66" fill="#5b524d" font-size="12" font-weight="500">Prompt</text>
+        <text x="30" y="88" fill="#141110" font-size="14" font-weight="700">Write 5 Reel hooks for a</text>
+        <text x="30" y="106" fill="#141110" font-size="14" font-weight="700">small bakery in Lagos…</text>
         <circle cx="212" cy="64" r="10" fill="url(#g2)"/>
         <rect x="14" y="300" width="200" height="110" rx="14" fill="#fff"/>
-        <text x="30" y="326" fill="#4a5072" font-size="12" font-weight="500">This week's plan</text>
-        <rect x="30" y="338" width="22" height="22" rx="5" fill="#1d2bd8"/><rect x="58" y="338" width="22" height="22" rx="5" fill="#ff5b2e"/>
-        <rect x="86" y="338" width="22" height="22" rx="5" fill="#1d2bd8"/><rect x="114" y="338" width="22" height="22" rx="5" fill="#d9dcf2"/>
-        <rect x="142" y="338" width="22" height="22" rx="5" fill="#ff5b2e"/>
-        <text x="30" y="392" fill="#0f1330" font-size="13" font-weight="700">Plan · Create · Repurpose</text>
+        <text x="30" y="326" fill="#5b524d" font-size="12" font-weight="500">This week's plan</text>
+        <rect x="30" y="338" width="22" height="22" rx="5" fill="#ff4a1c"/><rect x="58" y="338" width="22" height="22" rx="5" fill="#141110"/>
+        <rect x="86" y="338" width="22" height="22" rx="5" fill="#ff4a1c"/><rect x="114" y="338" width="22" height="22" rx="5" fill="#ece4df"/>
+        <rect x="142" y="338" width="22" height="22" rx="5" fill="#141110"/>
+        <text x="30" y="392" fill="#141110" font-size="13" font-weight="700">Plan · Create · Repurpose</text>
       </g>
       <g>
-        <rect x="270" y="40" width="196" height="380" rx="30" fill="#0a0e3d"/>
+        <rect x="270" y="40" width="196" height="380" rx="30" fill="#141110"/>
         <rect x="280" y="52" width="176" height="356" rx="22" fill="#ffe3d8"/>
-        <rect x="344" y="60" width="48" height="8" rx="4" fill="#0a0e3d"/>
-        <circle cx="368" cy="210" r="40" fill="#fff" opacity=".85"/><path d="M358 190v40l34-20z" fill="#ff5b2e"/>
-        <rect x="296" y="330" width="120" height="9" rx="4" fill="#0f1330"/><rect x="296" y="346" width="86" height="7" rx="3" fill="#4a5072"/>
-        <g fill="#0a0e3d"><circle cx="436" cy="280" r="9"/><circle cx="436" cy="306" r="9"/><circle cx="436" cy="332" r="9"/></g>
+        <rect x="344" y="60" width="48" height="8" rx="4" fill="#141110"/>
+        <circle cx="368" cy="210" r="40" fill="#fff" opacity=".85"/><path d="M358 190v40l34-20z" fill="#141110"/>
+        <rect x="296" y="330" width="120" height="9" rx="4" fill="#141110"/><rect x="296" y="346" width="86" height="7" rx="3" fill="#5b524d"/>
+        <g fill="#141110"><circle cx="436" cy="280" r="9"/><circle cx="436" cy="306" r="9"/><circle cx="436" cy="332" r="9"/></g>
       </g>
-      <g font-family="Schibsted Grotesk, sans-serif">
-        <rect x="150" y="170" width="150" height="86" rx="14" fill="#fff" stroke="#0a0e3d" stroke-opacity=".08"/>
-        <text x="164" y="196" fill="#4a5072" font-size="12" font-weight="500">Ways to earn</text>
-        <text x="164" y="218" fill="#0f1330" font-size="14" font-weight="700">Content services</text>
-        <text x="164" y="238" fill="#ff5b2e" font-size="14" font-weight="800">Your own brand</text>
+      <g font-family="Instrument Sans, sans-serif">
+        <rect x="150" y="170" width="150" height="86" rx="14" fill="#fff" stroke="#141110" stroke-opacity=".08"/>
+        <text x="164" y="196" fill="#5b524d" font-size="12" font-weight="500">Ways to earn</text>
+        <text x="164" y="218" fill="#141110" font-size="14" font-weight="700">Content services</text>
+        <text x="164" y="238" fill="#141110" font-size="14" font-weight="800">Your own brand</text>
       </g>
     </svg>
   </div>
@@ -219,7 +237,7 @@ footer .logo{color:#fff;font-size:16px}
 <section class="aud band" id="who">
   <div class="wrap">
     <div class="head"><h2>Who this training is for</h2><p>No previous professional experience required.</p></div>
-    <div class="who"><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 32l4-12L26 6l8 8-14 14z" fill="#1d2bd8"/><path d="M8 32l4-12 8 8z" fill="#ff5b2e"/></svg><h3>Aspiring content creators</h3><p>Create more consistent content with less time and effort.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 14h28l-2 20H8z" fill="#ff5b2e"/><path d="M13 14v-3a7 7 0 0 1 14 0v3" fill="none" stroke="#1d2bd8" stroke-width="3"/></svg><h3>Business owners</h3><p>Produce content for your own business without hiring a full team.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="8" y="8" width="24" height="17" rx="2" fill="#1d2bd8"/><path d="M4 30h32l-3-4H7z" fill="#ff5b2e"/></svg><h3>Freelancers</h3><p>Add AI-assisted content creation to the services you offer.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="22" width="7" height="12" rx="2" fill="#1d2bd8"/><rect x="17" y="14" width="7" height="20" rx="2" fill="#1d2bd8"/><rect x="28" y="6" width="7" height="28" rx="2" fill="#ff5b2e"/></svg><h3>Social media managers</h3><p>Speed up planning, writing and editing for the accounts you manage.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4c7 5 9 13 6 22h-12C11 17 13 9 20 4z" fill="#1d2bd8"/><circle cx="20" cy="15" r="3" fill="#fff"/><path d="M14 26l-5 6h8zM26 26l5 6h-8z" fill="#ff5b2e"/></svg><h3>Students and job seekers</h3><p>Build a practical digital skill and a small portfolio.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="14" fill="none" stroke="#1d2bd8" stroke-width="3"/><path d="M20 12v16M12 20h16" stroke="#ff5b2e" stroke-width="3.5" stroke-linecap="round"/></svg><h3>Beginners</h3><p>No previous experience with AI tools is required.</p></div></div>
+    <div class="who"><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 32l4-12L26 6l8 8-14 14z" fill="#ff4a1c"/><path d="M8 32l4-12 8 8z" fill="#141110"/></svg><h3>Aspiring content creators</h3><p>Create more consistent content with less time and effort.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 14h28l-2 20H8z" fill="#141110"/><path d="M13 14v-3a7 7 0 0 1 14 0v3" fill="none" stroke="#ff4a1c" stroke-width="3"/></svg><h3>Business owners</h3><p>Produce content for your own business without hiring a full team.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="8" y="8" width="24" height="17" rx="2" fill="#ff4a1c"/><path d="M4 30h32l-3-4H7z" fill="#141110"/></svg><h3>Freelancers</h3><p>Add AI-assisted content creation to the services you offer.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="22" width="7" height="12" rx="2" fill="#ff4a1c"/><rect x="17" y="14" width="7" height="20" rx="2" fill="#ff4a1c"/><rect x="28" y="6" width="7" height="28" rx="2" fill="#141110"/></svg><h3>Social media managers</h3><p>Speed up planning, writing and editing for the accounts you manage.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4c7 5 9 13 6 22h-12C11 17 13 9 20 4z" fill="#ff4a1c"/><circle cx="20" cy="15" r="3" fill="#fff"/><path d="M14 26l-5 6h8zM26 26l5 6h-8z" fill="#141110"/></svg><h3>Students and job seekers</h3><p>Build a practical digital skill and a small portfolio.</p></div><div><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="14" fill="none" stroke="#ff4a1c" stroke-width="3"/><path d="M20 12v16M12 20h16" stroke="#141110" stroke-width="3.5" stroke-linecap="round"/></svg><h3>Beginners</h3><p>No previous experience with AI tools is required.</p></div></div>
   </div>
 </section>
 
@@ -229,7 +247,21 @@ footer .logo{color:#fff;font-size:16px}
       <h2>What you will receive</h2>
       <div class="why"><h3>Why learn AI content creation now?</h3><p style="margin-top:10px">Businesses need a steady flow of content, and AI tools make it possible to create more of it, faster. Knowing how to use them well, and how to check and improve what they produce, is a valuable skill.</p><p>Use it for your own business or brand, or offer it as a service to others. You can start with free and low-cost tools and build your skills step by step.</p></div>
     </div>
-    <ul><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Practical AI tool walkthroughs</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ready-to-use prompt templates</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Caption and script frameworks</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Short-form video workflow guide</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Content calendar template</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Repurposing checklist</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Monetisation and pricing guide</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#ff5b2e"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Practical portfolio exercise</span></li></ul>
+    <ul><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Practical AI tool walkthroughs</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ready-to-use prompt templates</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Caption and script frameworks</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Short-form video workflow guide</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Content calendar template</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Repurposing checklist</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Monetisation and pricing guide</span></li><li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#141110"/><path d="M6 11.5l3.3 3.2L16 8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Practical portfolio exercise</span></li></ul>
+  </div>
+</section>
+
+<section class="how band" id="how">
+  <div class="wrap">
+    <div class="head"><h2>How the training is delivered</h2><p>What happens after you tap Enrol now.</p></div>
+    <ol class="steps"><li><b>1</b><h3>Enrol and pay securely</h3><p>Tap Enrol now and pay ₦7,500 on Paystack, in naira.</p></li><li><b>2</b><h3>Enrolled automatically</h3><p>As soon as Paystack confirms your payment, your place is confirmed.</p></li><li><b>3</b><h3>Join on Telegram</h3><p>Your confirmation page shows a Join your training button with your private invitation link.</p></li><li><b>4</b><h3>Access by email too</h3><p>The same access details are sent to your email address, so you can find them again.</p></li></ol>
+  </div>
+</section>
+
+<section class="faq band" id="faq">
+  <div class="wrap">
+    <div class="head"><h2>Frequently asked questions</h2></div>
+    <div class="list"><details><summary>How do I pay?</summary><p>Tap Enrol now, enter your name, email address and WhatsApp phone number, then pay ₦7,500 securely on Paystack, in naira. Paystack shows the payment options available to you.</p></details><details><summary>When do I get access?</summary><p>As soon as Paystack confirms your payment. You are enrolled automatically, your confirmation page shows a Join your training button, and the same access details are emailed to you.</p></details><details><summary>How is the training delivered?</summary><p>On Telegram. After payment you receive a private invitation link to this course&#x27;s Telegram channel or group.</p></details><details><summary>What if I don&#x27;t receive the email?</summary><p>Check your spam or promotions folder. Your confirmation page always shows your access after payment, so keep its link and your order reference.</p></details><details><summary>Do I need experience?</summary><p>No previous professional experience is required.</p></details><details><summary>What do I need for this course?</summary><p>A smartphone or computer with internet access, and the Telegram app to join the training. Some AI tools offer paid plans that are not included in the course fee; you can start with free and low-cost tools.</p></details><details><summary>Will I start earning after the course?</summary><p>Earnings are not guaranteed. Results depend on your effort, niche, audience, the quality of your work and market conditions.</p></details><details><summary>Can I share my access link?</summary><p>No. Your access link is private to you; please do not share it.</p></details></div>
   </div>
 </section>
 
@@ -241,7 +273,7 @@ footer .logo{color:#fff;font-size:16px}
       <span class="month">Enrolment open</span>
       <div class="price">₦7,500<span>only</span></div>
       <p>Practical AI content training: tools, prompts, writing, visuals, short-form video, content planning and ways to earn from your skills.</p>
-      <div id="checkout" data-skyfly-checkout data-product="ai-content-creation-monetisation" data-title="Enrol in AI Content Creation &amp; Monetisation Academy" data-button="Continue" data-place="Enrol now"></div>
+      <div id="checkout" data-skyfly-checkout data-product="ai-content-creation-monetisation" data-title="Enrol in AI Content Creation &amp; Monetisation Academy" data-button="Continue" data-place="Enrol now · ₦7,500"></div>
     </div>
     <p class="fine"><b>Important:</b> Earnings are not guaranteed. Results depend on your effort, niche, audience, the quality of your work and market conditions. Some AI tools offer paid plans that are not included in the course fee. Always follow each platform&#x27;s rules and each AI tool&#x27;s terms of use.</p>
   </div>
@@ -253,5 +285,6 @@ footer .logo{color:#fff;font-size:16px}
     <span>AI Content Creation &amp; Monetisation Academy · Investment: ₦7,500</span>
   </div>
 </footer>
+<!-- skyfly-update:launch-1 -->
 </body>
 </html>

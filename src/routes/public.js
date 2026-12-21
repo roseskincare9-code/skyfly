@@ -384,13 +384,13 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
     let delivery = [];
     if (order.digital && order.payment_status === 'paid') {
       const { rows: d } = await pool.query(
-        `SELECT i.product_name, p.confirmation_message, p.access_instructions, e.status AS enrolment
+        `SELECT i.product_name, p.confirmation_message, p.access_instructions, p.access_url, e.status AS enrolment
            FROM order_items i JOIN orders o ON o.id = i.order_id
            JOIN products p ON p.id = i.product_id AND p.business_id = o.business_id
            LEFT JOIN enrolments e ON e.order_id = i.order_id AND e.product_code = i.product_code AND e.business_id = o.business_id
           WHERE i.order_id = $1 ORDER BY i.id`, [order.id]);
-      delivery = d.filter((x) => x.enrolment === 'active' && (x.confirmation_message || x.access_instructions))
-        .map((x) => ({ product: x.product_name, message: linkifyText(x.confirmation_message), access: linkifyText(x.access_instructions) }));
+      delivery = d.filter((x) => x.enrolment === 'active' && (x.confirmation_message || x.access_instructions || x.access_url))
+        .map((x) => ({ product: x.product_name, message: linkifyText(x.confirmation_message), access: linkifyText(x.access_instructions), url: x.access_url || null }));
     }
     res.render('confirmation', {
       order, items: items.rows, firstName, waUrl, maskedPhone: maskPhone(order.phone), delivery,

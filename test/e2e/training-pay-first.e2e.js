@@ -104,7 +104,7 @@ const liveLink = []; ctx.on('request', (r) => { if (r.url().startsWith(META_LINK
 const page = await ctx.newPage();
 const errors = []; page.on('pageerror', (e) => errors.push(e.message));
 const orderBy = (email) => one('SELECT o.*, (SELECT count(*)::int FROM enrolments e WHERE e.order_id = o.id) AS enrolled FROM orders o WHERE email = $1 ORDER BY id DESC LIMIT 1', [email]);
-const THANKS = /Thank you|We have received your order/;
+const THANKS = /Thank you|We have received your order|Payment successful/;
 
 async function enrolTo(slug, course, price, email, shot) {
   await page.goto(`${DASH}/p/${slug}/`);
@@ -136,7 +136,8 @@ try {
     const o = await orderBy('ai@example.com');
     assert.ok(verified.length > n, 'Skyfly verified the payment with Paystack');
     assert.deepEqual([o.payment_status, o.enrolled], ['paid', 1]);
-    assert.match(await page.locator('h1').innerText(), /Thank you, TEST!/);
+    assert.match(await page.locator('h1').innerText(), /Payment successful/);
+    assert.match(await page.locator('.sub').first().innerText(), /Thank you, TEST\. You are enrolled in/);
     await page.screenshot({ path: path.join(shots, '3-ai-thank-you.png'), fullPage: true });
   });
 

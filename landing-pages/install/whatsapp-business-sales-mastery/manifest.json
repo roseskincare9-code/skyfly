@@ -25,5 +25,13 @@
     }
   ],
   "pixels": [],
-  "connect": []
+  "connect": [],
+  "update": {
+    "id": "launch-1",
+    "label": "Original colours and fonts; how the training is delivered, FAQ, price on the Enrol buttons",
+    "fromSha256": [
+      "3dfb9c531398cb977c6f352b58e595153dbe39ce161b758021ec382fc0515380"
+    ],
+    "file": "index.html"
+  }
 }
