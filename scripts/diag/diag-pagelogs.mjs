@@ -10,7 +10,7 @@ const fam = (ua = '') => /FBAN|FBAV|FB_IAB/.test(ua) ? 'facebook-app' : /Instagr
 const counts = {}; const seenPaths = {}; let total = 0; let next = null; let pages = 0;
 do {
   const q = new URLSearchParams({ ownerId: svc.ownerId, startTime: start.toISOString(), endTime: end.toISOString(), limit: '100', direction: 'backward' });
-  q.append('resource', SRV); q.append('type', 'request');
+  q.append('resource', SRV);
   if (next) { q.set('startTime', next.startTime); q.set('endTime', next.endTime); }
   const r = await fetch(`https://api.render.com/v1/logs?${q}`, { headers: H });
   if (!r.ok) { console.log('logs HTTP', r.status, (await r.text()).slice(0, 200)); break; }
@@ -18,10 +18,11 @@ do {
   if (pages === 0) { console.log('fetched', (d.logs || []).length, 'hasMore', d.hasMore); const ls = d.logs || []; if (ls[0]) console.log('label names:', (ls[0].labels || []).map((x) => x.name).join(','), 'msg-start:', String(ls[0].message || '').slice(0, 25).replace(/\d+\.\d+\.\d+\.\d+/g, 'IP')); }
   for (const l of d.logs || []) {
     const lab = Object.fromEntries((l.labels || []).map((x) => [x.name, x.value]));
-    const p = String(lab.path || lab.requestPath || '').split('?')[0];
+    const msg = String(l.message || ''); const mm = msg.match(/\/(p\/[a-z0-9-]+|api\/public\/[a-z]+)/); const p = String(lab.path || lab.requestPath || (mm ? '/' + mm[1] : '')).split('?')[0];
+    const sc = (msg.match(/\b([1-5]\d\d)\b/) || [])[1]; if (!lab.statusCode && sc) lab.statusCode = sc; lab.type = lab.type || '';
     seenPaths[p.split('/').slice(0, 3).join('/')] = (seenPaths[p.split('/').slice(0, 3).join('/')] || 0) + 1;
     if (!/^\/p\/(ai-content-creation-monetisation|whatsapp-business-sales-mastery|meta-ads-mastery)|^\/api\/public\/(leads|pages\/(ai-content|whatsapp-business|meta-ads))/.test(p)) continue;
-    const k = `${lab.statusCode || '?'} ${lab.method || ''} ${p.replace(/\/(catalog|tracking)$/, '/$1')} [${fam(lab.userAgent)}]`;
+    const k = `${lab.type}:${lab.statusCode || '?'} ${lab.method || ''} ${p.replace(/\/(catalog|tracking)$/, '/$1')} [${fam(lab.userAgent)}]`;
     counts[k] = (counts[k] || 0) + 1; total++;
   }
   next = d.hasMore ? { startTime: d.nextStartTime, endTime: d.nextEndTime } : null;
