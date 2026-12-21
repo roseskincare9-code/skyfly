@@ -4,7 +4,19 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
-## Larose UK page: online payment moved from Stripe to Selar (21 Dec 2026), BUILT AND TESTED LOCALLY, NOT MERGED, NOT DEPLOYED
+## Larose UK page: online payment moved from Stripe to Selar (21 Dec 2026), MERGED, DEPLOYED AND VERIFIED LIVE
+
+Approved by the owner on 21 Dec. PR #181 merged with a merge commit (`4d3748c`); Render deployed it automatically and the
+page update was applied at start-up (live within about a minute; healthz ok, 0 pending migrations).
+Live check on https://getskyfly.com/p/larose-uk/ (real browser, iPhone 13 and 1280×900 desktop; every request outside
+getskyfly.com stopped, so nothing reached Selar, Meta, WhatsApp or the Google Sheet and no payment was made):
+- page HTTP 200; label exactly "Online Card & Digital Wallet Payment – Secure Selar Checkout", selected by default; no Stripe, Apple Pay or Google Pay anywhere in the page;
+- Package 1: order saved (HTTP 201, £75 GBP), then https://selar.com/47k7156927 exactly; Package 2: order saved (£120 GBP), then https://selar.com/8g0tuks17x exactly; nothing went to Stripe (mobile and desktop);
+- UK bank transfer (Package 1): payment page with the exact Citibank details; "I HAVE PAID — CONFIRM MY ORDER" opens WhatsApp 447594801289 with the order number; status "Payment confirmation requested", not paid (mobile and desktop).
+Test orders left in production (all named "TEST ORDER Selar Live …", unpaid, can be cancelled): 4 online-payment orders and 2 bank transfer orders.
+No payment settings, credentials or webhooks were changed. Not checked: the Selar pages themselves (selar.com is not reachable from the test environment).
+
+### Build record
 
 Branch `claude/larose-uk-selar`. A second one-time page update (`2026-12-21-selar-online-payment` in
 `landing-pages/install/larose-uk/manifest.json`), applied at start-up after the bank transfer update, with 7 exact edits
