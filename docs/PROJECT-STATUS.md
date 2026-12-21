@@ -4,6 +4,26 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
+## Scale Forge courses: Selar checkout, leads and SEO (PR #180, 21 Dec 2026), MERGED, DEPLOYED AND VERIFIED LIVE
+
+Approved by the owner on 21 Dec. Before merging, PR #180 was tested combined with main: unit suite 1169/1169; browser tests
+selar-checkout, training-pay-first and training all passed; Larose bank-transfer 17/17. Every launch-2 page change matched the
+live pages exactly once. PR #180 merged with a merge commit (`eac03a7`); deployed within about a minute; healthz ok, migration
+099_selar_leads.sql applied, 0 pending.
+
+Live check (real browser, Pixel 7 and 1280×900 desktop; every request outside getskyfly.com stopped, so nothing reached Selar or Meta):
+- each course's catalog: Selar checkout set, Paystack off. Pages: new titles, canonical address, Course details for search engines, "Pay securely on Selar" wording;
+- AI Content ₦7,500 → https://selar.com/jn63dl6949; WhatsApp ₦7,500 → https://selar.com/9e98f15u29; Facebook & Instagram Ads ₦15,000 → https://selar.com/8wb4t1h7av, each exactly, after the lead was saved (HTTP 201). Paystack not contacted;
+- the form asks for full name, WhatsApp number and email; consent not pre-ticked; no script errors; no sideways scrolling on mobile;
+- https://getskyfly.com/robots.txt (200) names the sitemap; https://getskyfly.com/sitemap.xml lists the three course pages;
+- Larose UK page unchanged (Selar links and bank transfer).
+Test leads left in production: 3, all named "TEST ORDER Selar Live Check …", marked as tests, not counted.
+
+**Not yet done:** the Scale Forge Meta Pixel is not attached to the pages yet (the owner adds it under Tracking, limited to the
+three pages, with PageView, ViewContent, Lead and InitiateCheckout only). The Selar product pages were not opened (selar.com is
+not reachable from the test environment). Purchase tracking on Selar has not been investigated. No course images yet.
+Review notes: any team member with Orders access can mark a lead paid; the Meta Ads form heading says "Meta Ads Mastery Academy".
+
 ## Larose UK page: online payment moved from Stripe to Selar (21 Dec 2026), MERGED, DEPLOYED AND VERIFIED LIVE
 
 Approved by the owner on 21 Dec. PR #181 merged with a merge commit (`4d3748c`); Render deployed it automatically and the
