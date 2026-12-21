@@ -1,18 +1,19 @@
 // Live check of the Larose UK page ("Laros UK Campaign", GBP) inside the Larose business, in a real browser.
 // Places ONE order named "TEST ORDER …" (Skyfly marks it as a test order: never counted in totals, never sent
-// to Meta), and stops the browser at the Stripe payment link (no payment is attempted). Then reads that order
+// to Meta), and stops the browser at the Selar payment link (no payment is attempted). Then reads that order
 // back in the Larose dashboard as the restricted live-test Larose staff account, and checks another business
 // cannot see it. Prints no secrets.
 //   SKYFLY_URL=https://getskyfly.com SKYFLY_OWNER_PASSWORD=… node test/e2e/live-larose-uk.e2e.js
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, devices } from 'playwright-core';
+import { selarLinks } from '../larose-uk-selar-links.js';
 
 const SKYFLY = (process.env.SKYFLY_URL || '').replace(/\/+$/, '');
 if (!/^https:\/\/[a-z0-9-]+\.onrender\.com$|^https:\/\/getskyfly\.com$|^http:\/\/localhost:\d+$/.test(SKYFLY)) throw new Error('Set SKYFLY_URL');
 const PASSWORD = process.env.SKYFLY_OWNER_PASSWORD;
 const PAGE = `${SKYFLY}/p/larose-uk/`;
-const STRIPE = { 'uk-package-1': 'https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02', 'uk-package-2': 'https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03' };
+const SELAR = { 'uk-package-1': selarLinks.p1, 'uk-package-2': selarLinks.p2 };
 const RUN = String(process.env.GITHUB_RUN_ID || Date.now()).slice(-8);
 const shots = path.resolve('live-screenshots'); mkdirSync(shots, { recursive: true });
 let failed = 0; let blocked = 0;
@@ -24,16 +25,17 @@ const ok = (c, m) => { if (!c) throw new Error(m); };
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 // Opens the page with Meta's script blocked (the page's own fbq queue then records exactly which events it
-// sends, once each) and every navigation to Stripe stopped and recorded (nothing is paid).
+// sends, once each) and every navigation to Selar (or Stripe, which must never happen now) stopped and recorded (nothing is paid).
 async function open(device) {
   const ctx = await browser.newContext(device);
   const p = await ctx.newPage();
-  const errors = []; const stripe = [];
+  const errors = []; const selar = []; const stripe = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await ctx.route(/connect\.facebook\.net|facebook\.com\/tr/, (r) => r.abort());
-  await ctx.route(/^https:\/\/buy\.stripe\.com\//, (r) => { stripe.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'text/html', body: '<p>stripe stopped by test</p>' }); });
+  await ctx.route(/^https:\/\/([a-z0-9-]+\.)*selar\.(co|com)\//, (r) => { selar.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'text/html', body: '<p>selar stopped by test</p>' }); });
+  await ctx.route(/^https:\/\/([a-z0-9-]+\.)*stripe\.com\//, (r) => { stripe.push(r.request().url()); return r.abort(); });
   const res = await p.goto(PAGE, { waitUntil: 'load' });
-  return { ctx, p, res, errors, stripe };
+  return { ctx, p, res, errors, selar, stripe };
 }
 // The UK page's pixels (migration 071): its main pixel (page's own code) plus boom's Mass and Skin Glow's skincare.
 const UK_PIXELS = ['1357015185691765', '1395209215400304', '1798662434594348'];
@@ -79,7 +81,7 @@ await step('U2. On desktop: the UK pixels 1357…, 1395… (Skin Glow) and 1798�
   return 'pixels loaded: 1357015185691765, 1395209215400304, 1798662434594348 (once each); PageView ×1 each; no event to any other pixel';
 });
 
-await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the SAME Stripe link opens with the Skyfly reference; Lead and InitiateCheckout once, no Purchase', async () => {
+await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the EXACT Selar link opens (nothing added); Lead and InitiateCheckout once, no Purchase', async () => {
   const s = await open(devices['iPhone 13']);
   const saved = s.p.waitForResponse((r) => r.url().includes('/api/public/orders') && r.request().method() === 'POST', { timeout: 60000 });
   await s.p.fill('#fn', `TEST ORDER Laros UK ${RUN}`);
@@ -87,7 +89,7 @@ await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the 
   await s.p.fill('#em', `test-${RUN}@example.com`);
   await s.p.fill('#addr', '1 Test Street, London SW1A 1AA (test order, do not ship)');
   await s.p.selectOption('#pr', { index: 1 });
-  // The page's own pixel calls are read continuously (the page leaves for Stripe right after them).
+  // The page's own pixel calls are read continuously (the page leaves for Selar right after them).
   let calls = [];
   const watch = setInterval(() => { fbqCalls(s.p).then((c) => { if (c.length >= calls.length) calls = c; }, () => {}); }, 100);
   await s.p.click('#sb');
@@ -96,12 +98,11 @@ await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the 
   ok(res.status() === 201 && body.ok, `order API → HTTP ${res.status()} ${JSON.stringify(body).slice(0, 200)}`);
   ok(body.currency === 'GBP' && body.total === 75, `recorded as ${body.total} ${body.currency}`);
   order = body;
-  for (let i = 0; i < 40 && !s.stripe.length; i += 1) await s.p.waitForTimeout(250);
-  ok(s.stripe.length === 1, `Stripe opened ${s.stripe.length} times`);
-  const u = new URL(s.stripe[0]);
-  ok(`${u.origin}${u.pathname}` === STRIPE['uk-package-1'], `went to ${u.origin}${u.pathname}`);
-  ok(u.searchParams.get('client_reference_id') === body.reference, `client_reference_id ${u.searchParams.get('client_reference_id')} ≠ ${body.reference}`);
-  ok(u.searchParams.get('prefilled_email') === `test-${RUN}@example.com`, 'email not passed to Stripe');
+  for (let i = 0; i < 40 && !s.selar.length; i += 1) await s.p.waitForTimeout(250);
+  ok(s.selar.length === 1, `Selar opened ${s.selar.length} times`);
+  ok(s.selar[0] === SELAR['uk-package-1'], `went to ${s.selar[0]}`);
+  ok(s.stripe.length === 0, 'something went to Stripe');
+  const u = new URL(s.selar[0]);
   clearInterval(watch);
   const ev = (n) => calls.filter((c) => c[0] === 'track' && c[1] === n);
   ok(ev('Lead').length === 1 && ev('InitiateCheckout').length === 1 && ev('Purchase').length === 0, `Lead ×${ev('Lead').length}, InitiateCheckout ×${ev('InitiateCheckout').length}, Purchase ×${ev('Purchase').length}`);
@@ -112,7 +113,7 @@ await step('U3. Ordering (phone): the order is saved in Skyfly in GBP, then the 
   ok(!calls.some((c) => c[0] === 'trackSingle' && !UK_PIXELS.includes(c[1])), 'an event was sent to another pixel');
   ok(!s.errors.length, `script errors: ${s.errors.join(' | ')}`);
   await s.ctx.close();
-  return `order ${body.reference}: £${body.total} ${body.currency} → ${u.pathname} ?client_reference_id=${body.reference}; Lead ×1, InitiateCheckout ×1 (GBP), Purchase ×0, to the three UK pixels only`;
+  return `order ${body.reference}: £${body.total} ${body.currency} → ${u.origin}${u.pathname} (exact Selar link); Lead ×1, InitiateCheckout ×1 (GBP), Purchase ×0, to the three UK pixels only`;
 });
 
 async function signIn(email) {

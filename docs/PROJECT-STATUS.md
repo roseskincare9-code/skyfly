@@ -4,6 +4,28 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
+## Larose UK page: online payment moved from Stripe to Selar (21 Dec 2026), BUILT AND TESTED LOCALLY, WAITING FOR THE SELAR LINK, NOT MERGED, NOT DEPLOYED
+
+Branch `claude/larose-uk-selar`. A second one-time page update (`2026-12-21-selar-online-payment` in
+`landing-pages/install/larose-uk/manifest.json`), applied at start-up after the bank transfer update, with 7 exact edits
+written against the page as it is live today (each checked: found exactly once on https://getskyfly.com/p/larose-uk/ on 21 Dec):
+
+- The "Card, Apple Pay or Google Pay — secure Stripe checkout" choice becomes **Online Card & Digital Wallet Payment – Secure Selar Checkout** (still the default).
+- The "Pay Securely" step text now says Selar instead of Stripe / Apple Pay / Google Pay.
+- Both Stripe payment links are replaced by the Selar link, which is used exactly as given: the Stripe-only `prefilled_email` / `client_reference_id` parameters are no longer added.
+- Code comments mentioning Stripe are updated. The page has no other Stripe, Apple Pay or Google Pay text.
+- Unchanged: the UK bank transfer option (Package 1), its payment page, instructions and WhatsApp confirmation; packages; prices; design; form; countdown; WhatsApp button; head/SEO; pixels; Google Sheet backup. The Stripe webhook code, Paystack and every other payment setting are untouched.
+
+The order is still saved in Skyfly first (as before, "cod" method, unpaid), then the customer goes to Selar. Selar does not report
+payments back to Skyfly, so an order paid on Selar stays unpaid in Skyfly until the team marks it paid; no Purchase event is sent automatically.
+
+**Status:** the Selar link has NOT been provided yet. A placeholder (`https://selar.com/SELAR-LINK-NOT-PROVIDED-YET`) is in the
+update, and the test "the Selar link has been provided by the owner" fails on purpose until the real link replaces it.
+Tests (local, with the placeholder): Selar unit tests 4/5 (the 5th is that deliberate check); bank transfer unit tests 8/8;
+full unit suite 1157/1158 (the same deliberate check); browser test `test/e2e/bank-transfer.e2e.js` 17/17 on phone and desktop:
+online payment goes to the exact Selar link for £75 and £120 with nothing sent to Stripe, and the bank transfer flow works unchanged.
+`test/e2e/live-larose-uk.e2e.js` (live check, run only after a deploy) now expects the Selar link.
+
 ## Larose UK page: Paystack international payment check (20 Dec 2026), READ-ONLY, NOTHING CHANGED
 
 - Skyfly's Render web service has one Paystack key: `SCALEFORGE_PAYSTACK_SECRET_KEY` (a full live secret key, `sk_live_`, not a

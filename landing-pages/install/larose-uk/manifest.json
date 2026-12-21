@@ -160,6 +160,41 @@
           "replace": "    try{await fetch(SHEET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:d})});}catch(e){}\n    if(byTransfer){\n      // Skyfly could not be reached: the order is in the Google Sheet; the customer gets the bank details on WhatsApp.\n      const wf=document.getElementById('waFinal');\n      wf.href='https://wa.me/'+WA+'?text='+encodeURIComponent('Hi Larose! I ordered '+pr+' on your UK page. Name: '+fn+'. Please send me the bank transfer details. Thank you!');\n      wf.setAttribute('target','_blank');wf.lastChild.textContent=' Get Payment Details on WhatsApp';\n      document.querySelector('#sb2 p').innerHTML='We have your details. Tap below and we will send you the <strong>bank transfer details</strong> on WhatsApp.';\n      document.getElementById('formContent').style.display='none';\n      document.getElementById('sb2').style.display='block';\n      skyBusy=false;\n      return;\n    }\n  }\n"
         }
       ]
+    },
+    {
+      "id": "2026-12-21-selar-online-payment",
+      "label": "Online payment moves from Stripe to Selar (Online Card & Digital Wallet Payment – Secure Selar Checkout); UK bank transfer unchanged",
+      "about": "Removes the Stripe card / Apple Pay / Google Pay checkout from the page: the online option is now \"Online Card & Digital Wallet Payment – Secure Selar Checkout\" and sends the customer to the owner's Selar payment link exactly as given (no Stripe parameters). The order is still saved in Skyfly first. The UK bank transfer option, its payment page and instructions, the packages, prices, design, form, countdown, WhatsApp button and SEO are unchanged. Selar does not report payments back to Skyfly: an order paid on Selar is marked Paid by the team in the dashboard.",
+      "edits": [
+        {
+          "find": "Pay by card, Apple Pay or Google Pay on our secure Stripe checkout (Package 1 can also be paid by UK bank transfer).",
+          "replace": "Pay online by card or digital wallet on our secure Selar checkout (Package 1 can also be paid by UK bank transfer)."
+        },
+        {
+          "find": "<span><strong>Card, Apple Pay or Google Pay</strong> — secure Stripe checkout</span>",
+          "replace": "<span><strong>Online Card &amp; Digital Wallet Payment</strong> – Secure Selar Checkout</span>"
+        },
+        {
+          "find": "  \"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\":\"https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02\",\n  \"Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120\":\"https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03\"\n",
+          "replace": "  \"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\":\"https://selar.com/SELAR-LINK-NOT-PROVIDED-YET\",\n  \"Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120\":\"https://selar.com/SELAR-LINK-NOT-PROVIDED-YET\"\n"
+        },
+        {
+          "find": "// The order is saved in Skyfly first, then the customer continues to the same Stripe payment link as before,\n// tagged with the Skyfly order reference.",
+          "replace": "// The order is saved in Skyfly first, then the customer continues to the secure Selar checkout (online card and\n// digital wallet payment)."
+        },
+        {
+          "find": "// Package 1 (£75) can ALSO be paid by UK bank transfer (an extra option; card on Stripe stays the default).",
+          "replace": "// Package 1 (£75) can ALSO be paid by UK bank transfer (an extra option; online payment on Selar stays the default)."
+        },
+        {
+          "find": "  // UK bank transfer only when the customer chose it for Package 1; otherwise the Stripe checkout as before.",
+          "replace": "  // UK bank transfer only when the customer chose it for Package 1; otherwise the secure Selar checkout."
+        },
+        {
+          "find": "  let url=PAY[pr];\n  const qs=[];\n  if(emv)qs.push('prefilled_email='+encodeURIComponent(emv));\n  qs.push('client_reference_id='+encodeURIComponent(ref||(fn+'_'+ph).replace(/[^A-Za-z0-9_-]/g,'').slice(0,190)));\n  url+=(url.indexOf('?')>-1?'&':'?')+qs.join('&');\n",
+          "replace": "  // Online payment: the exact Selar payment link, used as given (nothing is added to it).\n  const url=PAY[pr];\n"
+        }
+      ]
     }
   ]
 }
