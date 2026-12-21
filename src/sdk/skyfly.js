@@ -191,6 +191,13 @@
     track('AddToCart', { data: { value: p.price, currency: currency, content_ids: [p.code], content_type: 'product' } }, p.code);
   }
 
+  var viewContentTimer = null;
+  // ViewContent for one course (training pages): content_ids = the course code, value = its price.
+  function courseViewed(p, currency) {
+    if (viewContentTimer === null) return;
+    clearTimeout(viewContentTimer); viewContentTimer = null;
+    track('ViewContent', { data: { content_ids: [String(p.code)], content_name: p.name, content_type: 'product', content_category: 'Online course', value: p.price, currency: currency } });
+  }
   function startPixels(config) {
     var seen = {};
     (config.pixels || []).forEach(function (p) {
@@ -206,7 +213,9 @@
     var watched = {};
     pixels.forEach(function (p) { if (!adding[p.provider] && !watched[p.provider]) { watched[p.provider] = true; watchRunning(p.provider); } });
     track('PageView');
-    track('ViewContent');
+    // Training pages: ViewContent waits (at most 4 s) for the course details, so each course can be told apart.
+    if (injected && injected.digital && document.querySelector('[data-skyfly-checkout]')) viewContentTimer = setTimeout(function () { track('ViewContent'); }, 4000);
+    else track('ViewContent');
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', debugShow); else debugShow();
   }
 
@@ -767,7 +776,7 @@
           .then(function (x) {
             var r = x.r;
             if (r && r.ok === true && r.checkoutUrl) {
-              var data = { value: r.value, currency: r.currency, content_ids: [String(r.product)], content_type: 'product', content_name: chosen.name };
+              var data = { value: r.value, currency: r.currency, content_ids: [String(r.product)], content_type: 'product', content_name: chosen.name, content_category: 'Online course' };
               // Lead once per lead (a repeat submission has the same ID); InitiateCheckout as the customer goes to Selar.
               // Never Purchase: Skyfly cannot see the payment on Selar.
               if (!r.test) { track('Lead', { data: data, eventId: r.leadEventId }, r.leadEventId); track('InitiateCheckout', { data: data }, 'selar_' + r.product); }
@@ -914,7 +923,7 @@
     }
     fetch(api + '/api/public/pages/' + encodeURIComponent(page) + '/catalog')
       .then(function (r) { if (!r.ok) throw new Error('catalog'); return r.json(); })
-      .then(function (data) { cat = data; return resumeFromLink(page).then(render); }, function () {
+      .then(function (data) { cat = data; if (cat.digital && cat.products.length) { var cp = null; for (var i = 0; i < cat.products.length; i++) if (cat.products[i].code === (box.getAttribute('data-product') || cat.products[0].code)) cp = cat.products[i]; courseViewed(cp || cat.products[0], cat.currency); } return resumeFromLink(page).then(render); }, function () {
         box.innerHTML = '<p class="sky-err">The order form could not load. Please refresh the page.</p>';
       });
   }

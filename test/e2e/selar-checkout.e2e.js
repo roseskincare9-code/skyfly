@@ -118,6 +118,12 @@ try {
         const events = fb.filter((c) => c[0] === 'trackSingle');
         const named = (e) => events.filter((c) => c[2] === e);
         for (const e of ['PageView', 'ViewContent']) assert.ok(named(e).length >= 1, `${e}: ${events.map((c) => c[2])}`);
+        // ViewContent names the course; every event goes to the Hub's one pixel.
+        assert.equal(named('ViewContent').length, 1, 'one ViewContent');
+        assert.deepEqual([named('ViewContent')[0][3].content_ids, named('ViewContent')[0][3].content_name, named('ViewContent')[0][3].value, named('ViewContent')[0][3].currency], [[slug], course, Number(price.replace(/\D/g, '')), 'NGN']);
+        assert.ok(events.every((c) => c[1] === '998877665544'), 'one pixel');
+        assert.deepEqual(named('InitiateCheckout')[0][3].content_ids, [slug]);
+        assert.deepEqual(named('Lead')[0][3].content_ids, [slug]);
         assert.equal(named('Lead').length, 1, 'one Lead');
         assert.deepEqual(named('Lead')[0][4], { eventID: `lead_${lead.id}` });
         assert.deepEqual([named('Lead')[0][3].value, named('Lead')[0][3].currency], [Number(price.replace(/\D/g, '')), 'NGN']);
