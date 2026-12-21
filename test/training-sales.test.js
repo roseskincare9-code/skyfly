@@ -106,6 +106,8 @@ test('installs into ScaleForge Business Hub only: the page (digital, Purchase on
   const r = await installPackagedPage(pool, { publicBaseUrl: 'http://skyfly.test', pagesBaseUrl: 'http://pages.test' }, PKG, { log: quiet });
   assert.equal(r.status, 'published', JSON.stringify(r));
   pageId = r.pageId;
+  // These tests sell the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+  await pool.query('UPDATE products SET external_checkout_url = NULL');
   clearOriginCache(); // the known-websites list is cached for 30 s; the new page's address joins it
   const page = await one('SELECT * FROM landing_pages WHERE id = $1', [pageId]);
   assert.deepEqual([Number(page.business_id), page.status, page.digital, page.purchase_on_payment, page.order_destination], [hub.id, 'active', true, true, 'checkout']);

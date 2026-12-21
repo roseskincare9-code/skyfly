@@ -44,6 +44,8 @@ before(async () => {
   hub = await one('SELECT id FROM businesses WHERE id = $1', [(await ensureScaleForgeHub(pool, quiet)).businessId]);
   // Exactly what start-up runs: every package, in order (Larose's packages are skipped: their business is absent here).
   const out = await installPackagedPages(pool, { publicBaseUrl: 'http://skyfly.test', pagesBaseUrl: '' }, { log: quiet });
+  // These tests sell the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+  await pool.query('UPDATE products SET external_checkout_url = NULL');
   assert.equal(out.filter((r) => r.status === 'published').length, 3, JSON.stringify(out));
   clearOriginCache();
 });

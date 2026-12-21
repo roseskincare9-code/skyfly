@@ -520,9 +520,10 @@
   function choose(code, targetId) {
     var target = (targetId && document.getElementById(targetId)) || document.querySelector('form[data-skyfly-form],[data-skyfly-checkout]');
     if (!target) return;
-    track('InitiateCheckout');
+    var co = target.matches('[data-skyfly-checkout]') ? target : target.querySelector('[data-skyfly-checkout]');
+    // A course sold on Selar counts InitiateCheckout when the customer is sent to Selar, not on this click.
+    if (!(co && co.__skyflyExternal && co.__skyflyExternal(code))) track('InitiateCheckout');
     if (code) {
-      var co = target.matches('[data-skyfly-checkout]') ? target : target.querySelector('[data-skyfly-checkout]');
       if (co && co.__skyflySelect) co.__skyflySelect(code);
       var sel = target.matches('form') ? marked(target, 'product')[0] || target.elements.product : null;
       if (sel && sel.options) {
@@ -716,6 +717,76 @@
         err.hidden = false; btn.disabled = false; btn.textContent = label;
       });
     }
+    // ---- Courses sold on Selar: contact details first, then the course's own Selar checkout ----
+    // Skyfly saves the details as a lead (never an order: nobody is enrolled and no Purchase is counted here) and
+    // replies with the checkout address from its own product record. Selar takes the payment and gives access.
+    function external() { var p = cat && cat.digital && product(); return p && p.checkout && p.checkout.provider === 'selar' ? p.checkout : null; }
+    function externalForm() {
+      var p = product(); var c = st8.c;
+      var choices = cat.products.length > 1 ? '<label for="sky-course">Course *</label><select id="sky-course" name="course" data-skyfly-course>' + cat.products.map(function (x) {
+        return '<option value="' + esc(x.code) + '"' + (x.code === st8.product ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(money(x.price, cat.currency)) + '</option>';
+      }).join('') + '</select>' : '';
+      box.innerHTML = '<form novalidate data-skyfly-lead-form><h3>' + esc(box.getAttribute('data-title') || 'Enrol now') + '</h3>' +
+        '<p data-skyfly-course-name><b>' + esc(p.name) + '</b> · <b data-skyfly-price>' + esc(money(p.price, cat.currency)) + '</b></p>' + choices +
+        '<label for="sky-name">Full name *</label><input id="sky-name" name="name" autocomplete="name" required value="' + esc(c.name) + '">' +
+        '<label for="sky-phone">WhatsApp phone number *</label><input id="sky-phone" name="phone" type="tel" autocomplete="tel" required placeholder="e.g. 08012345678" value="' + esc(c.phone) + '">' +
+        '<label for="sky-email">Email address *</label><input id="sky-email" name="email" type="email" autocomplete="email" required value="' + esc(c.email) + '">' +
+        '<label style="font-weight:400;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="consent" style="width:auto;margin-top:3px"' + (c.marketingConsent ? ' checked' : '') + ' data-skyfly-consent> <span>Yes, you may contact me by WhatsApp or email about this course and future offers (optional).</span></label>' +
+        '<div class="sky-hp" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>' +
+        '<div class="sky-err" data-err hidden role="alert"></div>' +
+        '<button class="sky-btn" type="submit" data-skyfly-enrol>' + esc('Enrol now · ' + money(p.price, cat.currency)) + '</button>' +
+        '<p class="sky-muted" data-skyfly-selar-note style="margin:8px 0 0">Next, you pay securely on Selar, our payment partner. Your course access comes from Selar after payment. We never ask for your card details here.</p>' +
+        '<p class="sky-muted" data-skyfly-privacy style="margin:6px 0 0">Privacy: we save your name, WhatsApp number, email and chosen course so we can help you with your enrolment. We do not sell your details.</p>' +
+        '</form>' + wa();
+      var f = box.querySelector('form'); var err = box.querySelector('[data-err]'); var btn = box.querySelector('[data-skyfly-enrol]');
+      var sel = box.querySelector('[data-skyfly-course]');
+      if (sel) sel.onchange = function () { keep(); st8.product = sel.value; addToCart(product(), cat.currency); if (external()) externalForm(); else render(); };
+      f.addEventListener('input', function () { if (!err.hidden && !btn.disabled) err.hidden = true; });
+      function keep() { ['name', 'phone', 'email'].forEach(function (n) { st8.c[n] = String(f.elements[n].value || '').trim(); }); st8.c.marketingConsent = f.elements.consent.checked; }
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (btn.disabled) return;
+        keep();
+        var missing = [];
+        if (st8.c.name.length < 2) missing.push('your full name');
+        if (!/^\+?[\d\s()-]{7,20}$/.test(st8.c.phone)) missing.push('your WhatsApp phone number');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(st8.c.email)) missing.push('your email address');
+        if (missing.length) { err.textContent = 'Please fill in: ' + missing.join(', ') + '.'; err.hidden = false; return; }
+        var chosen = product(); var target = external();
+        var label = btn.textContent; btn.disabled = true; btn.textContent = 'Opening secure checkout…'; err.hidden = true;
+        var a = attribution();
+        var go = function (url) { setTimeout(function () { location.href = url; }, 250); };
+        var ctrl = window.AbortController ? new AbortController() : null;
+        var timer = ctrl && setTimeout(function () { ctrl.abort(); }, 20000);
+        fetch(api + '/api/public/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl && ctrl.signal, body: JSON.stringify({
+          landingPage: page, product: chosen.code, website: String(f.elements.website.value || ''),
+          customer: { name: st8.c.name, phone: st8.c.phone, email: st8.c.email, marketingConsent: st8.c.marketingConsent },
+          source: { utm_source: a.utm_source, utm_medium: a.utm_medium, utm_campaign: a.utm_campaign, utm_content: a.utm_content, utm_term: a.utm_term,
+            fbclid: new URLSearchParams(location.search).get('fbclid'), referrer: a.referrer || null },
+        }) }).then(function (res) { return res.json().catch(function () { return null; }).then(function (r) { return { status: res.status, r: r }; }); })
+          .then(function (x) {
+            var r = x.r;
+            if (r && r.ok === true && r.checkoutUrl) {
+              var data = { value: r.value, currency: r.currency, content_ids: [String(r.product)], content_type: 'product', content_name: chosen.name };
+              // Lead once per lead (a repeat submission has the same ID); InitiateCheckout as the customer goes to Selar.
+              // Never Purchase: Skyfly cannot see the payment on Selar.
+              if (!r.test) { track('Lead', { data: data, eventId: r.leadEventId }, r.leadEventId); track('InitiateCheckout', { data: data }, 'selar_' + r.product); }
+              return go(r.checkoutUrl);
+            }
+            if (x.status >= 400 && x.status < 500 && r && r.error !== 'NO_EXTERNAL_CHECKOUT') {
+              var details = r.fields ? Object.keys(r.fields).map(function (k) { return r.fields[k]; }) : [];
+              err.textContent = [r.message || 'Please check your details.'].concat(details).join(' ');
+              err.hidden = false; btn.disabled = false; btn.textContent = label; return;
+            }
+            if (r && r.error === 'NO_EXTERNAL_CHECKOUT') { err.textContent = r.message; err.hidden = false; btn.disabled = false; btn.textContent = label; return; }
+            throw new Error('save');
+          }).catch(function () {
+            // Skyfly could not be reached: the customer can still pay on Selar (no sale is lost).
+            err.innerHTML = 'We could not save your details just now. You can still <a href="' + esc(target.url) + '" data-skyfly-selar-direct>continue to the secure Selar checkout</a>.';
+            err.hidden = false; btn.disabled = false; btn.textContent = label;
+          }).finally(function () { if (timer) clearTimeout(timer); });
+      });
+    }
     // Training pages while online payment is not open: no form (an enrolment is only taken with payment).
     function payClosed() {
       var p = product();
@@ -812,7 +883,8 @@
       };
     }
     // A purchase button elsewhere on the page chose a product.
-    box.__skyflySelect = function (code) { st8.product = code; if (cat) addToCart(product(), cat.currency); if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (cat && cat.digital && !payFirst()) return payClosed(); if (cat && (cat.digital || !store(doneKey))) form(); };
+    box.__skyflyExternal = function (code) { if (!cat) return false; for (var i = 0; i < cat.products.length; i++) if (cat.products[i].code === (code || st8.product)) return Boolean(cat.digital && cat.products[i].checkout); return false; };
+    box.__skyflySelect = function (code) { st8.product = code; if (cat) addToCart(product(), cat.currency); if (cat && cat.destination === 'whatsapp') return whatsappOnly(); if (external()) return externalForm(); if (cat && cat.digital && !payFirst()) return payClosed(); if (cat && (cat.digital || !store(doneKey))) form(); };
     // "WhatsApp direct" pages: the button opens a WhatsApp conversation with the chosen package.
     // Nothing is ordered in Skyfly (and no Lead or Purchase is counted): the order is agreed in the chat.
     function whatsappOnly() {
@@ -835,7 +907,7 @@
       var saved = cat.digital ? null : store(doneKey);
       if (saved) { try { return showConfirmation(JSON.parse(saved)); } catch (e) { /* show the form */ } }
       if (!cat.products.length) { box.innerHTML = '<p class="sky-err">Ordering is not available on this page right now.</p>' + wa(); return; }
-      if (cat.digital) { if (!product()) st8.product = cat.products[0].code; if (!payFirst()) return payClosed(); }
+      if (cat.digital) { if (!product()) st8.product = cat.products[0].code; if (external()) return externalForm(); if (!payFirst()) return payClosed(); }
       try { restoreProgress(); } catch (e) { /* start fresh */ }
       if (!product()) st8.product = cat.products[0].code;
       form();

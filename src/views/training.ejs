@@ -101,6 +101,57 @@
   </div>
   <% } %>
 
+  <div class="card" id="leads" data-leads>
+    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <h2 style="margin:0">Leads (Selar checkout)</h2>
+      <a class="btn secondary" href="<%= base %>/training/leads.csv?lead_product=<%= leadFilters.product %>&amp;lead_status=<%= leadFilters.status %>" data-leads-export>Export leads (CSV)</a>
+    </div>
+    <p class="muted" style="font-size:13px">Customers who left their details on a course page and were sent to the course's Selar checkout. <strong>A lead is not a paid customer:</strong> Selar takes the payment and gives the course access, and Skyfly cannot see Selar payments. After you check a payment in your Selar dashboard, mark the lead as paid. Leads never appear under Enrolments or in revenue.</p>
+    <% if (locals.flash) { %><p class="notice" role="status" data-lead-flash><%= flash %></p><% } %>
+    <div class="grid" data-lead-totals>
+      <div class="stat"><div class="n" data-leads-total><%= leadTotals.total %></div><div class="l">Leads</div></div>
+      <div class="stat"><div class="n" data-leads-open><%= leadTotals.open %></div><div class="l">Payment not confirmed</div></div>
+      <div class="stat"><div class="n" data-leads-paid><%= leadTotals.paid %></div><div class="l">Paid (confirmed on Selar)</div></div>
+      <div class="stat"><div class="n" data-leads-not-paid><%= leadTotals.not_paid %></div><div class="l">Checked: not paid</div></div>
+    </div>
+    <form method="get" action="<%= base %>/training#leads" class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
+      <select name="lead_product" aria-label="Course"><option value="">All courses</option>
+        <% sales.byProduct.forEach((p) => { %><option value="<%= p.code %>" <%= leadFilters.product === p.code ? 'selected' : '' %>><%= p.name %></option><% }) %>
+      </select>
+      <select name="lead_status" aria-label="Lead status"><option value="">All statuses</option>
+        <% Object.entries(LEAD_LABELS).forEach(([k, label]) => { %><option value="<%= k %>" <%= leadFilters.status === k ? 'selected' : '' %>><%= label %></option><% }) %>
+      </select>
+      <button type="submit">Filter</button>
+    </form>
+    <% if (!leads.length) { %>
+      <div class="empty"><p class="muted">No leads<%= leadFilters.product || leadFilters.status ? ' match these filters' : ' yet' %>.</p></div>
+    <% } else { %>
+    <div class="table-wrap"><table class="stack">
+      <thead><tr><th>Customer</th><th>WhatsApp / email</th><th>Course</th><th>Captured</th><th>Status · check on Selar</th></tr></thead>
+      <tbody>
+      <% leads.forEach((l) => { %>
+        <tr data-lead="<%= l.id %>" data-lead-status="<%= l.status %>">
+          <td><%= l.customer_name %><% if (l.is_test) { %> <span class="pill cancelled" style="font-size:11px">Test</span><% } %><% if (l.marketing_consent) { %><br><span class="muted" style="font-size:12px">Agreed to follow-up offers</span><% } %></td>
+          <td><a href="https://wa.me/<%= String(l.phone).replace(/\D/g, '') %>" target="_blank" rel="noopener noreferrer"><%= l.phone %></a><br><span class="muted"><%= l.email %></span></td>
+          <td><%= l.product_name %><br><span class="muted" style="font-size:12px"><%= formatMoney(Number(l.price_minor), l.currency) %><%= l.utm_source ? ' · ' + l.utm_source : (l.from_facebook_ad ? ' · Facebook ad' : '') %></span></td>
+          <td><%= formatDate(l.created_at) %><br><span class="muted" style="font-size:12px" title="<%= formatDate(l.checkout_opened_at) %>" data-sent-to-selar>Sent to Selar checkout ✓</span></td>
+          <td><span class="pill <%= l.status === 'paid_confirmed' ? 'delivered' : l.status === 'not_paid' ? 'cancelled' : 'pending' %>" data-lead-label><%= LEAD_LABELS[l.status] %></span>
+            <% if (l.status_changed_at) { %><br><span class="muted" style="font-size:12px"><%= formatDate(l.status_changed_at) %><%= l.status_changed_by_email ? ' · ' + l.status_changed_by_email : '' %><%= l.status_note ? ' · ' + l.status_note : '' %></span><% } %>
+            <form method="post" action="<%= base %>/training/leads/<%= l.id %>/status" class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px;max-width:340px" data-lead-form>
+              <%- include('partials/csrf') %>
+              <input name="note" maxlength="200" placeholder="Selar order ref (optional)" value="" style="flex:1 1 100%;min-width:0" aria-label="Note">
+              <% if (l.status !== 'paid_confirmed') { %><button type="submit" name="status" value="paid_confirmed" data-mark-paid>Mark as paid</button><% } %>
+              <% if (l.status !== 'not_paid') { %><button type="submit" name="status" value="not_paid" class="secondary" data-mark-not-paid>Not paid</button><% } %>
+              <% if (l.status !== 'checkout_opened') { %><button type="submit" name="status" value="checkout_opened" class="secondary" data-mark-unconfirmed>Undo</button><% } %>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+    <% } %>
+  </div>
+
   <div class="card" id="enrolments" data-enrolments>
     <h2>Enrolments</h2>
     <p class="muted" style="font-size:13px">A customer is enrolled automatically when Paystack's verified confirmation arrives. Unpaid orders are never enrolled; a refund revokes access.</p>

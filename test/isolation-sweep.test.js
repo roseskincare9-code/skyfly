@@ -27,7 +27,7 @@ async function signUp(server, { name, email, password = 'correct-horse-battery' 
 }
 const MARKERS = ['Alpha Secretcustomer', 'AlphaSecretProduct', 'AlphaSecretPage', 'AlphaSecretPixel', 'AlphaSecretSubject', 'alpha-contact@secret.test', 'AlphaSecretKey', 'AlphaSecretSheet', 'Alpha Checkoutname', 'AlphaSecretAutomation', 'alpha-staff@secret.test', 'AlphaSecretCreative', 'AlphaSecretDraft', 'AlphaSecretVideoPlan', 'AlphaSecretIndustry', 'AlphaSecretChat', 'AlphaSecretAdAccount', 'AlphaSecretResearch', 'AlphaSecretAudience', 'AlphaSecretStrategy',
   'AlphaSecretStore', 'AlphaSecretStoreProduct', 'alphasecretbot', 'AlphaSecretChatName', 'AlphaSecretTelegramText', 'AlphaSecretTask',
-  'AlphaSecretFinanceAccount', 'AlphaSecretBudgetPlan', 'AlphaSecretBrand', 'AlphaSecretTagline'];
+  'AlphaSecretFinanceAccount', 'AlphaSecretBudgetPlan', 'AlphaSecretBrand', 'AlphaSecretTagline', 'Alpha SecretLeadName', 'alpha-lead@secret.test'];
 let admin; let ownerA; let ownerB; let staffA;
 const A = {}; const B = {};
 
@@ -93,6 +93,8 @@ async function seed(ids, business, tag) {
   ids.stepId = await q('INSERT INTO email_automation_steps (business_id, automation_id, template_id, delay_days) VALUES ($1, $2, $3, 1) RETURNING id', [business, ids.automationId, ids.templateId]);
   ids.contactId = await q("INSERT INTO email_contacts (business_id, email, source) VALUES ($1, $2, 'manual') RETURNING id", [business, `${tag.toLowerCase()}-contact@secret.test`]);
   ids.checkout = await q("INSERT INTO checkout_sessions (business_id, token, customer_name, status) VALUES ($1, $2, $3, 'abandoned') RETURNING id", [business, `chk-${tag}-0123456789abcd`, `${tag} Checkoutname`]);
+  ids.leadId = await q(`INSERT INTO page_leads (business_id, product_id, product_code, product_name, price_minor, currency, customer_name, phone, email, checkout_url)
+    VALUES ($1, $2, $3, $4, 500000, 'NGN', $5, '+2348030000000', $6, 'https://selar.com/secret') RETURNING id`, [business, ids.productId, `${tag.toLowerCase()}-cream`, `${tag}SecretProduct`, `${tag} SecretLeadName`, `${tag.toLowerCase()}-lead@secret.test`]);
   ids.sheet = await q("INSERT INTO sheet_connections (business_id, name, api_url_enc, api_url_hash, api_hint) VALUES ($1, $2, 'enc', $3, 'hint') RETURNING id", [business, `${tag}SecretSheet`, `hash-sheet-${tag}`]);
   ids.inviteId = await q("INSERT INTO business_invites (business_id, email, role, token_hash, expires_at) VALUES ($1, $2, 'staff', $3, now() + interval '7 days') RETURNING id", [business, `${tag.toLowerCase()}-invitee@secret.test`, `hash-invite-${tag}`]);
   ids.task = 'audit';

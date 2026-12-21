@@ -27,6 +27,9 @@
     <fieldset class="pay-settings" data-payment-settings style="border:1px solid var(--border, #e5e7ef);border-radius:12px;padding:12px;margin:12px 0">
       <legend style="padding:0 6px;font-weight:600">Digital product payments</legend>
       <input type="hidden" name="payment_settings" value="1">
+      <label>Selar checkout link (optional: the Enrol button takes the customer's name, WhatsApp number and email, then opens this Selar checkout)</label>
+      <input type="url" name="external_checkout_url" maxlength="200" value="<%= p.external_checkout_url || '' %>" placeholder="https://selar.com/…" pattern="https://selar\.(com|co)/.+" data-selar-url>
+      <p class="muted" style="font-size:12px;margin:4px 0 8px">With a Selar link, Selar takes the payment and gives the course access; this course is not sold on Paystack. Each customer is saved as a lead under Training → Leads, and shown as paid only after you check the payment on Selar.</p>
       <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="paystack_enabled" <%= p.paystack_enabled !== false ? 'checked' : '' %> data-paystack-enabled> Paystack checkout (card, bank transfer, USSD and the other methods enabled on your Paystack account; amount in <%= p.currency || business.currency %>)</label>
       <label>Confirmation message (shown after a verified payment, optional)</label>
       <textarea name="confirmation_message" rows="2" maxlength="1000" placeholder="Welcome! Your enrolment is confirmed." data-confirmation-message><%= p.confirmation_message || '' %></textarea>

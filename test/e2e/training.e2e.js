@@ -98,6 +98,8 @@ try {
     // The Hub's Meta pixel, with server-side Purchase (token stored encrypted, as the Pixels screen saves it).
     await pool.query(`INSERT INTO tracking_pixels (business_id, platform, name, pixel_id, enabled, all_pages, events, server_purchase, access_token_enc)
       VALUES ($1, 'meta', 'Hub pixel', '998877665544', true, true, $2, true, $3)`, [hubId, ['PageView', 'ViewContent', 'InitiateCheckout', 'AddToCart', 'Lead', 'Purchase'], encrypt(KEY, 'TOKEN-hub-e2e-xxxxxxxxxxxxxxxx')]);
+    // This run sells the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+    await pool.query('UPDATE products SET external_checkout_url = NULL WHERE business_id = $1', [hubId]);
   });
 
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });

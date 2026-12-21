@@ -110,6 +110,8 @@ describe('journey with a restricted LIVE key (stand-in Paystack)', () => {
     await signUp(app, { name: 'Platform owner', email: 'laroseskincare3@gmail.com' });
     hub = (await ensureScaleForgeHub(pool, quiet)).businessId;
     await installPackagedPages(pool, { publicBaseUrl: 'http://skyfly.test', pagesBaseUrl: '' }, { log: quiet });
+    // These tests sell the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+    await pool.query('UPDATE products SET external_checkout_url = NULL');
     await pool.query('UPDATE landing_pages SET test_mode = false WHERE business_id = $1', [hub]);
     clearOriginCache();
   });
