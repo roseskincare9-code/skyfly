@@ -4,7 +4,7 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
-## Larose UK page: online payment moved from Stripe to Selar (21 Dec 2026), BUILT AND TESTED LOCALLY, WAITING FOR THE SELAR LINK, NOT MERGED, NOT DEPLOYED
+## Larose UK page: online payment moved from Stripe to Selar (21 Dec 2026), BUILT AND TESTED LOCALLY, NOT MERGED, NOT DEPLOYED
 
 Branch `claude/larose-uk-selar`. A second one-time page update (`2026-12-21-selar-online-payment` in
 `landing-pages/install/larose-uk/manifest.json`), applied at start-up after the bank transfer update, with 7 exact edits
@@ -19,11 +19,12 @@ written against the page as it is live today (each checked: found exactly once o
 The order is still saved in Skyfly first (as before, "cod" method, unpaid), then the customer goes to Selar. Selar does not report
 payments back to Skyfly, so an order paid on Selar stays unpaid in Skyfly until the team marks it paid; no Purchase event is sent automatically.
 
-**Status:** the Selar link has NOT been provided yet. A placeholder (`https://selar.com/SELAR-LINK-NOT-PROVIDED-YET`) is in the
-update, and the test "the Selar link has been provided by the owner" fails on purpose until the real link replaces it.
-Tests (local, with the placeholder): Selar unit tests 4/5 (the 5th is that deliberate check); bank transfer unit tests 8/8;
-full unit suite 1157/1158 (the same deliberate check); browser test `test/e2e/bank-transfer.e2e.js` 17/17 on phone and desktop:
-online payment goes to the exact Selar link for £75 and £120 with nothing sent to Stripe, and the bank transfer flow works unchanged.
+**Selar links (from the owner, 21 Dec):** Package 1 (£75, "1liter & oil") https://selar.com/47k7156927; Package 2 (£120,
+"2liter and oil") https://selar.com/8g0tuks17x. Each package goes to its own link, exactly as given.
+Tests (local): Selar unit tests 5/5; bank transfer unit tests 8/8; full unit suite 1158/1158; browser test
+`test/e2e/bank-transfer.e2e.js` 17/17 on phone and desktop: £75 goes to https://selar.com/47k7156927 and £120 to
+https://selar.com/8g0tuks17x exactly, nothing goes to Stripe, and the bank transfer flow works unchanged. selar.com cannot be
+reached from the test environment, so the Selar pages themselves were not opened.
 `test/e2e/live-larose-uk.e2e.js` (live check, run only after a deploy) now expects the Selar link.
 
 ## Larose UK page: Paystack international payment check (20 Dec 2026), READ-ONLY, NOTHING CHANGED

@@ -176,7 +176,7 @@
         },
         {
           "find": "  \"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\":\"https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02\",\n  \"Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120\":\"https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03\"\n",
-          "replace": "  \"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\":\"https://selar.com/SELAR-LINK-NOT-PROVIDED-YET\",\n  \"Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120\":\"https://selar.com/SELAR-LINK-NOT-PROVIDED-YET\"\n"
+          "replace": "  \"Package 1 – The Starter Glow (1kg Soap + Free Glow Oil) – £75\":\"https://selar.com/47k7156927\",\n  \"Package 2 – The Power Glow (2kg Soap + Free Glow Oil) – £120\":\"https://selar.com/8g0tuks17x\"\n"
         },
         {
           "find": "// The order is saved in Skyfly first, then the customer continues to the same Stripe payment link as before,\n// tagged with the Skyfly order reference.",
