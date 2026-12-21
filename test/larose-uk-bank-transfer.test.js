@@ -101,22 +101,21 @@ test('the shipped update: exact edits on the page as installed; BOTH Stripe link
   assert.equal(strip(head(v3)), head(v2));
 });
 
-test('the update is applied once to the published page, with the bank transfer settings; running again changes nothing', async () => {
+test('the updates are applied once to the published page (bank transfer settings saved; then online payment moved to Selar); running again changes nothing', async () => {
   const { rows: [before1] } = await pool.query('SELECT published_version_id, bank_transfer FROM landing_pages WHERE id = $1', [pageId]);
   assert.equal(before1.bank_transfer, null);
   const r = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
-  assert.deepEqual(r.map((x) => x.status), ['applied']);
+  assert.deepEqual(r.map((x) => [x.id, x.status]), [['2026-12-20-package-1-bank-transfer-option', 'applied'], ['2026-12-21-selar-online-payment', 'applied']]);
   const { rows: [after1] } = await pool.query('SELECT published_version_id, bank_transfer, status FROM landing_pages WHERE id = $1', [pageId]);
   assert.notEqual(after1.published_version_id, before1.published_version_id);
   assert.equal(after1.status, 'active');
   assert.deepEqual(after1.bank_transfer.details.map((d) => [d.label, d.value]), BANK);
   const again = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
-  assert.deepEqual(again.map((x) => x.status), ['already_applied']);
+  assert.deepEqual(again.map((x) => x.status), ['already_applied', 'already_applied']);
   assert.equal((await pool.query('SELECT published_version_id FROM landing_pages WHERE id = $1', [pageId])).rows[0].published_version_id, after1.published_version_id);
   const page = await request(app).get('/p/larose-uk/').expect(200);
   assert.match(page.text, /SKY_TRANSFER=\["uk-package-1"\]/);
-  assert.ok(page.text.includes('bJe14mfCKcSl7xHbsc2cg02'), 'Package 1 Stripe link kept');
-  assert.ok(page.text.includes('28E6oG2PY6tXg4d3ZK2cg03'), 'Package 2 Stripe link kept');
+  assert.doesNotMatch(page.text, /buy\.stripe\.com/, 'Stripe links removed by the Selar update');
   assert.match(page.text, /id="payChoice"/);
 });
 

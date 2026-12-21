@@ -1,11 +1,11 @@
 // Browser test (local Skyfly, Chromium) of the Larose UK page's £75 bank transfer checkout on a phone and on a
 // desktop, through the real start-up path: Skyfly installs the shipped page into business #2 "larose-nigeria" and
-// applies the shipped one-time update (UK bank transfer as an EXTRA option for Package 1). Then, per device: Package 1
-// with the default choice (card) → its Stripe link as before; Package 1 with "UK bank transfer" chosen → the payment page
+// applies the shipped one-time updates (UK bank transfer as an EXTRA option for Package 1; online payment moved from
+// Stripe to Selar). Then, per device: Package 1 with the default choice (online payment) → the exact Selar link; Package 1 with "UK bank transfer" chosen → the payment page
 // (order number, product, £75, exact bank details and payment reference with Copy buttons that really copy, nothing to
 // type) → "I HAVE PAID — CONFIRM MY ORDER" → WhatsApp (stopped before leaving) with the order's details; the order is
-// "Payment confirmation requested", never paid, and pressing again creates nothing new. Package 2 still goes to its
-// Stripe link (stopped before Stripe). Finally the owner reviews in the dashboard: one order marked Payment failed (not
+// "Payment confirmation requested", never paid, and pressing again creates nothing new. Package 2 goes to the exact
+// Selar link (stopped before Selar); nothing ever goes to Stripe. Finally the owner reviews in the dashboard: one order marked Payment failed (not
 // paid), one Payment verified after ticking "the money has arrived" (the customer's page shows Payment verified).
 //   node --env-file=.env.test test/e2e/bank-transfer.e2e.js        Screenshots: test/e2e/screenshots/bank-transfer/
 import { spawn } from 'node:child_process';
@@ -17,6 +17,7 @@ import { chromium, devices } from 'playwright-core';
 import { createPool } from '../../src/db.js';
 import { hashPassword } from '../../src/lib/passwords.js';
 import { resetDatabase, testDatabaseUrl } from '../helpers.js';
+import { selarLinks } from '../larose-uk-selar-links.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const shots = path.join(root, 'test/e2e/screenshots/bank-transfer');
@@ -64,10 +65,13 @@ const placed = {};
 
 async function device(name, options) {
   const ctx = await browser.newContext({ ...options, permissions: ['clipboard-read', 'clipboard-write'] });
-  const stripe = []; const wa = [];
-  // Nothing leaves this machine: Stripe is recorded and stopped; fonts, Meta and the Google Sheet are blocked.
+  const selar = []; const stripe = []; const wa = [];
+  // Nothing leaves this machine: Selar (and any Stripe request, which must never happen now) is recorded and stopped;
+  // fonts, Meta and the Google Sheet are blocked.
   await ctx.route(/^https?:\/\/(?!localhost)/, (route) => {
-    if (/buy\.stripe\.com/.test(route.request().url())) stripe.push(route.request().url());
+    const url = route.request().url();
+    if (/^https:\/\/([a-z0-9-]+\.)*selar\.(co|com)\//.test(url)) selar.push(url);
+    if (/stripe\.com/.test(url)) stripe.push(url);
     return route.abort();
   });
   // WhatsApp: recorded (and stopped by the route above) whichever way the browser gets there, redirects included.
@@ -82,12 +86,16 @@ async function device(name, options) {
     await p.selectOption('#pr', pkg);
   };
 
-  await step(`${name}: Package 1 (£75) shows the payment choice with card (Stripe) selected; Package 2 shows no choice`, async () => {
+  await step(`${name}: Package 1 (£75) shows the payment choice with "Online Card & Digital Wallet Payment – Secure Selar Checkout" selected; Package 2 shows no choice`, async () => {
     await fill(P2);
     assert.equal(await p.isVisible('#payChoice'), false, 'no choice for Package 2');
     await p.selectOption('#pr', P1);
     assert.equal(await p.isVisible('#payChoice'), true, 'choice shown for Package 1');
-    assert.equal(await p.isChecked('input[name="pm"][value="card"]'), true, 'card is the default');
+    assert.equal(await p.isChecked('input[name="pm"][value="card"]'), true, 'online payment is the default');
+    const label = (await p.locator('input[name="pm"][value="card"]').locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
+    assert.equal(label, 'Online Card & Digital Wallet Payment – Secure Selar Checkout');
+    const body = await p.content();
+    assert.doesNotMatch(body, /stripe|apple pay|google pay/i, 'no Stripe, Apple Pay or Google Pay left on the page');
     assert.equal(await p.isChecked('input[name="pm"][value="bank"]'), false);
     assert.ok(await p.locator('input[name="pm"][value="bank"]').isVisible(), 'radio visible');
     await p.locator('#payChoice').scrollIntoViewIfNeeded();
@@ -99,18 +107,20 @@ async function device(name, options) {
     assert.equal(await p.isVisible('#payChoice'), true, 'choice shown after "Order Package 1"');
   });
 
-  await step(`${name}: Package 1 (£75) with the default (card) still goes to its Stripe link, with the order reference`, async () => {
+  const lastOrder = async () => (await pool.query('SELECT reference, payment_method, payment_status, total_minor, currency FROM orders ORDER BY id DESC LIMIT 1')).rows[0];
+  await step(`${name}: Package 1 (£75) with the default (online payment) is saved in Skyfly, then goes to the EXACT Selar link`, async () => {
+    const n = (await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n;
     await fill(P1);
     await p.click('#sb');
-    for (let i = 0; i < 50 && !stripe.length; i += 1) await sleep(200);
-    assert.equal(stripe.length, 1);
-    const u = new URL(stripe[0]);
-    assert.equal(`${u.origin}${u.pathname}`, 'https://buy.stripe.com/bJe14mfCKcSl7xHbsc2cg02');
-    const ref = u.searchParams.get('client_reference_id');
-    const o = await orderRow(ref);
-    assert.deepEqual([o.payment_method, Number(o.total_minor), o.currency], ['cod', 7500, 'GBP']);
-    stripe.length = 0;
-    return ref;
+    for (let i = 0; i < 50 && !selar.length; i += 1) await sleep(200);
+    assert.equal(selar.length, 1);
+    assert.equal(selar[0], selarLinks.p1, 'the exact Selar link, nothing added');
+    assert.equal(stripe.length, 0, 'nothing went to Stripe');
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, n + 1, 'one order saved');
+    const o = await lastOrder();
+    assert.deepEqual([o.payment_method, o.payment_status, Number(o.total_minor), o.currency], ['cod', 'unpaid', 7500, 'GBP']);
+    selar.length = 0;
+    return o.reference;
   });
 
   await step(`${name}: Package 1 (£75) with "UK bank transfer" chosen → the payment instructions page for the saved order`, async () => {
@@ -122,6 +132,7 @@ async function device(name, options) {
     const o = await orderRow(ref);
     assert.deepEqual([o.payment_method, o.payment_status, Number(o.total_minor), o.currency], ['bank_transfer', 'unpaid', 7500, 'GBP']);
     assert.equal(stripe.length, 0, 'nothing went to Stripe');
+    assert.equal(selar.length, 0, 'nothing went to Selar');
     return ref;
   });
 
@@ -188,26 +199,25 @@ async function device(name, options) {
     return text.split('\n').filter(Boolean).join(' | ');
   });
 
-  await step(`${name}: Package 2 (£120) is unchanged: saved in Skyfly, then its Stripe payment link with the order reference`, async () => {
+  await step(`${name}: Package 2 (£120): saved in Skyfly, then the EXACT Selar link`, async () => {
     await fill(P2);
     await p.click('#sb');
-    for (let i = 0; i < 50 && !stripe.length; i += 1) await sleep(200);
-    assert.equal(stripe.length, 1);
-    const u = new URL(stripe[0]);
-    assert.equal(`${u.origin}${u.pathname}`, 'https://buy.stripe.com/28E6oG2PY6tXg4d3ZK2cg03');
-    const ref = u.searchParams.get('client_reference_id');
-    const o = await orderRow(ref);
-    assert.deepEqual([o.payment_method, Number(o.total_minor)], ['cod', 12000]);
-    return ref;
+    for (let i = 0; i < 50 && !selar.length; i += 1) await sleep(200);
+    assert.equal(selar.length, 1);
+    assert.equal(selar[0], selarLinks.p2, 'the exact Selar link, nothing added');
+    assert.equal(stripe.length, 0, 'nothing went to Stripe');
+    const o = await lastOrder();
+    assert.deepEqual([o.payment_method, o.payment_status, Number(o.total_minor)], ['cod', 'unpaid', 12000]);
+    return o.reference;
   });
   await ctx.close();
 }
 
 try {
-  await step('start-up installed the UK page into business #2 and applied the bank transfer update once', async () => {
+  await step('start-up installed the UK page into business #2 and applied the bank transfer update, then the Selar update, once each', async () => {
     assert.ok(installed, 'page with bank transfer settings');
-    const { rows } = await pool.query("SELECT details->>'update' AS u FROM audit_log WHERE action = 'page.packaged_update'");
-    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option']);
+    const { rows } = await pool.query("SELECT details->>'update' AS u FROM audit_log WHERE action = 'page.packaged_update' ORDER BY id");
+    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment']);
   });
   await device('Phone', devices['iPhone 13']);
   await device('Desktop', { viewport: { width: 1280, height: 900 } });
