@@ -1,4 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Public Larose pages: payment options offered (no sign-in).
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Read-only: Render deploys of the web service; public course pages.
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -24,8 +24,10 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: true
-      - name: Larose pages payment options (public, no sign-in)
-        run: node scripts/diag/diag-ngpay.mjs
+      - name: Skyfly web service deploys (read-only) and public course pages
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: node scripts/diag/diag-deploys.mjs
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
