@@ -147,7 +147,7 @@ export async function loadLandingPage(client, slug) {
 export async function loadPricedItems(client, page, items, { usd = false } = {}) {
   const codes = items.map((i) => i.code);
   const { rows } = await client.query(
-    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, p.paystack_enabled, (lpp.product_id IS NOT NULL) AS on_page,
+    `SELECT p.id, p.code, p.name, p.price_minor, p.usd_price_minor, p.options, p.paystack_enabled, p.external_checkout_url, (lpp.product_id IS NOT NULL) AS on_page,
             coalesce(p.currency, b.currency) AS currency
        FROM products p JOIN businesses b ON b.id = p.business_id
        LEFT JOIN landing_page_products lpp ON lpp.product_id = p.id AND lpp.landing_page_id = $1
@@ -197,6 +197,8 @@ export async function loadPricedItems(client, page, items, { usd = false } = {})
       lineTotal: unit * item.quantity,
       isUpsell: item.upsell === true,
       paystackEnabled: product.paystack_enabled !== false,
+      // Sold on Selar (Products: Selar checkout link): paid only there, never in a Skyfly order.
+      external: Boolean(product.external_checkout_url),
     };
   });
 }
@@ -330,6 +332,10 @@ export async function createOrder(pool, input, auth, config) {
         || !input.items.every((i) => transfer.products.includes(i.code))) {
         throw new OrderError(409, 'PAYMENT_METHOD_UNAVAILABLE', 'Bank transfer is not available for this order. Please contact us on WhatsApp.');
       }
+    }
+    // A course sold on Selar is paid only on Selar: the page takes the customer's details as a lead, never an order.
+    if (page.digital && items.some((i) => i.external)) {
+      throw new OrderError(409, 'PAID_ON_SELAR', 'This course is paid on our secure Selar checkout. Please use the Enrol now button on the course page.');
     }
     // Each product's own payment settings (Products screen): Paystack can be turned off for one product.
     if (paystack && items.some((i) => !i.paystackEnabled)) {

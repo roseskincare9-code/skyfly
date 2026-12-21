@@ -1,5 +1,9 @@
 # ScaleForge Business Hub — training sales (Skill Forge)
 
+**Now (temporary): the three courses are paid on Selar** (see "Selar checkout" below): Skyfly captures the customer's
+details as a lead and sends them to the course's Selar checkout. The Paystack checkout described next stays in the code,
+closed, until the restricted Paystack key and live approval are done; a course with a Selar link is never sold on it.
+
 Course sales for ScaleForge Business Hub run through Skyfly's own checkout, paid with the Hub's own Paystack
 account, and appear only in the Hub's workspace (Training and Orders). Larose Skincare and other businesses never
 see them, and the Hub never sees theirs. Isolation is enforced on the server and by database triggers.
@@ -119,6 +123,49 @@ the payment, and never for an unpaid or refunded order. The owner can **Resend a
   create the link in Telegram with **Request admin approval** (you approve each join request) or a member limit,
   and replace the link if it is shared.
 
+## Selar checkout (temporary payment provider)
+
+Each course's **Selar checkout link** is set under Products (ScaleForge Business Hub only; only `https://selar.com/…`
+addresses are accepted, by the form and by the database). Shipped links (set once at start-up, only while the course
+has no link and still has its packaged price; a link the owner changes or removes is never put back):
+
+| Course | Price | Selar checkout |
+|---|---|---|
+| AI Content Creation & Monetisation Academy | ₦7,500 | https://selar.com/jn63dl6949 |
+| WhatsApp Business & Sales Mastery | ₦7,500 | https://selar.com/9e98f15u29 |
+| Facebook & Instagram Ads Mastery | ₦15,000 | https://selar.com/8wb4t1h7av |
+
+Flow: the course page → **Enrol now** → full name, WhatsApp phone number, email (an optional, unticked box for
+follow-up offers, and a privacy note) → Skyfly saves a **lead** (`page_leads`: course, price, date and time, page,
+UTM source / medium / campaign / content / term, Facebook click ID, referrer, marketing consent) → the browser goes at
+once to that course's Selar checkout. The Selar address comes from Skyfly's product record (`POST /api/public/leads`
+replies with it), never from the browser. If Skyfly cannot be reached, the form offers the Selar link directly, so no
+sale is lost. No card or payment details are ever collected by Skyfly.
+
+- **A lead is not a paid customer.** Skyfly creates no order, enrols nobody, sends no access email and never counts a
+  purchase for a lead. Selar takes the payment and gives the course access (the owner configures Selar's own
+  after-payment redirect and delivery).
+- **Training → Leads**: name, WhatsApp number (tap to chat), email, course, date captured, "Sent to Selar" time and
+  status: *Lead: sent to Selar, payment not confirmed* / *Paid: confirmed on Selar* / *Checked on Selar: not paid*.
+  After checking a payment in the Selar dashboard, the team taps **Mark as paid** (optional note, e.g. the Selar order
+  reference); who and when are recorded and audited (`lead.status`), and **Undo** puts it back. Marking paid changes
+  only the label: no order, enrolment or Purchase event. Leads never appear under Enrolments, paid orders or revenue.
+  **Export leads (CSV)** (audited, `leads.exported`).
+- The same customer submitting again for the same course within 30 minutes updates their lead (one lead).
+- Skyfly's own checkout refuses an order for a course that has a Selar link (`PAID_ON_SELAR`), so a course is never
+  sold twice in two places.
+- Tracking (the pixels set under Pixels for these pages): PageView and ViewContent on the page, **Lead** once per lead
+  (event ID `lead_<id>`, value and NGN), **InitiateCheckout** as the customer is sent to Selar. **No Purchase**: Skyfly
+  cannot see Selar payments, and a click is not a payment.
+- Isolation: leads are saved only for the page's own business and products (the page must be registered for the
+  website sending them; database triggers refuse a lead pointing at another business's page or product). Larose and
+  other businesses never see the Hub's leads.
+
+Search engines: each course page has its own title, meta description, `index, follow`, Open Graph tags and course
+details (schema.org `Course`, NGN price) — update `launch-2`. Skyfly adds a canonical address
+(`<Skyfly address>/p/<slug>/`) to training pages that have none, serves `/robots.txt` (crawling allowed; order pages
+excluded) and `/sitemap.xml` (the published training pages).
+
 ## Course pages: updates shipped with Skyfly
 
 Packaged pages are installed once; later changes shipped with Skyfly (manifest `update`) are applied at start-up
@@ -127,6 +174,8 @@ replaced text found exactly once). A page the owner has changed is never overwri
 version (see the page's versions), published after the usual server checks, and applied once.
 Update `launch-1`: each page's original colours and fonts (AI Content: vermilion; WhatsApp Business: deep green;
 Facebook & Instagram Ads: ultramarine), "How the training is delivered", FAQ, and the price on the Enrol buttons.
+Update `launch-2`: Selar wording (how to pay, when access comes, "Pay securely on Selar") and the search-engine
+details above. `update` may be a list; each is applied once, in order.
 
 ## Students export
 
@@ -186,6 +235,12 @@ See **Refunds** above.
 
 ## Tests
 
+- `test/selar-leads.test.js`: Selar links (set once, Hub only, Selar addresses only), the lead endpoint (validation,
+  bots, other websites, other businesses' products, no order / enrolment / purchase), repeat submissions, Leads in
+  Training (mark paid, undo, audit, export, Larose sees none), page wording and SEO, robots.txt and sitemap, update
+  `launch-2` applied once and never over an owner's change.
+- `npm run test:e2e:selar`: the same on an Android phone and a desktop for all three courses (Selar stand-in: the real
+  Selar is never contacted), with screenshots.
 - `test/training-sales.test.js`: payment verification, duplicates, enrolment, refunds, isolation, dashboard (the API checkout).
 - `test/training-pages.test.js`: the three pages installed as at start-up. Covers addresses (200), content, prices, Enrol buttons, the Skyfly-opened checkout per training, and Larose isolation.
 - `test/training-pay-first.test.js`: the payment-first journey in Paystack test mode: each training's checkout and

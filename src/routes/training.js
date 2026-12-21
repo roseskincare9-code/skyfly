@@ -6,6 +6,13 @@ import { asyncHandler } from '../lib/http.js';
 import { listEnrolments } from '../services/enrolments.js';
 import { toCsv } from '../lib/csv.js';
 import { audit } from '../lib/audit.js';
+import { listLeads, leadCounts, setLeadStatus, LEAD_STATUSES } from '../services/leads.js';
+
+const LEAD_LABELS = { checkout_opened: 'Lead: sent to Selar, payment not confirmed', paid_confirmed: 'Paid: confirmed on Selar', not_paid: 'Checked on Selar: not paid' };
+const leadFilters = (q) => ({
+  product: /^[a-z0-9][a-z0-9-]{0,49}$/.test(String(q.lead_product ?? '')) ? String(q.lead_product) : '',
+  status: LEAD_STATUSES.includes(q.lead_status) ? q.lead_status : '',
+});
 
 const LAGOS = "'Africa/Lagos'";
 // Revenue is money actually received: Paid orders only (never a checkout, a pending payment or a test order).
@@ -70,8 +77,10 @@ export function trainingRoutes({ pool }) {
       `SELECT a.created_at, a.details, o.reference AS order_reference, o.customer_name, o.email
          FROM audit_log a JOIN orders o ON o.id::text = a.entity_id AND o.business_id = a.business_id
         WHERE a.business_id = $1 AND a.action = 'payment.duplicate' AND a.entity_type = 'order' ORDER BY a.created_at DESC LIMIT 50`, [req.business.id]);
-    const [sales, enrolments, { rows: unmatched }, { rows: duplicates }] = await Promise.all([trainingSales(pool, req.business.id), listEnrolments(pool, req.business.id, { product, status }), unmatchedQ, duplicateQ]);
-    res.render('training', { active: 'training', sales, enrolments, unmatched, duplicates, filters: { product, status, period }, BUCKETS });
+    const lf = leadFilters(req.query);
+    const [sales, enrolments, { rows: unmatched }, { rows: duplicates }, leads, leadTotals] = await Promise.all([trainingSales(pool, req.business.id), listEnrolments(pool, req.business.id, { product, status }), unmatchedQ, duplicateQ,
+      listLeads(pool, req.business.id, { ...lf, limit: 200 }), leadCounts(pool, req.business.id)]);
+    res.render('training', { active: 'training', sales, enrolments, unmatched, duplicates, leads, leadTotals, leadFilters: lf, LEAD_LABELS, flash: req.query.lead_saved ? 'Lead status saved.' : null, filters: { product, status, period }, BUCKETS });
   }));
   // Students (enrolments) as a spreadsheet, this business only, with the same training and access filters.
   router.get('/students.csv', asyncHandler(async (req, res) => {
@@ -90,6 +99,30 @@ export function trainingRoutes({ pool }) {
       e.revoked_at?.toISOString() ?? '', e.revoked_reason ?? '', e.reference, Number(e.total_minor) / 100, e.currency, e.payment_status, e.is_test ? 'yes' : 'no', e.access_emailed_at?.toISOString() ?? '']));
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', `attachment; filename="students-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(`\ufeff${csv}`);
+  }));
+  // A team member's check on Selar. Only the lead's label changes: no order, no enrolment, no purchase event.
+  router.post('/leads/:leadId/status', asyncHandler(async (req, res) => {
+    if (!/^\d{1,18}$/.test(req.params.leadId)) return res.status(404).render('error', { message: 'Lead not found.' });
+    const status = String(req.body.status ?? '');
+    if (!LEAD_STATUSES.includes(status)) return res.status(400).render('error', { message: 'Choose a valid status.' });
+    const lead = await setLeadStatus(pool, req.business.id, req.params.leadId, { status, note: req.body.note, userId: req.session.userId });
+    if (!lead) return res.status(404).render('error', { message: 'Lead not found.' });
+    await audit(pool, req, { action: 'lead.status', businessId: req.business.id, entityType: 'lead', entityId: String(lead.id), details: { status, product: lead.product_code, note: Boolean(String(req.body.note ?? '').trim()) } });
+    res.redirect(`${res.locals.base}/training?lead_saved=1#leads`);
+  }));
+  // Leads as a spreadsheet, this business only, with the same filters.
+  router.get('/leads.csv', asyncHandler(async (req, res) => {
+    const lf = leadFilters(req.query);
+    const rows = await listLeads(pool, req.business.id, { ...lf, limit: 50000 });
+    await audit(pool, req, { action: 'leads.exported', businessId: req.business.id, details: { rows: rows.length, ...lf } });
+    const csv = toCsv(['Captured (UTC)', 'Name', 'WhatsApp phone', 'Email', 'Course', 'Price', 'Currency', 'Status', 'Sent to Selar checkout (UTC)', 'Status checked (UTC)', 'Checked by', 'Note',
+      'Marketing consent', 'Test', 'UTM source', 'UTM medium', 'UTM campaign', 'UTM content', 'UTM term', 'From a Facebook ad', 'Referrer'],
+    rows.map((l) => [l.created_at.toISOString(), l.customer_name, l.phone, l.email, l.product_name, Number(l.price_minor) / 100, l.currency, LEAD_LABELS[l.status],
+      l.checkout_opened_at?.toISOString() ?? '', l.status_changed_at?.toISOString() ?? '', l.status_changed_by_email ?? '', l.status_note ?? '',
+      l.marketing_consent ? 'yes' : 'no', l.is_test ? 'yes' : 'no', l.utm_source ?? '', l.utm_medium ?? '', l.utm_campaign ?? '', l.utm_content ?? '', l.utm_term ?? '', l.from_facebook_ad ? 'yes' : 'no', l.referrer ?? '']));
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="leads-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(`\ufeff${csv}`);
   }));
   return router;

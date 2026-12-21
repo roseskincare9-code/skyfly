@@ -5,6 +5,7 @@ import { parseMajorToMinor } from '../lib/money.js';
 import { slugify } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { parseOptionsText, formatOptionsText } from '../lib/options.js';
+import { SELAR_URL_RE } from '../services/leads.js';
 
 // Currencies a product can be priced in. NULL in the database = the business's own currency.
 export const PRODUCT_CURRENCIES = ['NGN', 'GBP', 'USD', 'EUR'];
@@ -31,10 +32,13 @@ function readProduct(body) {
     confirmationMessage: String(body.confirmation_message ?? '').trim().slice(0, 1000) || null,
     accessInstructions: String(body.access_instructions ?? '').trim().slice(0, 2000) || null,
     accessUrl: String(body.access_url ?? '').trim() || null,
+    // The product's own Selar checkout: the Enrol button takes the customer's details, then opens it.
+    selarUrl: String(body.external_checkout_url ?? '').trim().replace(/\/+$/, '') || null,
   } : undefined;
   const errors = [];
   if (payment?.accessInstructions && /https?:\/\/paystack\.(shop|com)\/pay\//i.test(payment.accessInstructions)) errors.push('Access instructions are for the course access itself, not a payment link.');
   if (payment?.accessUrl && !(payment.accessUrl.length <= 300 && /^https:\/\/(t\.me|telegram\.me)\/[A-Za-z0-9_+/-]+$/.test(payment.accessUrl))) errors.push('The Telegram access link must be a Telegram invitation link, such as https://t.me/+AbCdEf123 or https://t.me/joinchat/AbCdEf123.');
+  if (payment?.selarUrl && !(payment.selarUrl.length <= 200 && SELAR_URL_RE.test(payment.selarUrl))) errors.push('The Selar checkout link must be your product\'s Selar address, such as https://selar.com/abc123.');
   if (imageUrl && !/^(https:\/\/[^\s"'<>]+|\/?[A-Za-z0-9._\/-]+)$/.test(imageUrl)) errors.push('The cover image must be an https:// address or a file path such as assets/cover.jpg.');
   if (rawUsd && usdPrice === null) errors.push('Enter a valid USD price, e.g. 19.99, or leave it empty.');
   if (!name) errors.push('Name is required.');
@@ -93,10 +97,10 @@ export function productRoutes({ pool }) {
     if (p.imageUrl !== undefined) await pool.query('UPDATE products SET image_url = $3 WHERE id = $1 AND business_id = $2', [req.params.productId, req.business.id, p.imageUrl]);
     if (p.payment && Number(req.business.id) === (await hubBusinessId(pool))) {
       await pool.query(
-        'UPDATE products SET paystack_enabled = $3, confirmation_message = $4, access_instructions = $5, access_url = $6, updated_at = now() WHERE id = $1 AND business_id = $2',
-        [req.params.productId, req.business.id, p.payment.paystackEnabled, p.payment.confirmationMessage, p.payment.accessInstructions, p.payment.accessUrl]);
+        'UPDATE products SET paystack_enabled = $3, confirmation_message = $4, access_instructions = $5, access_url = $6, external_checkout_url = $7, updated_at = now() WHERE id = $1 AND business_id = $2',
+        [req.params.productId, req.business.id, p.payment.paystackEnabled, p.payment.confirmationMessage, p.payment.accessInstructions, p.payment.accessUrl, p.payment.selarUrl]);
       await audit(pool, req, { action: 'product.payment_settings', businessId: req.business.id, entityType: 'product', entityId: req.params.productId,
-        details: { paystack: p.payment.paystackEnabled, confirmationMessage: Boolean(p.payment.confirmationMessage), accessInstructions: Boolean(p.payment.accessInstructions), accessUrl: Boolean(p.payment.accessUrl) } });
+        details: { paystack: p.payment.paystackEnabled, confirmationMessage: Boolean(p.payment.confirmationMessage), accessInstructions: Boolean(p.payment.accessInstructions), accessUrl: Boolean(p.payment.accessUrl), selarUrl: p.payment.selarUrl } });
     }
     await audit(pool, req, { action: 'product.updated', businessId: req.business.id, entityType: 'product', entityId: req.params.productId, details: { price: p.price, active: p.active } });
     res.redirect(`${res.locals.base}/products`);

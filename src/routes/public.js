@@ -15,6 +15,7 @@ import { browserConfig, markBrowserSeen } from '../services/pixels.js';
 import { confirmVerification } from '../services/orderNotifications.js';
 import { validateCheckoutInput, saveCheckout, resumeCheckout, linkOrder } from '../services/checkouts.js';
 import { TRANSFER_PAYMENT_LABELS } from '../lib/statuses.js';
+import { validateLeadInput, saveLead, LeadError } from '../services/leads.js';
 import { parseConfig as parseTransferConfig, requestConfirmation, confirmationText, TransferError } from '../services/bankTransfer.js';
 
 // Used when a business has no WhatsApp number in Settings.
@@ -245,6 +246,29 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
     }
   }));
 
+  // Lead before an external checkout (Selar): the customer's contact details are saved, then the browser is sent
+  // to the product's own Selar checkout (the address comes from Skyfly's product record, never the browser).
+  // No order is created, nobody is enrolled and no purchase is counted: Selar takes the payment.
+  api.post('/leads', perBusiness, fair('order', 'lead', (req) => bodySlug(req)), asyncHandler(async (req, res) => {
+    if (typeof req.body?.website === 'string' && req.body.website.trim() !== '') {
+      return res.status(400).json({ ok: false, error: 'VALIDATION', message: 'Your details could not be sent.' });
+    }
+    if (!req.headers.origin) return res.status(401).json({ ok: false, error: 'UNAUTHORIZED', message: 'Browser requests must come from a registered website.' });
+    try {
+      const input = validateLeadInput(req.body);
+      const lead = await saveLead(pool, input, { origin: req.headers.origin, config });
+      res.status(lead.repeated ? 200 : 201).json({
+        ok: true, saved: true, provider: 'selar', checkoutUrl: lead.checkoutUrl,
+        // The same ID for every pixel, so a repeat submission is not counted as a second lead.
+        leadEventId: `lead_${lead.id}`, value: Number(lead.product.price_minor) / 100, currency: lead.product.currency,
+        product: lead.product.code, test: lead.isTest,
+      });
+    } catch (err) {
+      if (err instanceof LeadError) return res.status(err.status).json({ ok: false, error: err.code, message: err.message, ...(err.fields ? { fields: err.fields } : {}) });
+      throw err;
+    }
+  }));
+
   // JSON errors for the API (malformed JSON, database down) so the form can show a retry message.
   api.use((err, req, res, next) => {
     const status = err.type === 'entity.parse.failed' || err.type === 'entity.too.large' ? 400 : 500;
@@ -255,6 +279,23 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
       message: 'We could not save your order. Please try again in a moment.',
     });
   });
+
+  // Search engines: public pages may be crawled (order and unsubscribe pages are private and also carry noindex).
+  // The sitemap lists the published training (digital) pages on this address; other pages are left as they are.
+  router.get('/robots.txt', (req, res) => {
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain').send(['User-agent: *', 'Allow: /', 'Disallow: /o/', 'Disallow: /u/', 'Disallow: /notify/', ...(config.publicBaseUrl ? [`Sitemap: ${config.publicBaseUrl}/sitemap.xml`] : []), ''].join('\n'));
+  });
+  router.get('/sitemap.xml', asyncHandler(async (req, res) => {
+    const base = config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
+    const { rows } = await pool.query(
+      `SELECT lp.slug, coalesce(v.created_at, lp.updated_at) AS changed FROM landing_pages lp LEFT JOIN page_versions v ON v.id = lp.published_version_id
+        WHERE lp.status = 'active' AND lp.published_version_id IS NOT NULL AND lp.digital AND lp.custom_domain IS NULL ORDER BY lp.slug`);
+    const xml = (v) => String(v).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${rows.map((r) =>
+      `  <url><loc>${xml(`${base}/p/${r.slug}/`)}</loc>${r.changed ? `<lastmod>${new Date(r.changed).toISOString().slice(0, 10)}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`);
+  }));
 
   // Public, read-only tracking settings for a page (pixel IDs are public anyway; no secrets).
   router.get('/api/public/pages/:slug/tracking', fair('read', 'tracking', (req) => req.params.slug), asyncHandler(async (req, res) => {
@@ -291,7 +332,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
         WHERE lp.slug = $1 AND lp.status = 'active'`, [slug]);
     if (!page) return null;
     const { rows } = await pool.query(
-      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options, p.paystack_enabled FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
+      `SELECT p.code, p.name, p.price_minor, p.usd_price_minor, p.description, p.compare_at_price_minor, p.options, p.paystack_enabled, p.external_checkout_url FROM products p JOIN landing_page_products lpp ON lpp.product_id = p.id
         WHERE lpp.landing_page_id = $1 AND p.active ORDER BY p.sort_order, p.id`, [page.id]);
     const number = page.whatsapp_number || (page.business_slug === 'larose-nigeria' ? DEFAULT_WHATSAPP : null);
     // Online payment: only gateways this business connected and enabled, and only products with a USD
@@ -321,7 +362,9 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
         ...(p.compare_at_price_minor && Number(p.compare_at_price_minor) > Number(p.price_minor) ? { compareAt: Number(p.compare_at_price_minor) / 100 } : {}),
         ...(p.options?.length ? { options: p.options.map((g) => ({ name: g.name, values: g.values.map((v) => ({ label: v.label, delta: v.delta_minor / 100 })) })) } : {}),
         // Digital products: the payment methods this product takes (Products screen), within what the page offers.
-        ...(page.digital ? { pay: { paystack: Boolean(paystack) && p.paystack_enabled !== false } } : {}),
+        // A product with a Selar checkout pays only there (contact details first, then Selar); never on Paystack.
+        ...(page.digital ? { pay: { paystack: Boolean(paystack) && p.paystack_enabled !== false && !p.external_checkout_url } } : {}),
+        ...(page.digital && p.external_checkout_url ? { checkout: { provider: 'selar', url: p.external_checkout_url } } : {}),
       })),
       // Delivery fee (0 = free), free from this subtotal when set. Skyfly charges it again when saving.
       // (A page priced in another currency than the business has no delivery fee: the fee is in the business's currency.)

@@ -15,6 +15,7 @@ import { deriveVersion } from '../hosting/connect.js';
 import { validateVersion, publishVersion } from '../hosting/validate.js';
 import { parseConfig as parseTransferConfig } from './bankTransfer.js';
 import { hubBusinessId } from './paystackOrders.js';
+import { SELAR_URL_RE } from './leads.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../landing-pages/install');
 const P = 'Packaged page:';
@@ -50,6 +51,7 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
   }
   const { rows: [existing] } = await pool.query('SELECT id, business_id, status, published_version_id FROM landing_pages WHERE slug = $1', [m.page.slug]);
   if (existing) {
+    if (Number(existing.business_id) === Number(b.id)) await applyPackagedCheckoutLinks(pool, m, b, log);
     // An update shipped with the page (manifest "update") is applied only to this business's own page, only while
     // the published version is still the packaged one (every text it changes is found exactly once), and once.
     if (m.update && Number(existing.business_id) === Number(b.id) && existing.published_version_id) {
@@ -141,9 +143,35 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
   await pool.query("INSERT INTO audit_log (business_id, user_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'page.published', 'landing_page', $3, $4)",
     [b.id, userId, String(pageId), JSON.stringify({ versionId: v2, packaged: true })]);
   if (m.update) await applyPackagedUpdate(pool, config, m, pageId, userId, log, dir);
+  await applyPackagedCheckoutLinks(pool, m, b, log);
   const url = config.pagesBaseUrl ? `${config.pagesBaseUrl}/${m.page.slug}/` : `${config.publicBaseUrl}/p/${m.page.slug}/`;
   log.log(`${P} "${m.page.slug}" installed and published in business #${b.id} "${b.name}" (page ${pageId}, original version ${v1}, connected version ${v2}, products ${Object.keys(ids).join(', ')}, ${upload.files.length} files): ${url}`);
   return { status: 'published', pageId, versions: [v1, v2], url };
+}
+
+// The owner's Selar checkout links shipped with a page (manifest "checkoutLinks": { id, links: { <product code>: url } }).
+// Each link is set once (recorded in the audit log), only on this business's product with that code, only while the
+// product has no Selar link and only at the price the manifest names: a link the owner later changes or removes in
+// Products is never put back.
+export async function applyPackagedCheckoutLinks(pool, m, b, log = console) {
+  const c = m.checkoutLinks;
+  if (!c?.id || !/^[a-z0-9-]{1,40}$/.test(c.id) || !c.links || typeof c.links !== 'object') return [];
+  const out = [];
+  for (const [code, link] of Object.entries(c.links)) {
+    const url = String(link?.url ?? '');
+    if (!SELAR_URL_RE.test(url) || !Number.isFinite(Number(link?.price))) { out.push({ code, status: 'invalid' }); continue; }
+    const { rows: [done] } = await pool.query(
+      "SELECT 1 FROM audit_log WHERE business_id = $1 AND action = 'product.packaged_checkout_link' AND details->>'id' = $2 AND details->>'code' = $3 LIMIT 1", [b.id, c.id, code]);
+    if (done) { out.push({ code, status: 'already_applied' }); continue; }
+    const { rows: [p] } = await pool.query(
+      `UPDATE products SET external_checkout_url = $3, updated_at = now()
+        WHERE business_id = $1 AND code = $2 AND external_checkout_url IS NULL AND price_minor = $4 RETURNING id`, [b.id, code, url, Math.round(Number(link.price) * 100)]);
+    await pool.query("INSERT INTO audit_log (business_id, action, entity_type, entity_id, details) VALUES ($1, 'product.packaged_checkout_link', 'product', $2, $3)",
+      [b.id, p ? String(p.id) : null, JSON.stringify({ id: c.id, code, url, set: Boolean(p) })]);
+    log.log(`${P} "${m.page.slug}" Selar checkout for product "${code}": ${p ? `set to ${url}` : 'NOT set (the product already has a link, has another price or does not exist); nothing changed'}.`);
+    out.push({ code, status: p ? 'set' : 'skipped' });
+  }
+  return out;
 }
 
 // Applies the manifest's "update" to the page's published version as a new version, then publishes it after the
@@ -152,7 +180,17 @@ export async function installPackagedPage(pool, config, dir, { log = console } =
 // listed earlier packaged versions). Skipped, with nothing changed, when it was already applied (its marker is in the
 // page) or when the owner has changed the page (their edits are never overwritten).
 export async function applyPackagedUpdate(pool, config, m, pageId, userId, log = console, dir = null) {
-  const u = m.update;
+  // "update" may be one update or a list, applied in order (each once: its marker is then in the page).
+  const list = Array.isArray(m.update) ? m.update : m.update ? [m.update] : [];
+  let last = { status: 'none' }; let applied = null;
+  for (const u of list) {
+    last = await applyOneUpdate(pool, config, m, u, pageId, userId, log, dir);
+    if (last.status === 'updated') applied = last;
+  }
+  return applied ?? last;
+}
+
+async function applyOneUpdate(pool, config, m, u, pageId, userId, log, dir) {
   const byEdits = Array.isArray(u?.edits) && u.edits.length > 0;
   const byFile = Array.isArray(u?.fromSha256) && u.fromSha256.length > 0 && typeof u.file === 'string' && /^[a-z0-9._-]+\.html$/i.test(u.file) && dir;
   if (!u?.id || !/^[a-z0-9-]{1,40}$/.test(u.id) || (!byEdits && !byFile)) return { status: 'none' };

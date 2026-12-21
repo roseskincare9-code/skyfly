@@ -103,6 +103,8 @@ before(async () => {
   larose = await one("SELECT id FROM businesses WHERE name = 'Larose Natural Skincare Nigeria'");
   await pool.query("INSERT INTO products (business_id, code, name, price_minor) VALUES ($1, 'glow', 'Glow set', 2350000)", [larose.id]);
   const out = await installPackagedPages(pool, { publicBaseUrl: 'http://skyfly.test', pagesBaseUrl: '' }, { log: quiet });
+  // These tests sell the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+  await pool.query('UPDATE products SET external_checkout_url = NULL');
   assert.equal(out.filter((r) => r.status === 'published').length, 3);
   await pool.query('UPDATE landing_pages SET test_mode = true WHERE business_id = $1', [hub]);
   clearOriginCache();

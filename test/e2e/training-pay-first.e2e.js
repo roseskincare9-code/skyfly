@@ -94,6 +94,8 @@ for (let i = 0; i < 100 && !hubId; i += 1) {
 }
 // Paystack test mode: the training pages in test mode (a test key takes test orders only).
 await pool.query('UPDATE landing_pages SET test_mode = true WHERE business_id = $1', [hubId]);
+// This run sells the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+await pool.query('UPDATE products SET external_checkout_url = NULL WHERE business_id = $1', [hubId]);
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const step = async (name, fn) => { try { await fn(); } catch (err) { console.log(`  ✗ ${name}`); throw err; } console.log(`  ✓ ${name}`); };

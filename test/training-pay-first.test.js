@@ -62,6 +62,8 @@ before(async () => {
   owner = await signUp(app, { name: 'Platform owner', email: 'laroseskincare3@gmail.com' });
   hub = (await ensureScaleForgeHub(pool, quiet)).businessId;
   const out = await installPackagedPages(pool, { publicBaseUrl: 'http://skyfly.test', pagesBaseUrl: '' }, { log: quiet });
+  // These tests sell the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+  await pool.query('UPDATE products SET external_checkout_url = NULL');
   assert.equal(out.filter((r) => r.status === 'published').length, 3);
   // Paystack test mode: the training pages in test mode (a test key pays test orders only).
   await pool.query('UPDATE landing_pages SET test_mode = true WHERE business_id = $1', [hub]);

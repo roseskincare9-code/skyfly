@@ -37,6 +37,8 @@ async function launch(paystackOrders) {
   await signUp(app, { name: 'Platform owner', email: 'laroseskincare3@gmail.com' });
   const hub = (await ensureScaleForgeHub(pool, quiet)).businessId;
   const out = await installPackagedPages(pool, { publicBaseUrl: 'http://skyfly.test', pagesBaseUrl: '' }, { log: quiet });
+  // These tests sell the courses through Skyfly's Paystack checkout: the packaged Selar links are taken off.
+  await pool.query('UPDATE products SET external_checkout_url = NULL');
   assert.equal(out.filter((r) => r.status === 'published').length, 3, JSON.stringify(out));
   clearOriginCache();
   return { pool, app, hub, close: async () => { app.close(); await pool.end(); } };

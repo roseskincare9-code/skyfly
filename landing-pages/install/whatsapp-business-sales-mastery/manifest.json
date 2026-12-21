@@ -26,12 +26,53 @@
   ],
   "pixels": [],
   "connect": [],
-  "update": {
-    "id": "launch-1",
-    "label": "Original colours and fonts; how the training is delivered, FAQ, price on the Enrol buttons",
-    "fromSha256": [
-      "3dfb9c531398cb977c6f352b58e595153dbe39ce161b758021ec382fc0515380"
-    ],
-    "file": "index.html"
+  "update": [
+    {
+      "id": "launch-1",
+      "label": "Original colours and fonts; how the training is delivered, FAQ, price on the Enrol buttons",
+      "fromSha256": [
+        "3dfb9c531398cb977c6f352b58e595153dbe39ce161b758021ec382fc0515380"
+      ],
+      "file": "index.html"
+    },
+    {
+      "id": "launch-2",
+      "label": "Selar checkout wording and search-engine details (title, description, course details)",
+      "edits": [
+        {
+          "find": "<title>WhatsApp Business &amp; Sales Mastery</title>\n<meta name=\"description\" content=\"WhatsApp Business &amp; Sales Mastery by Skill Forge: set up WhatsApp Business properly and turn chats into orders and repeat customers. ₦7,500.\">",
+          "replace": "<title>WhatsApp Business &amp; Sales Mastery | Online Course, ₦7,500 | Skill Forge</title>\n<meta name=\"description\" content=\"Set up WhatsApp Business properly and turn chats into orders and repeat customers. Practical online course by Skill Forge, ₦7,500. Enrol now.\">\n<meta name=\"robots\" content=\"index, follow\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"Skill Forge\">\n<meta property=\"og:title\" content=\"WhatsApp Business &amp; Sales Mastery | Online Course, ₦7,500 | Skill Forge\">\n<meta property=\"og:description\" content=\"Set up WhatsApp Business properly and turn chats into orders and repeat customers. Practical online course by Skill Forge, ₦7,500. Enrol now.\">\n<meta name=\"twitter:card\" content=\"summary\">\n<script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@type\": \"Course\", \"name\": \"WhatsApp Business & Sales Mastery\", \"description\": \"Practical online course on WhatsApp Business setup, catalogue, Status, sales conversations, follow-ups and after-sales.\", \"provider\": {\"@type\": \"Organization\", \"name\": \"Skill Forge\"}, \"inLanguage\": \"en\", \"offers\": {\"@type\": \"Offer\", \"category\": \"Paid\", \"price\": \"7500\", \"priceCurrency\": \"NGN\", \"availability\": \"https://schema.org/InStock\"}, \"hasCourseInstance\": {\"@type\": \"CourseInstance\", \"courseMode\": \"Online\"}}</script>"
+        },
+        {
+          "find": "<ol class=\"steps\"><li><b>1</b><h3>Enrol and pay securely</h3><p>Tap Enrol now and pay ₦7,500 on Paystack, in naira.</p></li><li><b>2</b><h3>Enrolled automatically</h3><p>As soon as Paystack confirms your payment, your place is confirmed.</p></li><li><b>3</b><h3>Join on Telegram</h3><p>Your confirmation page shows a Join your training button with your private invitation link.</p></li><li><b>4</b><h3>Access by email too</h3><p>The same access details are sent to your email address, so you can find them again.</p></li></ol>",
+          "replace": "<ol class=\"steps\"><li><b>1</b><h3>Enter your details</h3><p>Tap Enrol now and enter your name, WhatsApp phone number and email address.</p></li><li><b>2</b><h3>Pay securely on Selar</h3><p>You go straight to this course&#x27;s secure Selar checkout to pay ₦7,500.</p></li><li><b>3</b><h3>Get your access</h3><p>After payment, Selar, our payment partner, gives you your course access details.</p></li><li><b>4</b><h3>Join on Telegram</h3><p>Use your private invitation to join the course&#x27;s Telegram channel or group.</p></li></ol>"
+        },
+        {
+          "find": "<summary>How do I pay?</summary><p>Tap Enrol now, enter your name, email address and WhatsApp phone number, then pay ₦7,500 securely on Paystack, in naira. Paystack shows the payment options available to you.</p>",
+          "replace": "<summary>How do I pay?</summary><p>Tap Enrol now and enter your name, WhatsApp phone number and email address. You then go straight to the secure Selar checkout for this course to pay ₦7,500. Selar shows the payment options available to you; we never ask for your card details on this page.</p>"
+        },
+        {
+          "find": "<summary>When do I get access?</summary><p>As soon as Paystack confirms your payment. You are enrolled automatically, your confirmation page shows a Join your training button, and the same access details are emailed to you.</p>",
+          "replace": "<summary>When do I get access?</summary><p>After your payment is completed on Selar. Selar, our payment partner, gives you your course access details.</p>"
+        },
+        {
+          "find": "<p>On Telegram. After payment you receive a private invitation link to this course&#x27;s Telegram channel or group.</p>",
+          "replace": "<p>On Telegram. Your access details include a private invitation to this course&#x27;s Telegram channel or group.</p>"
+        },
+        {
+          "find": "<summary>What if I don&#x27;t receive the email?</summary><p>Check your spam or promotions folder. Your confirmation page always shows your access after payment, so keep its link and your order reference.</p>",
+          "replace": "<summary>What if I can&#x27;t find my access details?</summary><p>Check your email inbox, including spam or promotions, for your Selar purchase email. If you still cannot find your access, contact us with the name and email address you used to enrol.</p>"
+        }
+      ]
+    }
+  ],
+  "checkoutLinks": {
+    "id": "selar-1",
+    "links": {
+      "whatsapp-business-sales-mastery": {
+        "url": "https://selar.com/9e98f15u29",
+        "price": 7500
+      }
+    }
   }
 }

@@ -63,34 +63,79 @@
       "replace": ".sky-co{text-align:left;color:#0f1330;min-height:0}.sky-co .sky-btn{background:#ff5b2e;border-radius:999px;font-family:inherit}.sky-co .sky-opt.on{border-color:#1d2bd8;background:#eef0ff}.sky-co .sky-link{color:#1d2bd8}\nfooter{background:#0a0e3d;"
     }
   ],
-  "update": {
-    "id": "launch-1",
-    "label": "How the training is delivered, FAQ, price on the Enrol buttons",
-    "edits": [
-      {
-        "find": "</style>",
-        "replace": "\n/* how it works + FAQ (Skyfly update launch-1) */\n.how .steps{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:28px 0 0;padding:0;list-style:none}\n.how .steps li{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}\n.how .steps b{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--hot);color:#fff;font-weight:800;margin-bottom:12px}\n.how .steps h3{margin-bottom:6px}\n.how .steps p{margin:0;color:var(--soft);font-size:16px}\n.faq{background:var(--pale)}\n.faq .list{margin-top:28px;display:grid;gap:12px;max-width:860px}\n.faq details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 20px}\n.faq summary{cursor:pointer;list-style:none;padding:18px 34px 18px 0;font-weight:700;position:relative}\n.faq summary::-webkit-details-marker{display:none}\n.faq summary::after{content:\"+\";position:absolute;right:0;top:12px;font-size:26px;line-height:1;color:var(--hot);font-weight:800}\n.faq details[open] summary::after{content:\"\\2013\"}\n.faq details p{margin:0 0 18px;color:var(--soft)}\n</style>"
-      },
-      {
-        "find": "<a href=\"#included\">What you get</a></div>",
-        "replace": "<a href=\"#included\">What you get</a><a href=\"#faq\">FAQ</a></div>"
-      },
-      {
-        "find": "data-product=\"meta-ads-mastery\">Enrol now</a>",
-        "replace": "data-product=\"meta-ads-mastery\">Enrol now · ₦15,000</a>"
-      },
-      {
-        "find": "data-place=\"Enrol now\"",
-        "replace": "data-place=\"Enrol now · ₦15,000\""
-      },
-      {
-        "find": "<section class=\"offer band\" id=\"enrol\">",
-        "replace": "<section class=\"how band\" id=\"how\">\n  <div class=\"wrap\">\n    <div class=\"head\"><h2>How the training is delivered</h2><p>What happens after you tap Enrol now.</p></div>\n    <ol class=\"steps\"><li><b>1</b><h3>Enrol and pay securely</h3><p>Tap Enrol now and pay ₦15,000 on Paystack, in naira.</p></li><li><b>2</b><h3>Enrolled automatically</h3><p>As soon as Paystack confirms your payment, your place is confirmed.</p></li><li><b>3</b><h3>Join on Telegram</h3><p>Your confirmation page shows a Join your training button with your private invitation link.</p></li><li><b>4</b><h3>Access by email too</h3><p>The same access details are sent to your email address, so you can find them again.</p></li></ol>\n  </div>\n</section>\n\n<section class=\"faq band\" id=\"faq\">\n  <div class=\"wrap\">\n    <div class=\"head\"><h2>Frequently asked questions</h2></div>\n    <div class=\"list\"><details><summary>How do I pay?</summary><p>Tap Enrol now, enter your name, email address and WhatsApp phone number, then pay ₦15,000 securely on Paystack, in naira. Paystack shows the payment options available to you.</p></details><details><summary>When do I get access?</summary><p>As soon as Paystack confirms your payment. You are enrolled automatically, your confirmation page shows a Join your training button, and the same access details are emailed to you.</p></details><details><summary>How is the training delivered?</summary><p>On Telegram. After payment you receive a private invitation link to this course&#x27;s Telegram channel or group.</p></details><details><summary>What if I don&#x27;t receive the email?</summary><p>Check your spam or promotions folder. Your confirmation page always shows your access after payment, so keep its link and your order reference.</p></details><details><summary>Do I need experience?</summary><p>No previous professional experience is required.</p></details><details><summary>What do I need for this course?</summary><p>A smartphone or computer with internet access, and the Telegram app to join the training. Running real adverts on Facebook and Instagram needs an advertising budget, separate from the course fee.</p></details><details><summary>Are advertising results guaranteed?</summary><p>No. Advertising results are not guaranteed. Performance depends on the product, offer, audience, creative, website or sales process, market conditions and campaign management.</p></details><details><summary>Can I share my access link?</summary><p>No. Your access link is private to you; please do not share it.</p></details></div>\n  </div>\n</section>\n\n<section class=\"offer band\" id=\"enrol\">"
-      },
-      {
-        "find": "<span class=\"month\">December enrolment</span>",
-        "replace": "<span class=\"month\">Enrolment open</span>"
+  "update": [
+    {
+      "id": "launch-1",
+      "label": "How the training is delivered, FAQ, price on the Enrol buttons",
+      "edits": [
+        {
+          "find": "</style>",
+          "replace": "\n/* how it works + FAQ (Skyfly update launch-1) */\n.how .steps{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:28px 0 0;padding:0;list-style:none}\n.how .steps li{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}\n.how .steps b{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--hot);color:#fff;font-weight:800;margin-bottom:12px}\n.how .steps h3{margin-bottom:6px}\n.how .steps p{margin:0;color:var(--soft);font-size:16px}\n.faq{background:var(--pale)}\n.faq .list{margin-top:28px;display:grid;gap:12px;max-width:860px}\n.faq details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 20px}\n.faq summary{cursor:pointer;list-style:none;padding:18px 34px 18px 0;font-weight:700;position:relative}\n.faq summary::-webkit-details-marker{display:none}\n.faq summary::after{content:\"+\";position:absolute;right:0;top:12px;font-size:26px;line-height:1;color:var(--hot);font-weight:800}\n.faq details[open] summary::after{content:\"\\2013\"}\n.faq details p{margin:0 0 18px;color:var(--soft)}\n</style>"
+        },
+        {
+          "find": "<a href=\"#included\">What you get</a></div>",
+          "replace": "<a href=\"#included\">What you get</a><a href=\"#faq\">FAQ</a></div>"
+        },
+        {
+          "find": "data-product=\"meta-ads-mastery\">Enrol now</a>",
+          "replace": "data-product=\"meta-ads-mastery\">Enrol now · ₦15,000</a>"
+        },
+        {
+          "find": "data-place=\"Enrol now\"",
+          "replace": "data-place=\"Enrol now · ₦15,000\""
+        },
+        {
+          "find": "<section class=\"offer band\" id=\"enrol\">",
+          "replace": "<section class=\"how band\" id=\"how\">\n  <div class=\"wrap\">\n    <div class=\"head\"><h2>How the training is delivered</h2><p>What happens after you tap Enrol now.</p></div>\n    <ol class=\"steps\"><li><b>1</b><h3>Enrol and pay securely</h3><p>Tap Enrol now and pay ₦15,000 on Paystack, in naira.</p></li><li><b>2</b><h3>Enrolled automatically</h3><p>As soon as Paystack confirms your payment, your place is confirmed.</p></li><li><b>3</b><h3>Join on Telegram</h3><p>Your confirmation page shows a Join your training button with your private invitation link.</p></li><li><b>4</b><h3>Access by email too</h3><p>The same access details are sent to your email address, so you can find them again.</p></li></ol>\n  </div>\n</section>\n\n<section class=\"faq band\" id=\"faq\">\n  <div class=\"wrap\">\n    <div class=\"head\"><h2>Frequently asked questions</h2></div>\n    <div class=\"list\"><details><summary>How do I pay?</summary><p>Tap Enrol now, enter your name, email address and WhatsApp phone number, then pay ₦15,000 securely on Paystack, in naira. Paystack shows the payment options available to you.</p></details><details><summary>When do I get access?</summary><p>As soon as Paystack confirms your payment. You are enrolled automatically, your confirmation page shows a Join your training button, and the same access details are emailed to you.</p></details><details><summary>How is the training delivered?</summary><p>On Telegram. After payment you receive a private invitation link to this course&#x27;s Telegram channel or group.</p></details><details><summary>What if I don&#x27;t receive the email?</summary><p>Check your spam or promotions folder. Your confirmation page always shows your access after payment, so keep its link and your order reference.</p></details><details><summary>Do I need experience?</summary><p>No previous professional experience is required.</p></details><details><summary>What do I need for this course?</summary><p>A smartphone or computer with internet access, and the Telegram app to join the training. Running real adverts on Facebook and Instagram needs an advertising budget, separate from the course fee.</p></details><details><summary>Are advertising results guaranteed?</summary><p>No. Advertising results are not guaranteed. Performance depends on the product, offer, audience, creative, website or sales process, market conditions and campaign management.</p></details><details><summary>Can I share my access link?</summary><p>No. Your access link is private to you; please do not share it.</p></details></div>\n  </div>\n</section>\n\n<section class=\"offer band\" id=\"enrol\">"
+        },
+        {
+          "find": "<span class=\"month\">December enrolment</span>",
+          "replace": "<span class=\"month\">Enrolment open</span>"
+        }
+      ]
+    },
+    {
+      "id": "launch-2",
+      "label": "Selar checkout wording and search-engine details (title, description, course details)",
+      "edits": [
+        {
+          "find": "<title>Meta Ads Mastery Academy</title>",
+          "replace": "<title>Facebook &amp; Instagram Ads Course: Meta Ads Mastery Academy | ₦15,000 | Skill Forge</title>\n<meta name=\"description\" content=\"Learn Facebook and Instagram advertising with Meta Ads Manager, from setup to analysis and optimisation. Online course by Skill Forge, ₦15,000. Enrol now.\">\n<meta name=\"robots\" content=\"index, follow\">\n<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"Skill Forge\">\n<meta property=\"og:title\" content=\"Facebook &amp; Instagram Ads Course: Meta Ads Mastery Academy | ₦15,000 | Skill Forge\">\n<meta property=\"og:description\" content=\"Learn Facebook and Instagram advertising with Meta Ads Manager, from setup to analysis and optimisation. Online course by Skill Forge, ₦15,000. Enrol now.\">\n<meta name=\"twitter:card\" content=\"summary\">\n<script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@type\": \"Course\", \"name\": \"Facebook & Instagram Ads Mastery (Meta Ads Mastery Academy)\", \"description\": \"Practical online course on Facebook and Instagram advertising with Meta Ads Manager, from setup to analysis and optimisation.\", \"provider\": {\"@type\": \"Organization\", \"name\": \"Skill Forge\"}, \"inLanguage\": \"en\", \"offers\": {\"@type\": \"Offer\", \"category\": \"Paid\", \"price\": \"15000\", \"priceCurrency\": \"NGN\", \"availability\": \"https://schema.org/InStock\"}, \"hasCourseInstance\": {\"@type\": \"CourseInstance\", \"courseMode\": \"Online\"}}</script>"
+        },
+        {
+          "find": "<ol class=\"steps\"><li><b>1</b><h3>Enrol and pay securely</h3><p>Tap Enrol now and pay ₦15,000 on Paystack, in naira.</p></li><li><b>2</b><h3>Enrolled automatically</h3><p>As soon as Paystack confirms your payment, your place is confirmed.</p></li><li><b>3</b><h3>Join on Telegram</h3><p>Your confirmation page shows a Join your training button with your private invitation link.</p></li><li><b>4</b><h3>Access by email too</h3><p>The same access details are sent to your email address, so you can find them again.</p></li></ol>",
+          "replace": "<ol class=\"steps\"><li><b>1</b><h3>Enter your details</h3><p>Tap Enrol now and enter your name, WhatsApp phone number and email address.</p></li><li><b>2</b><h3>Pay securely on Selar</h3><p>You go straight to this course&#x27;s secure Selar checkout to pay ₦15,000.</p></li><li><b>3</b><h3>Get your access</h3><p>After payment, Selar, our payment partner, gives you your course access details.</p></li><li><b>4</b><h3>Join on Telegram</h3><p>Use your private invitation to join the course&#x27;s Telegram channel or group.</p></li></ol>"
+        },
+        {
+          "find": "<summary>How do I pay?</summary><p>Tap Enrol now, enter your name, email address and WhatsApp phone number, then pay ₦15,000 securely on Paystack, in naira. Paystack shows the payment options available to you.</p>",
+          "replace": "<summary>How do I pay?</summary><p>Tap Enrol now and enter your name, WhatsApp phone number and email address. You then go straight to the secure Selar checkout for this course to pay ₦15,000. Selar shows the payment options available to you; we never ask for your card details on this page.</p>"
+        },
+        {
+          "find": "<summary>When do I get access?</summary><p>As soon as Paystack confirms your payment. You are enrolled automatically, your confirmation page shows a Join your training button, and the same access details are emailed to you.</p>",
+          "replace": "<summary>When do I get access?</summary><p>After your payment is completed on Selar. Selar, our payment partner, gives you your course access details.</p>"
+        },
+        {
+          "find": "<p>On Telegram. After payment you receive a private invitation link to this course&#x27;s Telegram channel or group.</p>",
+          "replace": "<p>On Telegram. Your access details include a private invitation to this course&#x27;s Telegram channel or group.</p>"
+        },
+        {
+          "find": "<summary>What if I don&#x27;t receive the email?</summary><p>Check your spam or promotions folder. Your confirmation page always shows your access after payment, so keep its link and your order reference.</p>",
+          "replace": "<summary>What if I can&#x27;t find my access details?</summary><p>Check your email inbox, including spam or promotions, for your Selar purchase email. If you still cannot find your access, contact us with the name and email address you used to enrol.</p>"
+        },
+        {
+          "find": "  // Enrolment: Skyfly's checkout (#checkout) saves the order, then Paystack takes the payment.\n",
+          "replace": "  // Enrolment: Skyfly's form (#checkout) saves the customer's details, then Selar takes the payment.\n"
+        }
+      ]
+    }
+  ],
+  "checkoutLinks": {
+    "id": "selar-1",
+    "links": {
+      "meta-ads-mastery": {
+        "url": "https://selar.com/8wb4t1h7av",
+        "price": 15000
       }
-    ]
+    }
   }
 }
