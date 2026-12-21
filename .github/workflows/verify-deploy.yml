@@ -1,4 +1,4 @@
-# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Read-only: Render deploys of the web service; public course pages.
+# DIAGNOSTIC BRANCH ONLY (claude/access-diag-2, never merged). Read-only: Render request-log counts for the course pages (no IPs).
 name: Verify deployment
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       - name: Skyfly web service deploys (read-only) and public course pages
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-        run: node scripts/diag/diag-deploys.mjs
+        run: node scripts/diag/diag-pagelogs.mjs
       - name: Screenshots
         if: always()
         uses: actions/upload-artifact@v4
