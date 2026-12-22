@@ -8,7 +8,7 @@
 // "Payment confirmation requested", never paid, and pressing again creates nothing new. Package 2 goes to the exact
 // Selar link (stopped before Selar); nothing ever goes to Stripe. Finally the owner reviews in the dashboard: one order marked Payment failed (not
 // paid), one Payment verified after ticking "the money has arrived" (the customer's page shows Payment verified and,
-// only now, the WhatsApp contact "Click here to speak with our representative."); and a Selar order marked Paid by the
+// only now, the WhatsApp contact "CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE"); and a Selar order marked Paid by the
 // owner shows the same contact on its order page (before that: none).
 //   node --env-file=.env.test test/e2e/bank-transfer.e2e.js        Screenshots: test/e2e/screenshots/bank-transfer/
 import { spawn } from 'node:child_process';
@@ -285,9 +285,10 @@ try {
     const box = p.locator('[data-paid-contact]');
     assert.ok(await box.isVisible(), 'post-payment contact section visible');
     assert.ok(await p.locator('[data-whatsapp-icon]').isVisible(), 'WhatsApp icon visible');
-    assert.match(await p.textContent('[data-paid-message]'), new RegExp(`Your payment for order ${ref} has been verified`));
+    assert.equal((await p.textContent('[data-paid-message]')).trim(), 'Payment confirmed! Thank you for choosing Larose Afrika. Our customer support representative is ready to assist you.');
+    assert.ok((await p.textContent('[data-paid-contact]')).includes(ref), 'names the order');
     const link = p.locator('#paid-whatsapp');
-    assert.equal((await link.innerText()).trim(), 'Click here to speak with our representative.');
+    assert.equal((await link.innerText()).trim(), 'CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE');
     assert.equal(await p.locator('a[href*="wa.me"]').count(), 1, 'exactly one WhatsApp link (no duplicate)');
     const u = new URL(await link.getAttribute('href'));
     assert.equal(`${u.origin}${u.pathname}`, 'https://wa.me/447594801289', 'the Larose UK business number');

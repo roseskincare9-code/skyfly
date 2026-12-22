@@ -13,7 +13,7 @@ Status: built, tested locally and in CI on the PR; **awaiting the owner's approv
   - the two former WhatsApp buttons now scroll to the packages, in the page's existing gold button style.
 - **Unchanged:** £75 and £120 packages, Selar links (byte-for-byte), the bank transfer option and settings, the form, order references, countdown, pixel and SEO.
 - **New page setting `contactAfterPayment` (in the page's bank transfer settings; only the Larose UK page has it):**
-  - the customer's private order page (`/o/<ref>?t=…`) shows the WhatsApp contact (icon, message, "Click here to speak with our representative.", UK number 447594801289) **only when the order's payment status is Paid**;
+  - the customer's private order page (`/o/<ref>?t=…`) shows the WhatsApp contact (icon, message, "CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE", UK number 447594801289) **only when the order's payment status is Paid**;
   - nothing before payment: not on unpaid, "I HAVE PAID", Payment failed or refunded orders, and the order API returns no WhatsApp link;
   - "I HAVE PAID" now returns to the order page instead of opening WhatsApp;
   - pages without the setting behave exactly as before.

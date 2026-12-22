@@ -1,4 +1,4 @@
-// Larose UK page: NO WhatsApp on the sales page; the WhatsApp contact ("Click here to speak with our representative.")
+// Larose UK page: NO WhatsApp on the sales page; the WhatsApp contact ("CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE")
 // appears ONLY on the customer's private order page once the payment is verified (Paid) by the business. Covers the
 // shipped page update (only WhatsApp items change; prices, packages, Selar links, bank transfer and form unchanged),
 // the Selar journey (saved order → verified by the business → contact shown), the bank transfer journey (I HAVE PAID →
@@ -24,7 +24,8 @@ const installed = applyConnect(readFileSync(path.join(SRC, 'index.html'), 'utf8'
 // The page as it is live today: installed, then the bank transfer and Selar updates (both applied in production).
 const liveToday = m.updates.filter((u) => u !== waUpdate).reduce((h, u) => applyConnect(h, u.edits), installed);
 const after1 = applyConnect(liveToday, waUpdate.edits);
-const PHRASE = 'Click here to speak with our representative.';
+const PHRASE = 'CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE';
+const PAID_MSG = 'Payment confirmed! Thank you for choosing Larose Afrika. Our customer support representative is ready to assist you.';
 // Any WhatsApp contact: a wa.me / api.whatsapp.com link, the page's WhatsApp icon, the floating button or the number.
 const WA_CONTACT = /wa\.me|api\.whatsapp\.com|#waico|class="wafbtn|class="wa-sbtn|class="waf"|447594801289|\+44 7594 801289/;
 let larose; let base; const agents = {};
@@ -145,6 +146,7 @@ test('A. Selar: saved order → order page without WhatsApp (a return from the c
   assert.match(page.text, /data-paid-contact/);
   assert.match(page.text, /data-whatsapp-icon/);
   assert.equal(page.text.split(PHRASE).length, 2, 'the exact link text, once');
+  assert.ok(page.text.includes(`data-paid-message>${PAID_MSG}<`), 'the exact confirmation message');
   const links = waLinks(page.text);
   assert.equal(links.length, 1, 'exactly one WhatsApp link (no duplicate)');
   const wa = new URL(links[0].replace(/&amp;/g, '&'));
@@ -200,6 +202,7 @@ test('B. Bank transfer: details shown without WhatsApp → I HAVE PAID keeps it 
   assert.match(page.text, /data-paid-contact/);
   assert.match(page.text, /data-whatsapp-icon/);
   assert.equal(page.text.split(PHRASE).length, 2);
+  assert.ok(page.text.includes(`data-paid-message>${PAID_MSG}<`));
   const links = waLinks(page.text);
   assert.equal(links.length, 1, 'exactly one WhatsApp link (no duplicate)');
   const wa = new URL(links[0].replace(/&amp;/g, '&'));
