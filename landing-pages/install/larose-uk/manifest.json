@@ -195,6 +195,117 @@
           "replace": "  // Online payment: the exact Selar payment link, used as given (nothing is added to it).\n  const url=PAY[pr];\n"
         }
       ]
+    },
+    {
+      "id": "2026-12-22-whatsapp-after-payment",
+      "label": "WhatsApp contact only after verified payment",
+      "about": "Removes every WhatsApp icon, button and link from the UK sales page (floating button, the two WhatsApp call-to-action buttons, the footer link, and the WhatsApp icon on the 'Go to Secure Payment' button). The two call-to-action buttons now take the customer to the packages instead, in the page's existing gold button style. Customers choose a package and pay first; the WhatsApp contact ('Click here to speak with our representative.') appears only on the customer's private order page once the payment is verified (Paid) by the business. 'I HAVE PAID' on a bank transfer no longer opens WhatsApp. Bank transfer settings are unchanged except contactAfterPayment. Prices, packages, Selar links, the bank transfer option and the order form are unchanged.",
+      "bankTransfer": {
+        "currency": "GBP",
+        "products": [
+          "uk-package-1"
+        ],
+        "details": [
+          {
+            "label": "Bank",
+            "value": "Citibank"
+          },
+          {
+            "label": "Beneficiary",
+            "value": "LAROSE SKINCARE LLC"
+          },
+          {
+            "label": "Transfer type",
+            "value": "Local transfer"
+          },
+          {
+            "label": "Sort code",
+            "value": "18-50-08"
+          },
+          {
+            "label": "Account number",
+            "value": "57227272"
+          },
+          {
+            "label": "IBAN",
+            "value": "GB88CITI18500857227272"
+          },
+          {
+            "label": "BIC/SWIFT",
+            "value": "CITIGB2L"
+          },
+          {
+            "label": "Bank address",
+            "value": "Canada Square, Canary Wharf, London, E14 5LB, United Kingdom"
+          }
+        ],
+        "methods": [
+          {
+            "name": "GBP local bank transfer",
+            "status": "available",
+            "note": "From a UK bank account in GBP, using the sort code and account number."
+          },
+          {
+            "name": "International bank transfer",
+            "status": "unconfirmed",
+            "note": "Not confirmed for this account yet. Please message us on WhatsApp before sending money from outside the UK."
+          },
+          {
+            "name": "International money transfer",
+            "status": "unconfirmed",
+            "note": "Not confirmed for this account yet. Please message us on WhatsApp before using a money transfer service."
+          }
+        ],
+        "offers": {
+          "uk-package-1": {
+            "title": "1KG Halfcast Super Fort Herbal Soap",
+            "price": "£75",
+            "gift": "ONE Glow Oil"
+          }
+        },
+        "whatsapp": "447594801289",
+        "brand": "Larose Skincare",
+        "note": "Please send the exact amount in GBP and use your order number as the payment reference. Your order stays AWAITING PAYMENT until we confirm the money has arrived.",
+        "contactAfterPayment": true
+      },
+      "edits": [
+        {
+          "find": "<div class=\"waf\">\n  <div class=\"wabub\" id=\"wabub\">Order on <span>WhatsApp</span>! 👋</div>\n  <a class=\"wafbtn\" href=\"https://wa.me/447594801289?text=Hi%20Larose!%20I%20want%20to%20order!\" target=\"_blank\"><svg viewBox=\"0 0 24 24\"><use href=\"#waico\"/></svg></a>\n</div>\n",
+          "replace": ""
+        },
+        {
+          "find": "<a class=\"wa-sbtn\" href=\"https://wa.me/447594801289?text=Hi%20Larose!%20I%20want%20to%20fix%20my%20skin!\" target=\"_blank\"><svg viewBox=\"0 0 24 24\"><use href=\"#waico\"/></svg>Chat With Us on WhatsApp</a>",
+          "replace": "<a class=\"btng\" href=\"#packages\" style=\"text-decoration:none;font-size:14px;padding:16px 40px;\" onclick=\"smoothTo('packages',event)\">👉 Choose My Package</a>"
+        },
+        {
+          "find": "<a class=\"wa-sbtn\" href=\"https://wa.me/447594801289?text=Hi%20Larose!%20I%20want%20to%20order!\" target=\"_blank\"><svg viewBox=\"0 0 24 24\"><use href=\"#waico\"/></svg>Yes! I Want This — WhatsApp Me</a>",
+          "replace": "<a class=\"btng\" href=\"#packages\" style=\"text-decoration:none;font-size:14px;padding:16px 40px;\" onclick=\"smoothTo('packages',event)\">👉 Yes! I Want This — Choose My Package</a>"
+        },
+        {
+          "find": " Then chat with us on WhatsApp to confirm.</p>",
+          "replace": " Once your payment is confirmed, you can speak with our representative.</p>"
+        },
+        {
+          "find": "\n  <p style=\"margin-top:12px\">Questions? <a href=\"https://wa.me/447594801289\" style=\"color:var(--gold)\">WhatsApp: +44 7594 801289</a></p>",
+          "replace": ""
+        },
+        {
+          "find": "<svg style=\"width:22px;height:22px;fill:#fff\" viewBox=\"0 0 24 24\"><use href=\"#waico\"/></svg>\n        Go to Secure Payment",
+          "replace": "🔒 Go to Secure Payment"
+        },
+        {
+          "find": "const WA=\"447594801289\";\n",
+          "replace": ""
+        },
+        {
+          "find": "setTimeout(()=>{const b=document.getElementById('wabub');if(b)b.style.opacity='0';},7000);\n",
+          "replace": ""
+        },
+        {
+          "find": "    if(byTransfer){\n      // Skyfly could not be reached: the order is in the Google Sheet; the customer gets the bank details on WhatsApp.\n      const wf=document.getElementById('waFinal');\n      wf.href='https://wa.me/'+WA+'?text='+encodeURIComponent('Hi Larose! I ordered '+pr+' on your UK page. Name: '+fn+'. Please send me the bank transfer details. Thank you!');\n      wf.setAttribute('target','_blank');wf.lastChild.textContent=' Get Payment Details on WhatsApp';\n      document.querySelector('#sb2 p').innerHTML='We have your details. Tap below and we will send you the <strong>bank transfer details</strong> on WhatsApp.';\n      document.getElementById('formContent').style.display='none';\n      document.getElementById('sb2').style.display='block';\n      skyBusy=false;\n      return;\n    }\n",
+          "replace": "    if(byTransfer){\n      // Skyfly could not be reached: the details are in the Google Sheet. No WhatsApp before payment: the customer\n      // tries again shortly (same order, same key) or pays online instead.\n      skyBusy=false;btn.disabled=false;btn.textContent=label;\n      alert('Sorry, we could not open the bank transfer details just now. Please try again in a few minutes, or choose Online Card & Digital Wallet Payment.');\n      return;\n    }\n"
+        }
+      ]
     }
   ]
 }

@@ -1,12 +1,15 @@
 // Browser test (local Skyfly, Chromium) of the Larose UK page's £75 bank transfer checkout on a phone and on a
 // desktop, through the real start-up path: Skyfly installs the shipped page into business #2 "larose-nigeria" and
 // applies the shipped one-time updates (UK bank transfer as an EXTRA option for Package 1; online payment moved from
-// Stripe to Selar). Then, per device: Package 1 with the default choice (online payment) → the exact Selar link; Package 1 with "UK bank transfer" chosen → the payment page
+// Stripe to Selar; WhatsApp only after a verified payment). Then, per device: the sales page has NO WhatsApp icon,
+// button or link; Package 1 with the default choice (online payment) → the exact Selar link; Package 1 with "UK bank transfer" chosen → the payment page
 // (order number, product, £75, exact bank details and payment reference with Copy buttons that really copy, nothing to
-// type) → "I HAVE PAID — CONFIRM MY ORDER" → WhatsApp (stopped before leaving) with the order's details; the order is
+// type) → "I HAVE PAID — CONFIRM MY ORDER" → back to the order page (NO WhatsApp: not verified); the order is
 // "Payment confirmation requested", never paid, and pressing again creates nothing new. Package 2 goes to the exact
 // Selar link (stopped before Selar); nothing ever goes to Stripe. Finally the owner reviews in the dashboard: one order marked Payment failed (not
-// paid), one Payment verified after ticking "the money has arrived" (the customer's page shows Payment verified).
+// paid), one Payment verified after ticking "the money has arrived" (the customer's page shows Payment verified and,
+// only now, the WhatsApp contact "Click here to speak with our representative."); and a Selar order marked Paid by the
+// owner shows the same contact on its order page (before that: none).
 //   node --env-file=.env.test test/e2e/bank-transfer.e2e.js        Screenshots: test/e2e/screenshots/bank-transfer/
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -86,6 +89,27 @@ async function device(name, options) {
     await p.selectOption('#pr', pkg);
   };
 
+  await step(`${name}: the sales page has NO WhatsApp icon, button or link (floating, buttons, footer); the two buttons lead to the packages`, async () => {
+    await p.goto(`${SKYFLY}/p/larose-uk/`, { waitUntil: 'load' });
+    await sleep(800);
+    await p.screenshot({ path: path.join(shots, `${name.toLowerCase()}-00-sales-page-top.png`) });
+    const html = await p.content();
+    assert.doesNotMatch(html, /wa\.me|api\.whatsapp\.com|#waico|447594801289|\+44 7594 801289/);
+    assert.equal(await p.locator('a[href*="whatsapp" i], a[href*="wa.me"], .waf, .wafbtn, .wa-sbtn, use[href="#waico"]').count(), 0);
+    assert.equal(await p.locator('a:has-text("WhatsApp"), button:has-text("WhatsApp")').count(), 0, 'no link or button mentions WhatsApp');
+    const ctas = p.locator('a.btng[href="#packages"]:has-text("Choose My Package")'); // the two former WhatsApp buttons
+    assert.equal(await ctas.count(), 2);
+    await ctas.first().scrollIntoViewIfNeeded();
+    await sleep(800);
+    await ctas.first().screenshot({ path: path.join(shots, `${name.toLowerCase()}-01-cta-to-packages.png`) });
+    await ctas.first().click();
+    await sleep(1500);
+    const top = await p.evaluate(() => document.getElementById('packages').getBoundingClientRect().top);
+    assert.ok(Math.abs(top) < 200, `scrolled to the packages (top ${Math.round(top)})`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scrolling');
+    await p.screenshot({ path: path.join(shots, `${name.toLowerCase()}-02-sales-page-full.png`), fullPage: true });
+  });
+
   await step(`${name}: Package 1 (£75) shows the payment choice with "Online Card & Digital Wallet Payment – Secure Selar Checkout" selected; Package 2 shows no choice`, async () => {
     await fill(P2);
     assert.equal(await p.isVisible('#payChoice'), false, 'no choice for Package 2');
@@ -119,6 +143,8 @@ async function device(name, options) {
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, n + 1, 'one order saved');
     const o = await lastOrder();
     assert.deepEqual([o.payment_method, o.payment_status, Number(o.total_minor), o.currency], ['cod', 'unpaid', 7500, 'GBP']);
+    assert.equal(wa.length, 0, 'no WhatsApp on the way to Selar');
+    placed[`${name}Selar`] = { ref: o.reference };
     selar.length = 0;
     return o.reference;
   });
@@ -170,33 +196,25 @@ async function device(name, options) {
     }
   });
 
-  await step(`${name}: "I HAVE PAID — CONFIRM MY ORDER" opens WhatsApp (UK number) with the order details; the order is "Payment confirmation requested", NOT paid`, async () => {
+  await step(`${name}: "I HAVE PAID — CONFIRM MY ORDER" returns to the order page with NO WhatsApp; the order is "Payment confirmation requested", NOT paid`, async () => {
     const { rows: [{ n: ordersBefore }] } = await pool.query('SELECT count(*)::int AS n FROM orders');
-    await p.click('#confirm-btn');
-    for (let i = 0; i < 50 && !wa.length; i += 1) await sleep(200);
-    await sleep(1500); // let the (stopped) WhatsApp navigation settle before going back
-    assert.equal(wa.length, 1, 'WhatsApp opened once');
-    const u = new URL(wa[0]);
-    assert.equal(`${u.origin}${u.pathname}`, 'https://wa.me/447594801289');
-    const text = u.searchParams.get('text');
-    for (const line of ['Hello Larose Skincare. I have completed my payment and would like you to confirm my order.', `Order number: ${placed[name].ref}`,
-      `Name: TEST ORDER ${name} Customer`, 'Product: UK Package 1 – The Starter Glow (1kg Soap + Free Glow Oil)', 'Amount: £75', 'Please confirm receipt of my payment. Thank you.']) assert.ok(text.includes(line), line);
+    await Promise.all([p.waitForURL(/\/o\/[A-Z]+-[A-Z0-9]+\?t=/, { timeout: 20000 }), p.click('#confirm-btn')]);
+    await sleep(1500);
+    assert.equal(wa.length, 0, 'WhatsApp NOT opened (payment not verified)');
+    assert.ok(p.url().startsWith(placed[name].url), 'back on the private order page');
     const { rows: [o] } = await pool.query('SELECT payment_status, payment_confirmation_requested_at AS at, payment_confirmation_requests AS n FROM orders WHERE reference = $1', [placed[name].ref]);
     assert.deepEqual([o.payment_status, o.n, Boolean(o.at)], ['pending', 1, true]);
-    // Back on the payment page: the new status; pressing again creates no new order.
-    await p.goto(placed[name].url, { waitUntil: 'load' });
     assert.equal((await p.textContent('[data-status]')).trim(), 'Payment confirmation requested');
     assert.ok(await p.locator('[data-requested]').isVisible());
+    assert.doesNotMatch(await p.content(), /wa\.me|whatsapp|data-paid-contact/i, 'no WhatsApp on the page');
     await p.screenshot({ path: path.join(shots, `${name.toLowerCase()}-2-confirmation-requested.png`), fullPage: true });
-    wa.length = 0;
-    await p.click('#confirm-btn');
-    for (let i = 0; i < 50 && !wa.length; i += 1) await sleep(200);
-    await sleep(1500);
-    assert.equal(wa.length, 1);
+    // Pressing again: counted on the same order, still no WhatsApp, no new order.
+    await Promise.all([p.waitForURL(/\/o\//, { timeout: 20000 }), p.click('#confirm-btn')]);
+    await sleep(1000);
+    assert.equal(wa.length, 0);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, ordersBefore, 'no new order');
     assert.equal((await orderRow(placed[name].ref)).payment_status, 'pending');
     await p.goto(placed[name].url, { waitUntil: 'load' });
-    return text.split('\n').filter(Boolean).join(' | ');
   });
 
   await step(`${name}: Package 2 (£120): saved in Skyfly, then the EXACT Selar link`, async () => {
@@ -214,10 +232,11 @@ async function device(name, options) {
 }
 
 try {
-  await step('start-up installed the UK page into business #2 and applied the bank transfer update, then the Selar update, once each', async () => {
+  await step('start-up installed the UK page into business #2 and applied the bank transfer, Selar and WhatsApp-after-payment updates, once each', async () => {
     assert.ok(installed, 'page with bank transfer settings');
     const { rows } = await pool.query("SELECT details->>'update' AS u FROM audit_log WHERE action = 'page.packaged_update' ORDER BY id");
-    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment']);
+    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment', '2026-12-22-whatsapp-after-payment']);
+    assert.equal((await pool.query("SELECT bank_transfer FROM landing_pages WHERE slug = 'larose-uk'")).rows[0].bank_transfer.contactAfterPayment, true);
   });
   await device('Phone', devices['iPhone 13']);
   await device('Desktop', { viewport: { width: 1280, height: 900 } });
@@ -261,18 +280,88 @@ try {
     await ctx.close();
   });
 
-  await step('customer pages after review: verified order shows "Payment verified" (no button); failed one shows "Payment failed" and the button again', async () => {
-    const ctx = await browser.newContext(devices['iPhone 13']);
+  // The verified-payment contact, checked the same way on every page that shows it.
+  const checkPaidContact = async (p, ref) => {
+    const box = p.locator('[data-paid-contact]');
+    assert.ok(await box.isVisible(), 'post-payment contact section visible');
+    assert.ok(await p.locator('[data-whatsapp-icon]').isVisible(), 'WhatsApp icon visible');
+    assert.match(await p.textContent('[data-paid-message]'), new RegExp(`Your payment for order ${ref} has been verified`));
+    const link = p.locator('#paid-whatsapp');
+    assert.equal((await link.innerText()).trim(), 'Click here to speak with our representative.');
+    assert.equal(await p.locator('a[href*="wa.me"]').count(), 1, 'exactly one WhatsApp link (no duplicate)');
+    const u = new URL(await link.getAttribute('href'));
+    assert.equal(`${u.origin}${u.pathname}`, 'https://wa.me/447594801289', 'the Larose UK business number');
+    assert.equal(u.searchParams.get('text'), `Hello Larose Skincare. My payment for order ${ref} has been confirmed. I would like to speak with a representative.`);
+    assert.equal(await link.getAttribute('target'), '_blank');
+    const bb = await link.boundingBox();
+    assert.ok(bb && bb.width >= 200 && bb.height >= 40, 'a comfortably tappable button');
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scrolling');
+  };
+
+  for (const [label, dev] of [['phone', devices['iPhone 13']], ['desktop', { viewport: { width: 1280, height: 900 } }]]) {
+    await step(`customer pages after review (${label}): verified transfer shows "Payment verified" + the WhatsApp contact (opens the UK number); failed one shows NO WhatsApp`, async () => {
+      const ctx = await browser.newContext(dev);
+      const wa = [];
+      await ctx.route(/^https?:\/\/(?!localhost)/, (route) => { wa.push(route.request().url()); return route.abort(); });
+      const p = await ctx.newPage();
+      await p.goto(placed.Desktop.url);
+      assert.equal((await p.textContent('[data-status]')).trim(), 'Payment verified');
+      assert.equal(await p.locator('#confirm-btn').count(), 0);
+      await checkPaidContact(p, placed.Desktop.ref);
+      await p.locator('[data-paid-contact]').scrollIntoViewIfNeeded();
+      await p.screenshot({ path: path.join(shots, `${label}-4-verified-whatsapp-contact.png`), fullPage: true });
+      // Tapping the link opens WhatsApp (stopped before leaving) on the UK number.
+      const [popup] = await Promise.all([ctx.waitForEvent('page'), p.click('#paid-whatsapp')]);
+      await sleep(800);
+      assert.ok(wa.some((x) => x.startsWith('https://wa.me/447594801289?')), `opened ${wa.join(', ')}`);
+      await popup.close();
+      await p.goto(placed.Phone.url);
+      assert.equal((await p.textContent('[data-status]')).trim(), 'Payment failed');
+      assert.ok(await p.locator('[data-failed]').isVisible());
+      assert.ok(await p.locator('#confirm-btn').isVisible());
+      assert.doesNotMatch(await p.content(), /wa\.me|whatsapp|data-paid-contact/i);
+      await p.screenshot({ path: path.join(shots, `${label}-3-after-payment-failed.png`), fullPage: true });
+      await ctx.close();
+    });
+  }
+
+  await step('Selar order: the order page shows NO WhatsApp while unverified; the owner marks it Paid (after checking Selar) → the WhatsApp contact appears', async () => {
+    const ref = placed.PhoneSelar.ref;
+    const { rows: [o] } = await pool.query('SELECT id, access_token FROM orders WHERE reference = $1', [ref]);
+    const url = `${SKYFLY}/o/${ref}?t=${o.access_token}`;
+    const cctx = await browser.newContext(devices['iPhone 13']);
+    await cctx.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
+    const c = await cctx.newPage();
+    await c.goto(url);
+    assert.equal(await c.getAttribute('[data-payment-state]', 'data-payment-state'), 'awaiting');
+    assert.doesNotMatch(await c.content(), /wa\.me|whatsapp|data-paid-contact/i);
+    await c.screenshot({ path: path.join(shots, 'phone-5-selar-order-awaiting.png'), fullPage: true });
+    // The owner, in the dashboard: Payment status → Paid.
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const p = await ctx.newPage();
-    await p.goto(placed.Desktop.url);
-    assert.equal((await p.textContent('[data-status]')).trim(), 'Payment verified');
-    assert.equal(await p.locator('#confirm-btn').count(), 0);
-    await p.goto(placed.Phone.url);
-    assert.equal((await p.textContent('[data-status]')).trim(), 'Payment failed');
-    assert.ok(await p.locator('[data-failed]').isVisible());
-    assert.ok(await p.locator('#confirm-btn').isVisible());
-    await p.screenshot({ path: path.join(shots, 'phone-3-after-payment-failed.png'), fullPage: true });
+    await p.goto(`${SKYFLY}/login`);
+    await p.fill('#email', 'owner@larose.test');
+    await p.fill('#password', 'correct-horse-battery');
+    await Promise.all([p.waitForLoadState('load'), p.click('main button[type=submit]')]);
+    await p.goto(`${SKYFLY}/businesses/2/orders/${o.id}`);
+    const form = p.locator('form:has(input[name=kind][value=payment])');
+    await form.locator('select[name=status]').selectOption('paid');
+    await form.locator('textarea[name=note]').fill('TEST: payment seen in Selar');
+    await Promise.all([p.waitForURL(/saved=1/), form.locator('button[type=submit]').click()]);
+    assert.equal((await orderRow(ref)).payment_status, 'paid');
     await ctx.close();
+    await c.goto(url);
+    assert.equal(await c.getAttribute('[data-payment-state]', 'data-payment-state'), 'verified');
+    await checkPaidContact(c, ref);
+    await c.locator('[data-paid-contact]').scrollIntoViewIfNeeded();
+    await c.screenshot({ path: path.join(shots, 'phone-6-selar-order-verified-whatsapp.png'), fullPage: true });
+    const dctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const d = await dctx.newPage();
+    await d.goto(url);
+    await checkPaidContact(d, ref);
+    await d.screenshot({ path: path.join(shots, 'desktop-6-selar-order-verified-whatsapp.png'), fullPage: true });
+    await dctx.close();
+    await cctx.close();
   });
 } finally {
   await browser.close();

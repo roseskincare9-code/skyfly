@@ -55,18 +55,19 @@
 
   <% if (order.payment_status === 'paid') { %>
     <div class="okbox" data-verified><strong>Payment verified.</strong> Thank you! We have confirmed your payment and our team will arrange your delivery.</div>
+    <%- include('partials/paid-contact', { paidContactUrl: locals.paidContactUrl, order, firstName }) %>
   <% } else if (order.payment_status === 'refunded') { %>
-    <div class="alert">This order's payment was refunded. Please message us on WhatsApp if you have any questions.</div>
+    <div class="alert">This order's payment was refunded.<% if (!locals.afterPayment) { %> Please message us on WhatsApp if you have any questions.<% } %></div>
   <% } else { %>
     <% if (order.payment_status === 'pending') { %>
       <div class="okbox" data-requested><strong>Payment confirmation requested<% if (order.payment_confirmation_requested_at) { %> on <%= new Date(order.payment_confirmation_requested_at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) %><% } %>.</strong> Our team will check that your payment has arrived and confirm your order. Your order is marked paid only once we have seen the money in our account.</div>
     <% } else if (order.payment_status === 'failed') { %>
-      <div class="alert" data-failed>We could not confirm your payment yet. Please check your transfer, then press the button below or message us on WhatsApp.</div>
+      <div class="alert" data-failed>We could not confirm your payment yet. Please check your transfer, then press the button below<% if (!locals.afterPayment) { %> or message us on WhatsApp<% } %>.</div>
     <% } %>
     <% if (error) { %><div class="alert" role="alert"><%= error %></div><% } %>
 
     <% if (!transfer) { %>
-      <section class="card"><p>Bank details are not available right now. Please message us on WhatsApp and we will send them to you.</p></section>
+      <section class="card"><p>Bank details are not available right now. <%= locals.afterPayment ? 'Please try again in a few minutes.' : 'Please message us on WhatsApp and we will send them to you.' %></p></section>
     <% } else { %>
     <section class="card" data-bank-details>
       <h2>Payment details</h2>

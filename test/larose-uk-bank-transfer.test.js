@@ -1,7 +1,7 @@
 // Larose UK page, Package 1 (£75) can also be paid by UK bank transfer (an extra option next to Stripe) (Payoneer GBP receiving account in Citibank's name):
 // the shipped one-time page update, the order saved as AWAITING PAYMENT, the customer's payment instructions page
-// with the exact bank details, the one "I HAVE PAID — CONFIRM MY ORDER" button (WhatsApp hand-over; never marks anything
-// paid), and the review in the dashboard (only an owner or manager verifies money; staff cannot; another business sees nothing).
+// with the exact bank details, the one "I HAVE PAID — CONFIRM MY ORDER" button (back to the order page, no WhatsApp before the
+// payment is verified; never marks anything paid), and the review in the dashboard (only an owner or manager verifies money; staff cannot; another business sees nothing).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, writeFileSync, readFileSync } from 'node:fs';
@@ -11,6 +11,7 @@ import request from 'supertest';
 import { setup, resetDatabase, csrfToken } from './helpers.js';
 import { installPackagedPage, applyPackagedUpdates, applyConnect } from '../src/services/packagedPages.js';
 import { hashPassword } from '../src/lib/passwords.js';
+import { confirmationText } from '../src/services/bankTransfer.js';
 
 const SRC = path.resolve('landing-pages/install/larose-uk');
 const { pool, app } = setup({ allowedOrigins: [] });
@@ -101,17 +102,18 @@ test('the shipped update: exact edits on the page as installed; BOTH Stripe link
   assert.equal(strip(head(v3)), head(v2));
 });
 
-test('the updates are applied once to the published page (bank transfer settings saved; then online payment moved to Selar); running again changes nothing', async () => {
+test('the updates are applied once to the published page (bank transfer settings saved; online payment moved to Selar; WhatsApp only after payment); running again changes nothing', async () => {
   const { rows: [before1] } = await pool.query('SELECT published_version_id, bank_transfer FROM landing_pages WHERE id = $1', [pageId]);
   assert.equal(before1.bank_transfer, null);
   const r = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
-  assert.deepEqual(r.map((x) => [x.id, x.status]), [['2026-12-20-package-1-bank-transfer-option', 'applied'], ['2026-12-21-selar-online-payment', 'applied']]);
+  assert.deepEqual(r.map((x) => [x.id, x.status]), [['2026-12-20-package-1-bank-transfer-option', 'applied'], ['2026-12-21-selar-online-payment', 'applied'], ['2026-12-22-whatsapp-after-payment', 'applied']]);
   const { rows: [after1] } = await pool.query('SELECT published_version_id, bank_transfer, status FROM landing_pages WHERE id = $1', [pageId]);
   assert.notEqual(after1.published_version_id, before1.published_version_id);
   assert.equal(after1.status, 'active');
   assert.deepEqual(after1.bank_transfer.details.map((d) => [d.label, d.value]), BANK);
+  assert.equal(after1.bank_transfer.contactAfterPayment, true);
   const again = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
-  assert.deepEqual(again.map((x) => x.status), ['already_applied', 'already_applied']);
+  assert.deepEqual(again.map((x) => x.status), ['already_applied', 'already_applied', 'already_applied']);
   assert.equal((await pool.query('SELECT published_version_id FROM landing_pages WHERE id = $1', [pageId])).rows[0].published_version_id, after1.published_version_id);
   const page = await request(app).get('/p/larose-uk/').expect(200);
   assert.match(page.text, /SKY_TRANSFER=\["uk-package-1"\]/);
@@ -180,7 +182,7 @@ test('the payment page: order number, product, GBP amount, exact bank details wi
   await request(app).get(`/o/${r.body.reference}`).expect(404);
 });
 
-test('"I HAVE PAID — CONFIRM MY ORDER": records the request on the SAME order, opens WhatsApp with the order details, never marks it paid; pressing again creates nothing new', async () => {
+test('"I HAVE PAID — CONFIRM MY ORDER": records the request on the SAME order, returns to the order page (no WhatsApp before verification), never marks it paid; pressing again creates nothing new', async () => {
   const r = await order('uk-bt-0000000000001', 'uk-package-1');
   const t = new URL(r.body.confirmationUrl).searchParams.get('t');
   const before = (await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n;
@@ -189,9 +191,13 @@ test('"I HAVE PAID — CONFIRM MY ORDER": records the request on the SAME order,
   assert.equal((await pool.query('SELECT payment_status FROM orders WHERE reference = $1', [r.body.reference])).rows[0].payment_status, 'unpaid');
 
   const res = await request(app).post(`/o/${r.body.reference}/confirm-payment`).type('form').send({ t }).expect(303);
-  const wa = new URL(res.headers.location);
-  assert.equal(`${wa.origin}${wa.pathname}`, 'https://wa.me/447594801289');
-  assert.equal(wa.searchParams.get('text'), [
+  // The Larose UK page shows WhatsApp only after the payment is verified: back to the private order page.
+  assert.equal(res.headers.location, `/o/${r.body.reference}?t=${t}#status`);
+  assert.doesNotMatch(res.headers.location, /wa\.me|whatsapp/i);
+  // The order details message (used by pages without "contact after payment") is unchanged.
+  const { rows: [od] } = await pool.query('SELECT reference, customer_name, total_minor, currency FROM orders WHERE reference = $1', [r.body.reference]);
+  const { rows: odItems } = await pool.query('SELECT product_name, quantity, is_upsell FROM order_items o JOIN orders x ON x.id = o.order_id WHERE x.reference = $1', [r.body.reference]);
+  assert.equal(confirmationText({ brand: 'Larose Skincare', order: od, items: odItems }), [
     'Hello Larose Skincare. I have completed my payment and would like you to confirm my order.',
     '',
     `Order number: ${r.body.reference}`,
@@ -216,6 +222,7 @@ test('"I HAVE PAID — CONFIRM MY ORDER": records the request on the SAME order,
   assert.match(page.text, /data-status="pending">Payment confirmation requested</);
   assert.match(page.text, /data-requested/);
   assert.match(page.text, /I HAVE PAID — CONFIRM MY ORDER/);
+  assert.doesNotMatch(page.text, /wa\.me|whatsapp|data-paid-contact/i, 'no WhatsApp for an unverified transfer');
   // No purchase is reported to the ad pixels for an unverified bank transfer.
   const { rows: ev } = await pool.query("SELECT count(*)::int AS n FROM conversion_events WHERE order_id = $1 AND event_name = 'Purchase'", [o.id]);
   assert.equal(ev[0].n, 0);
