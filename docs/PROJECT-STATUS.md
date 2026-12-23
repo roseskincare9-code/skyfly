@@ -4,9 +4,20 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
-## Larose UK page: WhatsApp contact only after a verified payment (22 Dec 2026), BUILT AND TESTED, NOT MERGED, NOT DEPLOYED
+## Larose UK page: WhatsApp contact only after a verified payment (PR #184, 22 Dec 2026), MERGED, DEPLOYED AND VERIFIED LIVE
 
-Status: built, tested locally and in CI on the PR; **awaiting the owner's approval to merge and deploy**. Production unchanged.
+Status: PR #184 merged (merge commit 7bc02c0) with the owner's approval, deployed by Render, and the page update applied in production.
+
+- **Verified live** (23 Dec 2026, Android, iPhone and desktop browsers):
+  - `/p/larose-uk/` has 0 WhatsApp links, icons or WhatsApp-labelled buttons (5 links and 4 icons before);
+  - both Selar links are unchanged (`https://selar.com/47k7156927` £75, `https://selar.com/8g0tuks17x` £120);
+  - the bank transfer choice is present and nothing overflows sideways.
+- **Live bank transfer test order LR-G5JMM7C** ("TEST ORDER" name, recorded as a test order):
+  - the payment page showed the bank details and £75 with no WhatsApp;
+  - "I HAVE PAID" returned to the order page with "Payment confirmation requested", still no WhatsApp.
+- **Not tested live:** the Paid state, because that needs the business to mark an order Paid. It was tested locally on a phone and on desktop.
+- **Post-payment wording**, per the owner: "Payment confirmed! Thank you for choosing Larose Afrika. Our customer support representative is ready to assist you." and "CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE".
+- Test order LR-G5JMM7C can be deleted by the owner.
 
 - **Sales page `/p/larose-uk/`** (shipped one-time update `2026-12-22-whatsapp-after-payment`, applied over the live page; each edited text is on it exactly once):
   - removed: the floating WhatsApp button and bubble, the "Chat With Us on WhatsApp" and "Yes! I Want This — WhatsApp Me" buttons, the footer WhatsApp link, the WhatsApp icon on "Go to Secure Payment", and the bank transfer fallback that sent customers to WhatsApp;
