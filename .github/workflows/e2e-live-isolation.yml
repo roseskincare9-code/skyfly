@@ -29,18 +29,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - name: Registration and sign-in protection (Terms pages, closed registration, per-email limits; creates nothing)
-        run: node test/e2e/live-abuse.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-abuse.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Isolation audit (two ordinary test businesses A and B)
         if: always()
         run: |
           if [ -n "$SKYFLY_ISO_A_EMAIL" ] && [ -n "$SKYFLY_ISO_A_PASSWORD" ] && [ -n "$SKYFLY_ISO_B_EMAIL" ] && [ -n "$SKYFLY_ISO_B_PASSWORD" ]; then
-            node test/e2e/live-isolation.e2e.js
+            node --import ./scripts/lib/redact-output.mjs test/e2e/live-isolation.e2e.js
           else
             echo "::warning::Not run: create two ordinary test businesses and save their owners' sign-in details as SKYFLY_ISO_A_EMAIL / _PASSWORD and SKYFLY_ISO_B_EMAIL / _PASSWORD (never a Super Admin)."
           fi

@@ -23,12 +23,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
-      - run: node test/e2e/live-integrations.e2e.js
+      - run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-integrations.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
           SKYFLY_OWNER_EMAIL: ${{ secrets.SKYFLY_OWNER_EMAIL }}

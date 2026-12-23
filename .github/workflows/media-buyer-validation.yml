@@ -45,12 +45,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - name: Where are the keys? (names, lengths and provider answers only)
         if: inputs.action == 'keys' || inputs.action == 'keys-apply'
-        run: node scripts/find-provider-keys.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/find-provider-keys.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           APPLY: ${{ inputs.action == 'keys-apply' && '1' || '' }}
@@ -60,7 +57,7 @@ jobs:
           GH_META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
       - name: Validation steps inside the Skyfly service (Render one-off job)
         if: inputs.action == 'validate'
-        run: node scripts/render-job.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/render-job.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           JOB: validate-media-buyer
@@ -73,14 +70,14 @@ jobs:
           DESTINATION_SLUG: ${{ inputs.destination }}
       - name: OPENAI_API_KEY → Render "skyfly" (only if OpenAI accepts it; one variable; redeploy and wait until live)
         if: inputs.action == 'openai-apply'
-        run: node scripts/set-render-secret.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/set-render-secret.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           SECRET_NAME: OPENAI_API_KEY
           SECRET_VALUE: ${{ secrets.OPENAI_API_KEY }}
       - name: OpenAI check inside the deployed Skyfly service (one tiny request)
         if: inputs.action == 'openai-apply' || inputs.action == 'ai-check'
-        run: node scripts/render-job.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/render-job.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           JOB: ai-check

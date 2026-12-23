@@ -27,53 +27,50 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - name: Sign-in for the live-test account (new password; hash on the server; redeploy)
-        run: node scripts/e2e-login.mjs enable
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs enable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Import → publish → order → dashboard (import test business)
         if: inputs.suite == 'all'
-        run: node test/e2e/live-import.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-import.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Hosting, add-on and owner import/edit/republish/unpublish (demo shop)
         if: always() && inputs.suite == 'all'
-        run: node test/e2e/live-hosting.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-hosting.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Business owners' sign-in, isolation, switching, invitation, phone (test businesses only)
         if: always() && inputs.suite == 'all'
-        run: node test/e2e/live-tenancy.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-tenancy.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Tracking & Pixels — add, load, switch off and remove Meta, TikTok and X IDs (import test business)
         if: always()
-        run: node test/e2e/live-tracking.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-tracking.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Pixel certification — two businesses, each its own Meta ID from the dashboard; browser events; statuses (no order created)
         if: always()
-        run: node test/e2e/live-pixel-cert.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-pixel-cert.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Entry points in a real browser (/admin, /signup, /login, /forgot-password) and one labelled test registration
         if: always()
-        run: node test/e2e/live-auth.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-auth.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Abandoned checkouts on the demo shop (in progress → abandoned → resumed → recovered; about 12 minutes)
         if: always() && inputs.suite == 'all'
-        run: node test/e2e/live-abandoned.e2e.js
+        run: node --import ./scripts/lib/redact-output.mjs test/e2e/live-abandoned.e2e.js
         env:
           SKYFLY_URL: ${{ inputs.url }}
       - name: Disable the live-test sign-in again
         if: always()
-        run: node scripts/e2e-login.mjs disable
+        run: node --import ./scripts/lib/redact-output.mjs scripts/e2e-login.mjs disable
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - uses: actions/upload-artifact@v4

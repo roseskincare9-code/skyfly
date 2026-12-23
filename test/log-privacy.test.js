@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { randomBytes, generateKeyPairSync, createVerify } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -281,5 +281,37 @@ describe('deployment checks (public GitHub Actions output)', () => {
     const out = `${formatRequests(summariseRequests(leakyRequests.map(stamp)))}\n${formatApp(summariseApp(app))}`;
     noLeaks(out, 'log summary');
     assert.equal(summariseApp([{ timestamp: 'LR-7HQ4XKP', message: 'x' }]).latest, null, 'a timestamp that does not parse is dropped, not printed');
+  });
+});
+
+// Workflows whose run logs are public: every Node command loads the redaction filter itself. GitHub refuses
+// NODE_OPTIONS set through $GITHUB_ENV ("Can't store NODE_OPTIONS"), so that route must never be relied on.
+describe('public workflow runs load the redaction filter', () => {
+  const DIR = '.github/workflows';
+  const LOCAL_ONLY = new Set(['test.yml', 'e2e-local.yml', 'mobile-ci.yml']); // no production data
+  const files = readdirSync(DIR).filter((f) => f.endsWith('.yml') && !LOCAL_ONLY.has(f));
+
+  test('every node command in a workflow that checks out the code uses --import ./scripts/lib/redact-output.mjs', () => {
+    let checked = 0;
+    for (const f of files) {
+      const text = readFileSync(join(DIR, f), 'utf8');
+      assert.ok(!/NODE_OPTIONS=.*GITHUB_ENV/.test(text), `${f}: NODE_OPTIONS through $GITHUB_ENV is refused by GitHub`);
+      if (!text.includes('actions/checkout')) continue;
+      for (const [i, line] of text.split('\n').entries()) {
+        if (/node-version|^\s*#/.test(line)) continue;
+        for (const m of line.matchAll(/(?<![\w-])node (\S+)/g)) {
+          checked += 1;
+          assert.equal(m[1], '--import', `${f}:${i + 1}: node runs without the redaction filter`);
+          assert.ok(line.slice(m.index).startsWith('node --import ./scripts/lib/redact-output.mjs '), `${f}:${i + 1}: wrong filter`);
+        }
+      }
+    }
+    assert.ok(checked >= 90, `only ${checked} node commands found`);
+  });
+
+  test('the filter loaded that way redacts output and leaves ::add-mask:: alone', async () => {
+    const { stdout } = await run(process.execPath, ['--import', './scripts/lib/redact-output.mjs', '-e',
+      "console.log('PASS order LR-7HQ4XKP ₦48,500 for zeb@example.com'); console.log('::add-mask::12345678901')"]);
+    assert.equal(stdout, 'PASS order [reference] [amount] for [email]\n::add-mask::12345678901\n');
   });
 });

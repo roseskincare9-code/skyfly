@@ -19,15 +19,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - name: Plan or create
-        run: node scripts/provision-render.mjs ${{ inputs.confirm == 'create-skyfly' && '--apply' || '' }} ${{ inputs.confirm == 'create-skyfly-free' && '--apply --free' || '' }}
+        run: node --import ./scripts/lib/redact-output.mjs scripts/provision-render.mjs ${{ inputs.confirm == 'create-skyfly' && '--apply' || '' }} ${{ inputs.confirm == 'create-skyfly-free' && '--apply --free' || '' }}
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Verify the deployed service
         if: inputs.confirm == 'create-skyfly' || inputs.confirm == 'create-skyfly-free'
-        run: node scripts/verify-deploy.mjs ""
+        run: node --import ./scripts/lib/redact-output.mjs scripts/verify-deploy.mjs ""
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

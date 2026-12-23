@@ -25,29 +25,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Public run log: Node prints no order references, amounts, emails or phone numbers (scripts/lib/redact-output.mjs).
-      - name: Redact order data from this run's output
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Read the backup key from Render (masked; never printed)
-        run: node scripts/render-backup-key.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/render-backup-key.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       - name: Download a backup and restore it into the throwaway database
         run: |
-          node scripts/backup-live.mjs backup.json
-          node scripts/restore-backup.mjs backup.json
+          node --import ./scripts/lib/redact-output.mjs scripts/backup-live.mjs backup.json
+          node --import ./scripts/lib/redact-output.mjs scripts/restore-backup.mjs backup.json
         env:
           SKYFLY_URL: https://skyfly-gybf.onrender.com
           SKYFLY_OWNER_EMAIL: ${{ secrets.SKYFLY_OWNER_EMAIL }}
           SKYFLY_OWNER_PASSWORD: ${{ secrets.SKYFLY_OWNER_PASSWORD }}
           DATABASE_URL: postgres://audit:audit@localhost:5432/audit_copy
       - name: Pixel audit
-        run: node scripts/pixel-audit.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/pixel-audit.mjs
         env:
           AUDIT_DATABASE_URL: postgres://audit:audit@localhost:5432/audit_copy
       - name: Media Buyer audit (Meta connections, plans, builds; never tokens)
-        run: node scripts/media-buyer-audit.mjs
+        run: node --import ./scripts/lib/redact-output.mjs scripts/media-buyer-audit.mjs
         env:
           AUDIT_DATABASE_URL: postgres://audit:audit@localhost:5432/audit_copy
       - name: Remove the backup
