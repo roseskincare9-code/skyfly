@@ -16,7 +16,7 @@ import { confirmVerification } from '../services/orderNotifications.js';
 import { validateCheckoutInput, saveCheckout, resumeCheckout, linkOrder } from '../services/checkouts.js';
 import { TRANSFER_PAYMENT_LABELS } from '../lib/statuses.js';
 import { validateLeadInput, saveLead, LeadError } from '../services/leads.js';
-import { parseConfig as parseTransferConfig, requestConfirmation, confirmationText, TransferError } from '../services/bankTransfer.js';
+import { parseConfig as parseTransferConfig, requestConfirmation, confirmationText, TransferError, paidContactUrl } from '../services/bankTransfer.js';
 
 // Used when a business has no WhatsApp number in Settings.
 export const DEFAULT_WHATSAPP = '+2349049206695';
@@ -181,7 +181,7 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
       }
       // A page set to "WhatsApp direct" takes orders as WhatsApp conversations, not in Skyfly. A digital page
       // (training) needs no delivery address.
-      const { rows: [dest] } = await pool.query('SELECT order_destination, digital FROM landing_pages WHERE slug = $1', [String(req.body?.landingPage ?? '').trim().toLowerCase()]);
+      const { rows: [dest] } = await pool.query('SELECT order_destination, digital, bank_transfer FROM landing_pages WHERE slug = $1', [String(req.body?.landingPage ?? '').trim().toLowerCase()]);
       const input = validateOrderInput(req.body, { digital: dest?.digital === true });
       if (!key && dest?.order_destination === 'whatsapp') {
         return res.status(409).json({ ok: false, error: 'WHATSAPP_ONLY', message: 'This page takes orders on WhatsApp. Please use the WhatsApp button.' });
@@ -228,8 +228,9 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
         confirmationUrl: `${baseUrl(req, config)}/o/${order.reference}?t=${order.access_token}`,
         // What Skyfly saved and priced (packages and any add-on), for the page's thank-you message.
         items: lines.map((l) => ({ name: l.product_name, quantity: l.quantity, total: Number(l.line_total_minor) / 100, upsell: l.is_upsell, options: l.options ?? null })),
-        // "Checkout + WhatsApp" pages show an optional WhatsApp button after the save; "Checkout" pages none.
-        whatsappUrl: number && dest?.order_destination !== 'checkout' ? `https://wa.me/${whatsappDigits(number)}?text=${encodeURIComponent(`Hi ${biz.name}! I just placed order ${order.reference}. Please confirm my order. Thank you!`)}` : null,
+        // "Checkout + WhatsApp" pages show an optional WhatsApp button after the save; "Checkout" pages none, and
+        // "contact after payment" pages never before the payment is verified (the order page shows it once Paid).
+        whatsappUrl: number && dest?.order_destination !== 'checkout' && parseTransferConfig(dest?.bank_transfer)?.contactAfterPayment !== true ? `https://wa.me/${whatsappDigits(number)}?text=${encodeURIComponent(`Hi ${biz.name}! I just placed order ${order.reference}. Please confirm my order. Thank you!`)}` : null,
         replayed,
         paymentMethod: order.payment_method ?? 'cod',
         paymentStatus: order.payment_status ?? 'unpaid',
@@ -411,6 +412,16 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
     res.set('Cache-Control', 'no-store');
     res.set('Referrer-Policy', 'no-referrer');
     if (order.payment_method === 'bank_transfer') return renderTransfer(res, order, { number });
+    // "Contact after payment" pages (Larose UK): no WhatsApp until the payment is verified (Paid); then the
+    // post-payment contact section. A checkout click or a return from the checkout is never proof of payment.
+    const pageTransfer = parseTransferConfig(order.bank_transfer);
+    if (pageTransfer?.contactAfterPayment && !order.digital) {
+      const wa = pageTransfer.whatsapp || (number ? whatsappDigits(number) : null);
+      return res.render('confirmation', {
+        order, items: items.rows, firstName, waUrl: null, maskedPhone: maskPhone(order.phone), delivery: [],
+        afterPayment: true, brandName: pageTransfer.brand || order.business_name, paidContactUrl: paidContactUrl({ wa, brand: pageTransfer.brand || order.business_name, order }),
+      });
+    }
     // Training (digital) orders paid with Paystack: the thank-you page only once Skyfly has verified the payment
     // with Paystack (status Paid). Before that the customer sees the payment's state, never an order confirmation.
     if (order.digital && order.payment_method === 'paystack' && !['paid', 'refunded'].includes(order.payment_status)) {
@@ -457,15 +468,19 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
     // The page's offer text for the package ordered (e.g. the free gift), when the page names one.
     const offer = transfer ? items.map((i) => transfer.offers[i.product_code]).find((o) => o?.title) ?? null : null;
     const help = `Hello ${brand}. I have a question about paying for order ${order.reference}.`;
+    // "Contact after payment" pages: no WhatsApp at all until an owner or manager has verified the money (Paid).
+    const afterPayment = transfer?.contactAfterPayment === true;
     // This page's one form hands over to WhatsApp (the button's answer redirects there): allowed for this page only.
     const csp = res.get('Content-Security-Policy');
-    if (csp) res.set('Content-Security-Policy', csp.replace("form-action 'self'", "form-action 'self' https://wa.me https://api.whatsapp.com"));
+    if (csp && !afterPayment) res.set('Content-Security-Policy', csp.replace("form-action 'self'", "form-action 'self' https://wa.me https://api.whatsapp.com"));
     res.status(status).render('bank-transfer', {
       order, items, offer, transfer, error, brand, TRANSFER_PAYMENT_LABELS,
       firstName: order.customer_name.split(' ')[0],
       product: items.filter((i) => !i.is_upsell).map((i) => i.product_name).join(', ') || items.map((i) => i.product_name).join(', '),
-      hasWhatsapp: Boolean(wa),
-      helpUrl: wa ? `https://wa.me/${wa}?text=${encodeURIComponent(help)}` : null,
+      hasWhatsapp: Boolean(wa) && !afterPayment,
+      helpUrl: wa && !afterPayment ? `https://wa.me/${wa}?text=${encodeURIComponent(help)}` : null,
+      afterPayment,
+      paidContactUrl: afterPayment ? paidContactUrl({ wa, brand, order }) : null,
     });
   }
   const transferLimit = rateLimit({
@@ -492,8 +507,10 @@ export function publicRoutes({ pool, config, onOrderSaved = () => {}, onPaid = n
       if (err instanceof TransferError) return renderTransfer(res, order, { number, error: err.message, status: err.status });
       throw err;
     }
-    const { items, wa, brand } = await transferContext(order, number);
-    if (!wa) return res.redirect(303, `/o/${order.reference}?t=${order.access_token}#status`);
+    const { items, wa, brand, transfer } = await transferContext(order, number);
+    // No WhatsApp hand-over for an unverified transfer on "contact after payment" pages: back to the order page,
+    // which shows "Payment confirmation requested" until the business verifies the money.
+    if (!wa || transfer?.contactAfterPayment) return res.redirect(303, `/o/${order.reference}?t=${order.access_token}#status`);
     res.redirect(303, `https://wa.me/${wa}?text=${encodeURIComponent(confirmationText({ brand, order, items }))}`);
   }));
 

@@ -4,6 +4,26 @@ Last updated: 2026-12-10 (PR #153, #154, #155 and #156 merged, deployed and veri
 Every line below states what was checked and how. "Verified in production" means it was checked on the live
 server, not only in tests or by reading code.
 
+## Larose UK page: WhatsApp contact only after a verified payment (22 Dec 2026), BUILT AND TESTED, NOT MERGED, NOT DEPLOYED
+
+Status: built, tested locally and in CI on the PR; **awaiting the owner's approval to merge and deploy**. Production unchanged.
+
+- **Sales page `/p/larose-uk/`** (shipped one-time update `2026-12-22-whatsapp-after-payment`, applied over the live page; each edited text is on it exactly once):
+  - removed: the floating WhatsApp button and bubble, the "Chat With Us on WhatsApp" and "Yes! I Want This — WhatsApp Me" buttons, the footer WhatsApp link, the WhatsApp icon on "Go to Secure Payment", and the bank transfer fallback that sent customers to WhatsApp;
+  - the two former WhatsApp buttons now scroll to the packages, in the page's existing gold button style.
+- **Unchanged:** £75 and £120 packages, Selar links (byte-for-byte), the bank transfer option and settings, the form, order references, countdown, pixel and SEO.
+- **New page setting `contactAfterPayment` (in the page's bank transfer settings; only the Larose UK page has it):**
+  - the customer's private order page (`/o/<ref>?t=…`) shows the WhatsApp contact (icon, message, "CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE", UK number 447594801289) **only when the order's payment status is Paid**;
+  - nothing before payment: not on unpaid, "I HAVE PAID", Payment failed or refunded orders, and the order API returns no WhatsApp link;
+  - "I HAVE PAID" now returns to the order page instead of opening WhatsApp;
+  - pages without the setting behave exactly as before.
+- **Selar:** Skyfly has no Selar integration, so a Selar order is verified when the business marks it Paid in Skyfly after checking the sale in Selar. A return from Selar is never treated as payment.
+- **Known gap:** a Selar customer is not given the link to their order page, because they leave for Selar straight after saving. Options are in the PR for the owner to decide.
+- **Tests:**
+  - unit 1175/1175;
+  - browser `bank-transfer.e2e.js` 21/21 (phone and desktop: sales page has no WhatsApp; Selar redirects exact; bank transfer stays hidden until verified, then shown; Selar order marked Paid shows it);
+  - `selar-checkout` and `training-pay-first` browser tests pass.
+
 ## Scale Forge courses: Selar checkout, leads and SEO (PR #180, 21 Dec 2026), MERGED, DEPLOYED AND VERIFIED LIVE
 
 Approved by the owner on 21 Dec. Before merging, PR #180 was tested combined with main: unit suite 1169/1169; browser tests

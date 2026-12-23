@@ -15,7 +15,10 @@ const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').
 
 // A page's bank transfer settings (landing_pages.bank_transfer), checked before they are stored or shown.
 //   { currency, products: [codes], accountName, details: [{ label, value }], methods: [{ name, status, note }],
-//     offers: { code: { title, price, gift } }, whatsapp, brand, note }
+//     offers: { code: { title, price, gift } }, whatsapp, brand, note, contactAfterPayment }
+// contactAfterPayment: true → the page's WhatsApp contact is shown to a customer ONLY once their order's payment is
+// verified (payment status Paid, set by the business after checking the money arrived). Never before payment, never
+// for "I HAVE PAID" alone, never on the sales page. Applies to every order from that page (bank transfer or online).
 export function parseConfig(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const products = Array.isArray(raw.products) ? raw.products.map((c) => text(c, 60)).filter(Boolean) : [];
@@ -30,7 +33,16 @@ export function parseConfig(raw) {
     whatsapp: String(raw.whatsapp ?? '').replace(/\D/g, '').slice(0, 15) || null,
     brand: text(raw.brand, 80) || null,
     note: text(raw.note, 500),
+    contactAfterPayment: raw.contactAfterPayment === true,
   };
+}
+
+// The post-payment WhatsApp contact for an order from a "contact after payment" page: a link only when the order's
+// payment is verified (Paid); null otherwise. The message names the order so the team can find it at once.
+export function paidContactUrl({ wa, brand, order }) {
+  if (!wa || order?.payment_status !== 'paid') return null;
+  const msg = `Hello ${brand}. My payment for order ${order.reference} has been confirmed. I would like to speak with a representative.`;
+  return `https://wa.me/${wa}?text=${encodeURIComponent(msg)}`;
 }
 
 // The WhatsApp message the customer sends after paying: everything the team needs to find the order.

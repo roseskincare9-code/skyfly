@@ -37,12 +37,13 @@ before(async () => {
   assert.equal(r.status, 'published', JSON.stringify(r));
   pageId = r.pageId;
   const u = await applyPackagedUpdates(pool, cfg, d, { log: quiet });
-  assert.deepEqual(u.map((x) => x.status), ['applied', 'applied'], JSON.stringify(u));
+  assert.deepEqual(u.map((x) => x.status), ['applied', 'applied', 'applied'], JSON.stringify(u));
 });
 after(() => pool.end());
 
 test('the Selar update comes after the bank transfer update, and every text it changes is on the live page exactly once', () => {
-  assert.deepEqual(m.updates.map((u) => u.id), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment']);
+  // Shipped in this order; the later WhatsApp-after-payment update is applied on top (test/larose-uk-whatsapp-after-payment.test.js).
+  assert.deepEqual(m.updates.map((u) => u.id), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment', '2026-12-22-whatsapp-after-payment']);
   assert.equal(selarUpdate.bankTransfer, undefined, 'the bank transfer settings are not touched');
   for (const e of selarUpdate.edits) assert.equal(liveToday.split(e.find).length, 2, `found once: ${e.find.slice(0, 60)}`);
 });

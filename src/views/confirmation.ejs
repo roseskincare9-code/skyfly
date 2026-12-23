@@ -40,7 +40,10 @@
     <p class="sub">Thank you, <%= firstName %>. You are enrolled in <strong><%= items.map((i) => i.product_name).join(', ') %></strong>.</p>
     <% } else { %>
     <h1>Thank you, <%= firstName %>!</h1>
-    <p class="sub">We have received your order at <%= order.business_name %>.</p>
+    <p class="sub">We have received your order at <%= locals.brandName || order.business_name %>.</p>
+    <% } %>
+    <% if (locals.afterPayment) { %>
+    <p class="sub" data-payment-state="<%= order.payment_status === 'paid' ? 'verified' : 'awaiting' %>" style="margin-top:8px"><strong><%= order.payment_status === 'paid' ? 'Payment confirmed.' : 'Waiting for payment confirmation.' %></strong><% if (order.payment_status !== 'paid') { %> Your order is saved. It is confirmed once our team has verified your payment; please keep this page.<% } %></p>
     <% } %>
     <div class="ref"><small>Order reference</small><span id="ref"><%= order.reference %></span></div>
   </section>
@@ -73,7 +76,7 @@
     <% } else if (order.digital) { %>
     <p class="muted" style="font-size:13px;margin:8px 0 0">Our team will send you payment details. Your access starts once your payment is confirmed.</p>
     <% } else { %>
-    <p class="muted" style="font-size:13px;margin:8px 0 0">Pay on delivery unless our team tells you otherwise.</p>
+    <% if (!locals.afterPayment) { %><p class="muted" style="font-size:13px;margin:8px 0 0">Pay on delivery unless our team tells you otherwise.</p><% } %>
     <% } %>
   </section>
 
@@ -100,11 +103,14 @@
     <h2>What happens next</h2>
     <% if (order.digital) { %>
     <p style="margin:0" data-thanks><% if (order.payment_status === 'paid' && (locals.delivery || []).some((d) => d.access || d.url)) { %>You are enrolled. Your access details are above, and we have emailed them to you.<% } else if (order.payment_status === 'paid') { %>You are enrolled. We will send your training access to the email and phone number you gave us.<% } else { %>As soon as your payment is confirmed, you are enrolled and we send your training access to the email and phone number you gave us.<% } %> Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
+    <% } else if (locals.afterPayment) { %>
+    <p style="margin:0" data-thanks><% if (order.payment_status === 'paid') { %>Your payment is confirmed and our team is preparing your order for delivery.<% } else { %>Once our team has verified your payment, your order is confirmed and this page shows how to contact our representative.<% } %> Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
     <% } else { %>
     <p style="margin:0" data-thanks>Our team will contact you shortly to confirm the details and delivery. You can speak with our representative on WhatsApp using the button below. Please keep your order reference <strong><%= order.reference %></strong> for follow-up.</p>
     <% } %>
   </section>
 
+  <% if (locals.afterPayment) { %><%- include('partials/paid-contact', { paidContactUrl: locals.paidContactUrl, order, firstName }) %><% } %>
   <% if (waUrl) { %>
   <a class="wa" id="wa" href="<%= waUrl %>" target="_blank" rel="noopener">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 14.4c-.3-.1-1.8-.9-2-1s-.5-.1-.7.1-.8 1-.9 1.2-.3.2-.6.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.6-2c-.2-.3 0-.5.1-.6l.4-.5.3-.5v-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.1 1.1 0 0 0-.8.4 3.4 3.4 0 0 0-1 2.5 5.9 5.9 0 0 0 1.2 3.1 13.5 13.5 0 0 0 5.2 4.6c1.9.8 2.7.9 3.6.7a3.1 3.1 0 0 0 2-1.4 2.5 2.5 0 0 0 .2-1.4c-.1-.1-.3-.2-.6-.4zM12 21.8a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.7 1 1-3.6-.2-.4a9.8 9.8 0 1 1 8.3 4.6zm8.4-18.2A11.8 11.8 0 0 0 1.8 17.9L.1 24l6.3-1.6A11.8 11.8 0 0 0 24 12.2a11.7 11.7 0 0 0-3.6-8.6z"/></svg>
