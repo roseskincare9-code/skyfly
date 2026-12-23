@@ -892,7 +892,7 @@ registration is opened. The production approval gate from #152 is kept: nothing 
   and Skyfly stores only account IDs. Not set up on the platform yet.
   **A business connecting its own Paystack account is not built.**
 
-### W6: business-bound credential encryption (12–13 Dec 2026): built, tested, deployment prepared; not merged, not deployed
+### W6: business-bound credential encryption (12–13 Dec 2026): deployed (phase 1, read v1 + v2, write v1); credentials not migrated
 
 The owner did not accept W6 as a launch risk. Stored integration credentials are now sealed for their own business,
 place, provider, type and credential record (AES-256-GCM, per-business derived keys, authenticated data, key IDs,
@@ -903,9 +903,9 @@ revoked records refused by the database). Design, threat model, rollout and proc
 | Implemented | Yes: PR #165 (branch `claude/w6-bound-encryption`), CI 1059/1059 |
 | Locally tested | Yes: `test/credentials.test.js` (15), `test/credential-binding.test.js` (12), mutation check (every one of 10 mutations caught), full suite. Deployment preparation (13 Dec): migrate refused while `SKYFLY_CREDENTIAL_WRITE=v1`; dry run reports each category (incl. Meta OAuth grants and the pre-012 backup copies), ownership and every would-be-quarantined record; the release before W6 (`70b1275`) passes its own suite on a schema with 093 except the 2 schema-inventory checks that name the 2 new tables |
 | Migration rehearsed | Synthetic data: passed. Restored copy of the latest production backup (stand-in secrets, production key not used): **passed** (restore-test run 48998586379: 3 stored credentials, all v1, none shared; crash, concurrent resume, verify, exact rollback, finalize; row counts unchanged) |
-| Merged / deployed | **No**: deployment prepared (docs/credential-encryption.md §11); waiting for the owner's confirmation, the Render setting `SKYFLY_CREDENTIAL_WRITE=v1` and the offline key copy |
+| Merged / deployed | **Yes (phase 1), 13 Dec**: PR #165 merged as `615b70b` (merge commit; PR head `ca3d7d1`, CI test + e2e green; mergeable, no conflicts). Render deploy of `615b70b` live 2026-12-13T20:38Z. Deploy check run 49161011906: 24 PASS, 0 FAIL: healthz 200 with the database connected; migrations 91 applied, latest `093_credential_binding.sql`, 0 pending; 0 server errors (latest 100 requests); background jobs (email automations, Google Sheet copies) last run OK; `SKYFLY_CREDENTIAL_WRITE` set (v1), `SKYFLY_ENCRYPTION_KEY` set, `SKYFLY_LEGACY_CREDENTIALS` and `SKYFLY_ENCRYPTION_KEYS_PREVIOUS` not set. New credentials are still written as v1; migrate is refused in this state |
 | Rollout step 0 (13 Dec) | Done. Fresh backup (run 49097745637, restore-verified). `SKYFLY_CREDENTIAL_WRITE=v1` set on `srv-db8dgdhsrm7s73e959qg` by the "Set a Skyfly server key" workflow (run 49098665775): that one variable only; the 13 other variables' values unchanged (fingerprint check, no value printed), `SKYFLY_ENCRYPTION_KEY` unchanged; `SKYFLY_LEGACY_CREDENTIALS` and `SKYFLY_ENCRYPTION_KEYS_PREVIOUS` not set; the live commit `70b1275` redeployed. Deploy check run 49098802764: all four settings as required, healthz 200, 0 server errors, 0 migrations pending |
-| Production credentials migrated | **No**: needs the owner's approval; the plan is in the PR and the doc |
+| Production credentials migrated | **No**. Next: the owner runs the read-only Dry run and Verify on Platform admin → Credentials; migration needs the owner's separate approval |
 | Production security independently verified | **No** |
 
 ## What is live and what still needs the owner
