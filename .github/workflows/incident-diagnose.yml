@@ -26,6 +26,7 @@ jobs:
             curl -sS -o /dev/null -D - -w 'code=%{http_code} ip=%{remote_ip} http=%{http_version} time=%{time_total}\n' "https://$h/login" | grep -iE '^(HTTP|server|location|cache-control|cf-cache-status|x-render-origin-server|strict-transport)|code='
           done
       - name: Render state, events, metrics and access trace (counts only)
+        if: false
         run: node scripts/incident-diagnose.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

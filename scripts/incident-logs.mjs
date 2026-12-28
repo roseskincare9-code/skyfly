@@ -42,6 +42,7 @@ async function readLogs(params, maxPages = 300) {
   }
   return { lines, status, complete: status === 200 && pages < maxPages };
 }
+const arr = (r) => (Array.isArray(r.json) ? r.json : []);
 const label = (l, k) => (l.labels ?? []).find((x) => x.name === k)?.value;
 const hourOf = (t) => String(t).slice(0, 13);
 const bump = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
@@ -58,9 +59,9 @@ console.log('\n== 1. Current status and every event in the period');
 for (const s of [web, worker]) {
   const fresh = (await api(`/services/${s.id}`)).json ?? {};
   out(`${s.name} now`, `suspended: ${fresh.suspended} ${fresh.suspenders?.length ? `(${fresh.suspenders})` : ''} · plan ${fresh.serviceDetails?.plan} · autoDeploy ${fresh.autoDeploy} · branch ${fresh.branch}`);
-  const ev = ((await api(`/services/${s.id}/events?limit=100`)).json ?? []).map((e) => e.event ?? e).filter((e) => new Date(e.timestamp) >= new Date(FROM.getTime() - 14 * 864e5));
+  const ev = ((await api(`/services/${s.id}/events?limit=100`)).json ?? []).map((e) => e.event ?? e).filter((e) => new Date(e.timestamp) >= new Date(FROM.getTime() - 3 * 864e5));
   for (const e of ev) out(`  ${e.timestamp}`, `${e.type} ${JSON.stringify(e.details ?? {}).replace(/"(trigger|deployId|id|user|email)":("[^"]*"|\{[^}]*\})/g, '').slice(0, 160)}`);
-  if (!ev.length) out('  events', 'none in the last 16 days');
+  if (!ev.length) out('  events', 'none since 23 Dec');
 }
 const dbNow = (await api(`/postgres/${db.id}`)).json ?? {};
 out('skyfly-db now', `status ${dbNow.status} · suspended ${dbNow.suspended} · plan ${dbNow.plan} · disk ${dbNow.diskSizeGB} GB · HA ${dbNow.highAvailabilityEnabled} · expiresAt ${dbNow.expiresAt ?? 'none'}`);
@@ -72,7 +73,7 @@ console.log('\n== 2. Render metrics (hourly)');
 const q = `startTime=${encodeURIComponent(iso(FROM))}&endTime=${encodeURIComponent(iso(NOW))}&resolutionSeconds=3600`;
 const reqs = await api(`/metrics/http-requests?resource=${web.id}&${q}&aggregateBy=statusCode`);
 const byHour = {};
-for (const series of reqs.json ?? []) {
+for (const series of arr(reqs)) {
   const code = (series.labels ?? []).find((l) => l.field === 'statusCode')?.value ?? '?';
   for (const v of series.values ?? []) if (Number(v.value)) { byHour[hourOf(v.timestamp)] ??= {}; bump(byHour[hourOf(v.timestamp)], code, Math.round(Number(v.value))); }
 }
@@ -82,21 +83,21 @@ const bad = Object.entries(byHour).filter(([, h]) => Object.keys(h).some((c) => 
 out('hours with 408 / 429 / 5xx', bad.length ? bad.map(([hr, h]) => `${hr}h ${Object.entries(h).filter(([c]) => /^(408|429|5\d\d)$/.test(c)).map(([c, n]) => `${c}×${n}`).join(' ')}`).join(' ; ') : 'none');
 for (const quant of ['0.5', '0.95', '0.99']) {
   const lat = await api(`/metrics/http-latency?resource=${web.id}&${q}&quantile=${quant}`);
-  const vals = (lat.json ?? []).flatMap((s) => (s.values ?? []).map((v) => ({ t: v.timestamp, v: Number(v.value) }))).filter((x) => Number.isFinite(x.v));
+  const vals = arr(lat).flatMap((s) => (s.values ?? []).map((v) => ({ t: v.timestamp, v: Number(v.value) }))).filter((x) => Number.isFinite(x.v));
   const worst = vals.sort((a, b) => b.v - a.v)[0];
-  out(`latency p${Number(quant) * 100} (hourly series)`, lat.status !== 200 ? `HTTP ${lat.status}` : vals.length ? `worst hour ${Math.round(worst.v)} ms at ${worst.t} · median hour ${Math.round(pct(vals.map((x) => x.v), 0.5))} ms` : 'no data');
+  out(`latency p${Number(quant) * 100} (hourly series)`, lat.status !== 200 || !Array.isArray(lat.json) ? `HTTP ${lat.status} ${JSON.stringify(lat.json).slice(0, 120)}` : vals.length ? `worst hour ${Math.round(worst.v)} ms at ${worst.t} · median hour ${Math.round(pct(vals.map((x) => x.v), 0.5))} ms` : 'no data');
 }
 for (const [res, name] of [[web.id, 'web'], [worker.id, 'worker']]) {
   for (const m of ['cpu', 'memory', 'instance-count']) {
     const r = await api(`/metrics/${m}?resource=${res}&${q}`);
-    const vals = (r.json ?? []).flatMap((s) => (s.values ?? []).map((v) => Number(v.value))).filter(Number.isFinite);
+    const vals = arr(r).flatMap((s) => (s.values ?? []).map((v) => Number(v.value))).filter(Number.isFinite);
     const f = m === 'memory' ? (v) => `${(v / 1048576).toFixed(0)} MB` : m === 'cpu' ? (v) => `${(v * 100).toFixed(1)}%` : (v) => String(v);
     out(`${name} ${m}`, r.status !== 200 ? `HTTP ${r.status}` : vals.length ? `min ${f(Math.min(...vals))} · max ${f(Math.max(...vals))}` : 'no data');
   }
 }
 for (const m of ['active-connections', 'cpu', 'memory', 'disk-usage']) {
   const r = await api(`/metrics/${m}?resource=${db.id}&${q}`);
-  const vals = (r.json ?? []).flatMap((s) => (s.values ?? []).map((v) => Number(v.value))).filter(Number.isFinite);
+  const vals = arr(r).flatMap((s) => (s.values ?? []).map((v) => Number(v.value))).filter(Number.isFinite);
   const f = /memory|disk/.test(m) ? (v) => `${(v / 1048576).toFixed(0)} MB` : m === 'cpu' ? (v) => `${(v * 100).toFixed(1)}%` : (v) => String(v);
   out(`db ${m}`, r.status !== 200 ? `HTTP ${r.status}` : vals.length ? `min ${f(Math.min(...vals))} · max ${f(Math.max(...vals))}` : 'no data');
 }
