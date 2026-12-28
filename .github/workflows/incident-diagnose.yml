@@ -1,0 +1,40 @@
+# One-off, read-only incident diagnostics (28 Dec 2026). Runs only on pushes to diag/* branches. Changes nothing.
+name: Incident diagnostics (read-only)
+on:
+  push:
+    branches: ['diag/**']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npx playwright-core install --with-deps chromium
+      - name: Redact order data from this run's output
+        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/lib/redact-output.mjs" >> "$GITHUB_ENV"
+      - name: Network view from outside (DNS, TLS, headers)
+        run: |
+          for h in getskyfly.com www.getskyfly.com skyfly-gybf.onrender.com; do
+            echo "== $h"; dig +short A "$h" @1.1.1.1; dig +short AAAA "$h" @1.1.1.1
+            echo | openssl s_client -connect "$h:443" -servername "$h" 2>/dev/null | openssl x509 -noout -subject -issuer -dates
+            curl -sS -o /dev/null -D - -w 'code=%{http_code} ip=%{remote_ip} http=%{http_version} time=%{time_total}\n' "https://$h/login" | grep -iE '^(HTTP|server|location|cache-control|cf-cache-status|x-render-origin-server|strict-transport)|code='
+          done
+      - name: Render state, events, metrics and access trace (counts only)
+        run: node scripts/incident-diagnose.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Real browser, desktop and phone, both addresses
+        if: always()
+        run: node scripts/incident-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: incident-shots
+          path: incident-shots/
+          retention-days: 7
