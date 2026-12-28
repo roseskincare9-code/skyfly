@@ -8,7 +8,7 @@ permissions:
 jobs:
   diagnose:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,6 +29,12 @@ jobs:
         run: node scripts/incident-diagnose.mjs
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Actual Render production logs and events, 26 Dec onwards (counts and signatures only)
+        if: always()
+        run: node scripts/incident-logs.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          FROM: '2026-12-26T00:00:00Z'
       - name: Real browser, desktop and phone, both addresses
         if: always()
         run: node scripts/incident-browser.mjs
