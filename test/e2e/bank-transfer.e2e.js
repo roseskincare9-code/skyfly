@@ -232,10 +232,10 @@ async function device(name, options) {
 }
 
 try {
-  await step('start-up installed the UK page into business #2 and applied the bank transfer, Selar and WhatsApp-after-payment updates, once each', async () => {
+  await step('start-up installed the UK page into business #2 and applied the bank transfer, Selar, WhatsApp-after-payment and UK-dataset event updates, once each', async () => {
     assert.ok(installed, 'page with bank transfer settings');
     const { rows } = await pool.query("SELECT details->>'update' AS u FROM audit_log WHERE action = 'page.packaged_update' ORDER BY id");
-    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment', '2026-12-22-whatsapp-after-payment']);
+    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment', '2026-12-22-whatsapp-after-payment', '2026-12-29-uk-dataset-single-events']);
     assert.equal((await pool.query("SELECT bank_transfer FROM landing_pages WHERE slug = 'larose-uk'")).rows[0].bank_transfer.contactAfterPayment, true);
   });
   await device('Phone', devices['iPhone 13']);
