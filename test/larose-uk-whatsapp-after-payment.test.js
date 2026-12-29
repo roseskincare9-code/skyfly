@@ -22,7 +22,7 @@ const m = JSON.parse(readFileSync(path.join(SRC, 'manifest.json'), 'utf8'));
 const waUpdate = m.updates.find((u) => u.id === '2026-12-22-whatsapp-after-payment');
 const installed = applyConnect(readFileSync(path.join(SRC, 'index.html'), 'utf8'), m.connect ?? []);
 // The page as it is live today: installed, then the bank transfer and Selar updates (both applied in production).
-const liveToday = m.updates.filter((u) => u !== waUpdate).reduce((h, u) => applyConnect(h, u.edits), installed);
+const liveToday = m.updates.slice(0, m.updates.indexOf(waUpdate)).reduce((h, u) => applyConnect(h, u.edits), installed);
 const after1 = applyConnect(liveToday, waUpdate.edits);
 const PHRASE = 'CLICK HERE TO SPEAK WITH OUR REPRESENTATIVE';
 const PAID_MSG = 'Payment confirmed! Thank you for choosing Larose Afrika. Our customer support representative is ready to assist you.';
@@ -63,7 +63,7 @@ before(async () => {
   writeFileSync(path.join(d, 'manifest.json'), JSON.stringify(mm));
   assert.equal((await installPackagedPage(pool, cfg, d, { log: quiet })).status, 'published');
   const u = await applyPackagedUpdates(pool, cfg, d, { log: quiet });
-  assert.deepEqual(u.map((x) => [x.id, x.status]), [['2026-12-20-package-1-bank-transfer-option', 'applied'], ['2026-12-21-selar-online-payment', 'applied'], ['2026-12-22-whatsapp-after-payment', 'applied']], JSON.stringify(u));
+  assert.deepEqual(u.map((x) => [x.id, x.status]), [['2026-12-20-package-1-bank-transfer-option', 'applied'], ['2026-12-21-selar-online-payment', 'applied'], ['2026-12-22-whatsapp-after-payment', 'applied'], ['2026-12-29-uk-dataset-single-events', 'applied']], JSON.stringify(u));
   base = `/businesses/${larose.id}`;
   for (const k of ['owner@larose.test', 'staff@larose.test']) agents[k] = await signIn(k);
 });
@@ -71,7 +71,7 @@ after(() => pool.end());
 
 test('the update: every text it changes is on the live page exactly once; afterwards NO WhatsApp icon, button or link on the sales page', () => {
   assert.ok(waUpdate, 'update shipped');
-  assert.equal(m.updates.at(-1), waUpdate, 'applied after the bank transfer and Selar updates');
+  assert.deepEqual(m.updates.slice(0, m.updates.indexOf(waUpdate)).map((u) => u.id), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment'], 'applied after the bank transfer and Selar updates');
   for (const e of waUpdate.edits) assert.equal(liveToday.split(e.find).length, 2, `found once: ${e.find.slice(0, 60)}`);
   // Before: the floating button, two WhatsApp buttons, the footer link and the script's bank transfer fallback link.
   assert.equal(waLinks(liveToday).length, 5);

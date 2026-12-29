@@ -106,14 +106,14 @@ test('the updates are applied once to the published page (bank transfer settings
   const { rows: [before1] } = await pool.query('SELECT published_version_id, bank_transfer FROM landing_pages WHERE id = $1', [pageId]);
   assert.equal(before1.bank_transfer, null);
   const r = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
-  assert.deepEqual(r.map((x) => [x.id, x.status]), [['2026-12-20-package-1-bank-transfer-option', 'applied'], ['2026-12-21-selar-online-payment', 'applied'], ['2026-12-22-whatsapp-after-payment', 'applied']]);
+  assert.deepEqual(r.map((x) => [x.id, x.status]), [['2026-12-20-package-1-bank-transfer-option', 'applied'], ['2026-12-21-selar-online-payment', 'applied'], ['2026-12-22-whatsapp-after-payment', 'applied'], ['2026-12-29-uk-dataset-single-events', 'applied']]);
   const { rows: [after1] } = await pool.query('SELECT published_version_id, bank_transfer, status FROM landing_pages WHERE id = $1', [pageId]);
   assert.notEqual(after1.published_version_id, before1.published_version_id);
   assert.equal(after1.status, 'active');
   assert.deepEqual(after1.bank_transfer.details.map((d) => [d.label, d.value]), BANK);
   assert.equal(after1.bank_transfer.contactAfterPayment, true);
   const again = await applyPackagedUpdates(pool, cfg, dir, { log: quiet });
-  assert.deepEqual(again.map((x) => x.status), ['already_applied', 'already_applied', 'already_applied']);
+  assert.deepEqual(again.map((x) => x.status), ['already_applied', 'already_applied', 'already_applied', 'already_applied']);
   assert.equal((await pool.query('SELECT published_version_id FROM landing_pages WHERE id = $1', [pageId])).rows[0].published_version_id, after1.published_version_id);
   const page = await request(app).get('/p/larose-uk/').expect(200);
   assert.match(page.text, /SKY_TRANSFER=\["uk-package-1"\]/);

@@ -73,7 +73,7 @@ export const NOT_WORKSPACE = {
 // a rule here: a new section or route fails the coverage test until its rule is written down.
 export const SECTION_RULES = {
   '/orders': 'orders', '/checkouts': 'orders', '/training': 'orders', '/google-sheets': 'integrations', '/products': 'catalog', '/landing-pages': 'catalog',
-  '/branding': 'settings', '/settings': 'settings', '/payments': 'payments', '/api-keys': 'integrations', '/pixels': 'integrations',
+  '/branding': 'settings', '/settings': 'settings', '/payments': 'payments', '/api-keys': 'integrations', '/pixels': 'integrations', '/conversion-tracking': 'integrations',
   '/wordpress': 'integrations', '/telegram': 'integrations', '/team': 'team', '/email': 'marketing', '/media-buyer': 'marketing',
   '/cloudy': 'marketing', '/email-contacts': 'marketing', '/media-buyer/finance': 'owner', '/welcome': 'owner',
 };
