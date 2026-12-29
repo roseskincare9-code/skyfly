@@ -306,6 +306,41 @@
           "replace": "    if(byTransfer){\n      // Skyfly could not be reached: the details are in the Google Sheet. No WhatsApp before payment: the customer\n      // tries again shortly (same order, same key) or pays online instead.\n      skyBusy=false;btn.disabled=false;btn.textContent=label;\n      alert('Sorry, we could not open the bank transfer details just now. Please try again in a few minutes, or choose Online Card & Digital Wallet Payment.');\n      return;\n    }\n"
         }
       ]
+    },
+    {
+      "id": "2026-12-29-uk-dataset-single-events",
+      "label": "UK dataset gets each event once: the page's own pixel keeps its own calls; Skyfly sends AddToCart, InitiateCheckout and Lead to the other IDs",
+      "about": "The page's own code sent Lead and InitiateCheckout with fbq('track'), which reaches every Meta pixel then on the page, and AddToCart was never sent. Now: the page's own pixel 1357015185691765 gets exactly the calls it had (Lead and InitiateCheckout, now addressed to it alone); Skyfly sends the other IDs on the page (UK dataset 1842769293503654, Mass, skincare) each event they track once: AddToCart when a package is chosen, InitiateCheckout when the order is submitted, Lead once Skyfly has saved the order (with its order reference). Purchase is unchanged: server-side only, once the order is marked Paid. No text, price, payment link or layout changes.",
+      "edits": [
+        {
+          "find": "if(typeof skyPayShow==='function')skyPayShow();smoothTo('order',null);}",
+          "replace": "if(typeof skyPayShow==='function')skyPayShow();if(typeof skyCart==='function')skyCart();smoothTo('order',null);}"
+        },
+        {
+          "find": "let skyBusy=false,skyKeyFor=null,skyKeyVal=null;",
+          "replace": "// AddToCart once per package chosen (Skyfly sends it to the IDs that track it; never on page load).\nfunction skyCart(){try{const s=document.getElementById('pr');const pk=s&&SKY_PACKAGES[s.value];if(pk&&window.Skyfly&&Skyfly.trackAddToCart)Skyfly.trackAddToCart(pk.code,pk.price,'GBP');}catch(e){}}\nlet skyBusy=false,skyKeyFor=null,skyKeyVal=null;"
+        },
+        {
+          "find": "if(s){s.addEventListener('change',skyPayShow);skyPayShow();}",
+          "replace": "if(s){s.addEventListener('change',skyPayShow);s.addEventListener('change',skyCart);skyPayShow();}"
+        },
+        {
+          "find": "  try{fbq('track','Lead');}catch(e){}",
+          "replace": "  try{fbq('trackSingle','1357015185691765','Lead');}catch(e){}\n  try{if(window.Skyfly&&Skyfly.trackInitiateCheckout)Skyfly.trackInitiateCheckout({value:pk?pk.price:undefined,currency:'GBP',exceptOwn:true});}catch(e){}"
+        },
+        {
+          "find": "if(r.res&&r.res.ok&&r.data&&r.data.ok&&r.data.reference){ref=r.data.reference;",
+          "replace": "if(r.res&&r.res.ok&&r.data&&r.data.ok&&r.data.reference){ref=r.data.reference;\n    try{if(window.Skyfly&&Skyfly.trackLead)Skyfly.trackLead(pk?pk.price:undefined,'GBP',ref);}catch(e){}"
+        },
+        {
+          "find": "      try{fbq('track','InitiateCheckout',{value:pk.price,currency:'GBP'});}catch(e){}",
+          "replace": "      try{fbq('trackSingle','1357015185691765','InitiateCheckout',{value:pk.price,currency:'GBP'});}catch(e){}"
+        },
+        {
+          "find": "  try{fbq('track','InitiateCheckout',{value:pr.indexOf('£120')>-1?120:75,currency:'GBP'});}catch(e){}",
+          "replace": "  try{fbq('trackSingle','1357015185691765','InitiateCheckout',{value:pr.indexOf('£120')>-1?120:75,currency:'GBP'});}catch(e){}"
+        }
+      ]
     }
   ]
 }

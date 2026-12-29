@@ -933,7 +933,12 @@
     version: '1',
     submitOrder: submitOrder,
     // For custom forms: call when the visitor starts filling in the order form.
-    trackInitiateCheckout: function () { track('InitiateCheckout'); },
+    // opts (optional): { value, currency, exceptOwn }: exceptOwn = not to the pixel the page's own code loads (the page
+    // already sends it its own InitiateCheckout), so each pixel counts it once.
+    trackInitiateCheckout: function (opts) {
+      opts = opts || {};
+      track('InitiateCheckout', opts.value ? { data: { value: opts.value, currency: opts.currency } } : undefined, '', Boolean(opts.exceptOwn));
+    },
     // For custom forms: call when the customer chooses a product/package (not on page load).
     trackAddToCart: function (product, value, currency) {
       track('AddToCart', { data: value ? { value: value, currency: currency, content_ids: [String(product)], content_type: 'product' } : { content_ids: [String(product)], content_type: 'product' } }, String(product));

@@ -13,6 +13,7 @@ import { brandingRoutes, serveLogo } from './branding.js';
 import { brandingFor } from '../services/branding.js';
 import { apiKeyRoutes } from './apiKeys.js';
 import { pixelRoutes } from './pixels.js';
+import { conversionTrackingRoutes } from './conversionTracking.js';
 import { PERIODS, periodDays, periodSummary, dailySeries, statusBreakdown, topProducts, foreignTotals } from '../services/analytics.js';
 import { pageEditorRoutes } from './pageEditor.js';
 import { insightRoutes } from './insights.js';
@@ -201,6 +202,7 @@ export function workspaceRoutes({ pool, config, onPaid = null, onOrderSaved = ()
   scoped.use('/payments', need('payments'), paymentSettingsRoutes({ pool, config }));
   scoped.use('/api-keys', need('integrations'), apiKeyRoutes({ pool }));
   scoped.use('/pixels', need('integrations'), pixelRoutes({ pool, config }));
+  scoped.use('/conversion-tracking', need('integrations'), conversionTrackingRoutes({ pool, config }));
   scoped.use('/wordpress', need('integrations'), wordpressRoutes({ pool, config }));
   scoped.use('/telegram', need('integrations'), telegramRoutes({ pool, config }));
   scoped.use('/team', need('team'), teamRoutes({ pool, config }));

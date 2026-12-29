@@ -1,0 +1,64 @@
+<%- include('partials/head', { title: report ? `${report.market} · Conversion Tracking` : 'Conversion Tracking' }) %>
+<%- include('partials/nav') %>
+<main style="max-width:980px">
+<% if (!report) { %>
+  <h1>Conversion Tracking</h1>
+  <p class="muted">Each market's landing pages and the Meta datasets they send events to. Open a page to see its Pixel, Conversions API, events, purchases and tracking health.</p>
+  <% markets.forEach((m) => { %>
+  <div class="card" data-market="<%= m.market %>">
+    <h2><%= m.market %></h2>
+    <ul style="padding-left:18px">
+      <% m.pages.forEach((p) => { %><li><a href="<%= base %>/conversion-tracking/<%= p.id %>" data-page-report="<%= p.slug %>"><%= p.name %></a> <span class="muted">(<%= p.currency %><%= p.status === 'active' ? '' : ', ' + p.status %>)</span></li><% }) %>
+    </ul>
+  </div>
+  <% }) %>
+  <% if (!markets.length) { %><p class="muted">No landing pages yet.</p><% } %>
+<% } else { const r = report; const s = r.skyfly; const money = (m) => formatMoney(m, s.revenue_currency); %>
+  <p><a href="<%= base %>/conversion-tracking">← Conversion Tracking</a></p>
+  <h1><%= r.market %> → Conversion Tracking <span class="muted" style="font-size:1rem"><%= r.page.name %></span></h1>
+  <p class="muted">Last <%= r.days %> days ·
+    <a href="?days=<%= r.days === 7 ? 28 : 7 %>">show last <%= r.days === 7 ? 28 : 7 %> days</a> ·
+    <strong>Skyfly</strong> figures come from Skyfly's own records; <strong>Meta</strong> figures are what Meta reports for the dataset. They are never mixed.</p>
+
+  <% const primary = r.pixels.find((p) => !p.mixes_markets && !p.all_pages) || r.pixels[0]; const mp = primary && primary.meta && primary.meta.ok ? primary.meta.events : null; %>
+  <div class="card" data-uk-summary>
+    <h2>Summary<% if (primary) { %> <span class="muted" style="font-size:.9rem">(Meta figures: dataset <%= primary.pixel_id %>)</span><% } %></h2>
+    <table class="table">
+      <thead><tr><th>Metric</th><th>Value</th><th>Source</th></tr></thead>
+      <tbody>
+        <tr data-metric="visitors"><td>Landing-page visitors</td><td><%= mp ? mp.PageView : 'not available' %></td><td>Meta (PageView count; Skyfly does not count visitors itself)</td></tr>
+        <tr data-metric="PageView"><td>PageView</td><td><%= mp ? mp.PageView : 'not available' %></td><td>Meta</td></tr>
+        <tr data-metric="ViewContent"><td>ViewContent</td><td><%= mp ? mp.ViewContent : 'not available' %></td><td>Meta</td></tr>
+        <tr data-metric="AddToCart"><td>AddToCart</td><td><%= mp ? mp.AddToCart : 'not available' %></td><td>Meta</td></tr>
+        <tr data-metric="InitiateCheckout"><td>InitiateCheckout</td><td><%= mp ? mp.InitiateCheckout : 'not available' %></td><td>Meta</td></tr>
+        <tr data-metric="orders"><td>Orders saved (not yet paid included)</td><td><%= s.orders_saved %></td><td>Skyfly</td></tr>
+        <tr data-metric="Purchase"><td>Confirmed purchases (orders marked Paid)</td><td><%= s.purchases_paid %></td><td>Skyfly</td></tr>
+        <tr data-metric="PurchaseMeta"><td>Purchase events received</td><td><%= mp ? mp.Purchase : 'not available' %></td><td>Meta</td></tr>
+        <tr data-metric="revenue"><td>Revenue (<%= s.revenue_currency %>, paid orders)</td><td><%= money(s.revenue_minor) %><% if (s.paid_other_currency) { %> <span class="muted">(+<%= s.paid_other_currency %> paid order(s) in another currency, not included)</span><% } %></td><td>Skyfly</td></tr>
+        <tr data-metric="conversion"><td>Conversion rate</td><td><%= mp && mp.PageView ? (Math.round((s.purchases_paid / mp.PageView) * 10000) / 100) + '%' : 'not available' %></td><td>Calculated by Skyfly: confirmed purchases (Skyfly) ÷ PageViews (Meta)</td></tr>
+        <tr data-metric="duplicates"><td>Duplicate Purchase events</td><td><%= r.pixels.reduce((a, p) => a + p.capi.duplicate_ids, 0) %></td><td>Skyfly (one Purchase per order and dataset, event ID purchase_&lt;order&gt;, shared with the browser for Meta's deduplication)</td></tr>
+      </tbody>
+    </table>
+    <% if (primary && primary.meta && !primary.meta.ok) { %><p class="muted" data-meta-unavailable><%= primary.meta.reason %></p><% } %>
+  </div>
+
+  <% r.pixels.forEach((p) => { %>
+  <div class="card" data-dataset="<%= p.pixel_id %>">
+    <h2><%= p.name %> <span class="muted" style="font-size:1rem">Meta <%= p.pixel_id %></span></h2>
+    <% if (p.mixes_markets) { %><p class="error" data-mixed>Also used by pages of another market: <%= p.other_pages.filter((o) => o.market !== r.market).map((o) => o.name + ' (' + o.market + ')').join(', ') %>. This dataset's numbers mix markets.</p><% } %>
+    <dl class="kv">
+      <dt>Meta Pixel</dt><dd data-pixel-health><%= !p.enabled ? 'Switched off' : p.browser.seen_at ? 'Active: the page reported the Pixel loaded (' + formatDate(p.browser.seen_at) + ')' : 'Not seen on the live page yet' %></dd>
+      <dt>Events sent from the browser</dt><dd><%= p.events.filter((e) => e !== 'Purchase').join(', ') %><% if (r.page.purchase_on_payment) { %>; <strong>Purchase only server-side once an order is marked Paid</strong><% } %></dd>
+      <dt>Conversions API</dt><dd data-capi-health><%= p.capi.configured ? (p.capi.verified_at ? 'Connected: Meta accepted an event (' + formatDate(p.capi.verified_at) + ')' : p.capi.test_event_at ? 'Connected: test event accepted (' + formatDate(p.capi.test_event_at) + ')' : 'Token saved; no event accepted by Meta yet') : 'Disconnected: no Conversions API access token saved for this dataset' %></dd>
+      <dt>Purchase tracking</dt><dd><%= p.events.includes('Purchase') ? 'On: real orders marked Paid' : 'Off for this dataset' %> · sent <%= p.capi.sent %>, failed <%= p.capi.failed %>, waiting <%= p.capi.pending %><%= p.capi.last_sent ? ' · last sent ' + formatDate(p.capi.last_sent) : '' %></dd>
+      <% if (p.capi.error) { %><dt>Event diagnostics</dt><dd class="error"><%= p.capi.error %></dd><% } %>
+      <dt>Other pages</dt><dd><%= p.all_pages ? 'Every page of the business' : p.other_pages.length ? p.other_pages.map((o) => o.name + ' (' + o.market + ')').join(', ') : 'None: this page only' %></dd>
+      <dt>Meta-reported</dt><dd data-meta-figures><% if (p.meta && p.meta.ok) { %><%= Object.entries(p.meta.events).map(([k, v]) => k + ' ' + v).join(' · ') %><%= p.meta.last_fired_time ? ' · last event ' + formatDate(p.meta.last_fired_time) : ' · no event received yet' %><% } else { %><span class="muted"><%= p.meta ? p.meta.reason : 'not loaded' %></span><% } %></dd>
+    </dl>
+    <p class="muted" style="font-size:13px">Event Match Quality and Meta's own diagnostics: Meta Events Manager → this dataset → Overview / Diagnostics. <a href="<%= base %>/pixels/<%= p.row %>/verify">Test this dataset</a> · <a href="<%= base %>/pixels/<%= p.row %>/edit">Conversions API settings</a></p>
+  </div>
+  <% }) %>
+  <% if (!r.pixels.length) { %><p class="muted">No Meta dataset sends events from this page.</p><% } %>
+<% } %>
+</main>
+</body></html>

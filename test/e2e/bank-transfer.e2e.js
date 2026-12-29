@@ -12,7 +12,7 @@
 // owner shows the same contact on its order page (before that: none).
 //   node --env-file=.env.test test/e2e/bank-transfer.e2e.js        Screenshots: test/e2e/screenshots/bank-transfer/
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -52,9 +52,14 @@ const server = spawn('node', ['src/server.js'], {
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let installed = null;
-for (let i = 0; i < 150 && !installed; i += 1) {
+// Start-up applies the page's updates one after another: wait until every shipped update is applied (not only the
+// first one, which saves the bank transfer settings), so the checks below see the finished page.
+const shipped = JSON.parse(readFileSync('landing-pages/install/larose-uk/manifest.json', 'utf8')).updates.length;
+for (let i = 0; i < 300; i += 1) {
   await sleep(200);
   ({ rows: [installed] } = await pool.query("SELECT id, bank_transfer FROM landing_pages WHERE slug = 'larose-uk' AND bank_transfer IS NOT NULL"));
+  const { rows: [{ n }] } = await pool.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'page.packaged_update'");
+  if (installed && n >= shipped) break;
 }
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
@@ -232,10 +237,10 @@ async function device(name, options) {
 }
 
 try {
-  await step('start-up installed the UK page into business #2 and applied the bank transfer, Selar and WhatsApp-after-payment updates, once each', async () => {
+  await step('start-up installed the UK page into business #2 and applied the bank transfer, Selar, WhatsApp-after-payment and UK-dataset event updates, once each', async () => {
     assert.ok(installed, 'page with bank transfer settings');
     const { rows } = await pool.query("SELECT details->>'update' AS u FROM audit_log WHERE action = 'page.packaged_update' ORDER BY id");
-    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment', '2026-12-22-whatsapp-after-payment']);
+    assert.deepEqual(rows.map((r) => r.u), ['2026-12-20-package-1-bank-transfer-option', '2026-12-21-selar-online-payment', '2026-12-22-whatsapp-after-payment', '2026-12-29-uk-dataset-single-events']);
     assert.equal((await pool.query("SELECT bank_transfer FROM landing_pages WHERE slug = 'larose-uk'")).rows[0].bank_transfer.contactAfterPayment, true);
   });
   await device('Phone', devices['iPhone 13']);
