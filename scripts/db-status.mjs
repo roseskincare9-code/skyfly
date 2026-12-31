@@ -101,6 +101,50 @@ if (webService) {
   show('web CPU (cores used)', await metric('cpu', webService.id));
   show('web memory (MB)', await metric('memory', webService.id), (v) => (v / 1048576).toFixed(0));
   show('web requests (per hour)', await metric('http-requests', webService.id), (v) => v.toFixed(0));
+  // DIAGNOSTIC BRANCH ONLY (not for main): availability detail over 14 days. Counts, response times, event types
+  // and timestamps only: no request paths, addresses or log lines (this output is public).
+  try {
+    const end = new Date(); const start = new Date(end - 14 * 86400e3);
+    const q = `resource=${encodeURIComponent(webService.id)}&startTime=${start.toISOString()}&endTime=${end.toISOString()}&resolutionSeconds=3600`;
+    const label = (s, f) => (s.labels || []).find((l) => l.field === f)?.value ?? '?';
+    const byCode = await api(`/metrics/http-requests?${q}&aggregateBy=statusCode`);
+    if (byCode.status === 200 && Array.isArray(byCode.json)) {
+      const totals = {}; const bad = [];
+      for (const s of byCode.json) {
+        const code = String(label(s, 'statusCode'));
+        for (const v of s.values || []) { const n = Number(v.value) || 0; totals[code] = (totals[code] || 0) + n; if (/^5/.test(code) && n > 0) bad.push(`${v.timestamp} ${code} x${Math.round(n)}`); }
+      }
+      line('requests by status code (14 d)', Object.entries(totals).sort().map(([c, n]) => `${c}: ${Math.round(n)}`).join(', ') || 'none');
+      line('hours with 5xx answers (14 d)', bad.length ? `${bad.length}: ${bad.sort().slice(-40).join(' | ')}` : 'none');
+    } else line('requests by status code', `HTTP ${byCode.status} ${byCode.text?.slice(0, 160)}`);
+    for (const qt of ['0.5', '0.95', '0.99']) {
+      const r = await api(`/metrics/http-latency?${q}&quantile=${qt}`);
+      if (r.status === 200 && Array.isArray(r.json)) {
+        const vals = r.json.flatMap((s) => (s.values || []).map((v) => ({ t: v.timestamp, v: Number(v.value) }))).filter((x) => Number.isFinite(x.v));
+        const sorted = vals.map((x) => x.v).sort((a, b) => a - b);
+        const top = [...vals].sort((a, b) => b.v - a.v).slice(0, 6);
+        line(`response time p${Math.round(Number(qt) * 100)} (ms, 14 d)`, vals.length ? `${vals.length} hours; typical hour ${sorted[Math.floor(sorted.length / 2)].toFixed(0)}; worst hours: ${top.map((x) => `${x.t} ${x.v.toFixed(0)}`).join(' | ')}` : 'no data');
+      } else line(`response time p${qt}`, `HTTP ${r.status} ${r.text?.slice(0, 160)}`);
+    }
+    const inst = await api(`/metrics/instance-count?${q}`);
+    if (inst.status === 200 && Array.isArray(inst.json)) {
+      const vals = inst.json.flatMap((s) => (s.values || []).map((v) => ({ t: v.timestamp, v: Number(v.value) })));
+      const zero = vals.filter((x) => x.v < 1);
+      line('instance count (14 d)', `${vals.length} hours; hours with 0 instances: ${zero.length}${zero.length ? ' (' + zero.slice(-20).map((x) => x.t).join(', ') + ')' : ''}`);
+    } else line('instance count', `HTTP ${inst.status} ${inst.text?.slice(0, 160)}`);
+    let events = []; let cursor = '';
+    for (let page = 0; page < 5; page += 1) {
+      const ev = await api(`/services/${webService.id}/events?limit=100&startTime=${start.toISOString()}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      if (ev.status !== 200 || !Array.isArray(ev.json)) { line('service events', `HTTP ${ev.status} ${ev.text?.slice(0, 160)}`); break; }
+      events.push(...ev.json.map((x) => x.event ?? x)); cursor = ev.json.at(-1)?.cursor; if (ev.json.length < 100 || !cursor) break;
+    }
+    const counts = {}; for (const e of events) counts[e.type] = (counts[e.type] || 0) + 1;
+    line('service events (14 d)', Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ') || 'none');
+    for (const e of events.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)))) {
+      const d = e.details || {}; const why = d.reason ?? d.status ?? d.deployStatus ?? '';
+      line('  event', `${e.timestamp} ${e.type}${why !== '' ? ' ' + JSON.stringify(why).slice(0, 140) : ''}${d.deployId ? '' : ''}`);
+    }
+  } catch (err) { line('availability detail', err.message); }
   const cpu = await metric('cpu', webService.id);
   if (cpu.n) line('hours with the server awake', `${cpu.n} of 168 (the free plan sleeps after 15 idle minutes)`);
   // One timed visit, as the first visitor after a quiet spell would see it.
